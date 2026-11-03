@@ -13,6 +13,8 @@
 | 团结引擎原生工程验证 | `WHITE_CASTLE_VALIDATION_OK` |
 | Windows 64 位构建 | `WHITE_CASTLE_BUILD_OK` |
 | Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，216 帧记录 |
+| Android ARM64 IL2CPP 构建 | `WHITE_CASTLE_ANDROID_BUILD_OK`，独立 APK |
+| APK 完整性 / 清单 / 签名 | `WHITE_CASTLE_APK_VERIFIED`：ZIP CRC、包名、版本、minSdk 23、targetSdk 35、ARM64 IL2CPP 和 apksigner 验证通过 |
 | 原生交互 | 默认区块无重叠、双指轻点转向、大幅拖动的边界 / 碰撞、实际选骰 / 落骰按钮、撤销均通过 |
 | 原生持久化与回放 | 完整四人局、JSON 保存 / 读回、终局计分、跳步、只读保护通过 |
 
@@ -21,6 +23,9 @@
 ## 产物
 
 - `Builds/Windows/TheWhiteCastle.exe`：Windows 入口，需保持同目录数据文件完整。
+- `Builds/Android/TheWhiteCastle.apk`：Android 6.0+ / ARM64 安装测试包，使用本地调试密钥签名。
+- `Builds/Android/verification.json`、`TheWhiteCastle.apk.sha256`：APK 校验结果与 SHA-256。
+- `Builds/Validation/unity-android-build.log`：Android 原生构建日志。
 - `Builds/Validation/unity-build.log`：原生验证与构建日志。
 - `Builds/Validation/player-smoke.log`：原生运行日志。
 - `Builds/Validation/smoke-result.txt`：运行检查结果。
@@ -31,4 +36,4 @@
 
 ## 未执行
 
-Android APK（机器未安装 Android 构建模块）、65 / 75 寸实体触控桌验收。当前可玩范围为基础版 2–4 人，未启用 Matcha、Promo 和单人规则。
+Android 实机运行、65 / 75 寸实体触控桌验收。当前可玩范围为基础版 2–4 人，未启用 Matcha、Promo 和单人规则。

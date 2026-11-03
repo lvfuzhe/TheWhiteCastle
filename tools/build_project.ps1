@@ -12,7 +12,10 @@ $logName = if ($Target -eq 'Android') { 'unity-android-build.log' } else { 'unit
 $logPath = Join-Path $outputDirectory $logName
 $engineArgs = @('-batchmode','-nographics','-projectPath',('"' + $projectRoot + '"'),'-executeMethod',"WhiteCastle.Editor.WhiteCastleProject.$method",'-quit','-logFile',('"' + $logPath + '"'))
 if ($Target -eq 'Android') { $engineArgs += @('-buildTarget','Android') }
-$process = Start-Process -FilePath $EnginePath -ArgumentList $engineArgs -WindowStyle Hidden -PassThru -Wait
+$process = Start-Process -FilePath $EnginePath -ArgumentList $engineArgs -WindowStyle Hidden -PassThru
+# Wait for the editor itself; Gradle and device-discovery helpers may outlive it.
+$process.WaitForExit()
+$process.Refresh()
 if ($process.ExitCode -ne 0) { throw "Engine exited $($process.ExitCode). See $logPath" }
 $marker = if ($Target -eq 'Validate') { 'WHITE_CASTLE_VALIDATION_OK' } elseif ($Target -eq 'Windows') { 'WHITE_CASTLE_BUILD_OK' } else { 'WHITE_CASTLE_ANDROID_BUILD_OK' }
 if (-not (Select-String -LiteralPath $logPath -Pattern $marker -Quiet)) { throw "Validation marker missing. See $logPath" }
