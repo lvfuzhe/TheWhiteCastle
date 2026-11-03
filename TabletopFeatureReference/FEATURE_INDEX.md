@@ -5,6 +5,7 @@
 | 需求编号 | 功能 | 当前实现 |
 | --- | --- | --- |
 | 1 | 运行环境、4K 显示与平台 | Windows 4K 全屏、Android 横屏、多点触控、逻辑画布及构建设置；硬件适配需目标项目验证。 |
+| 1.a | 65 寸原生 4K 画布与实体尺寸 | 新增模块：3840×2160 参考画布、毫米尺寸先按 1:1 布置，仅放不下时整桌统一等比缩小；含校准和自动几何验收规范。 |
 | 2.a | 2/3/4 人默认布局与顶部朝向 | 上下两排按人数居中，顶部默认 180°；保留玩家身份和座位的对应关系。 |
 | 2.b | 区块拖拽与碰撞 | 源实现使用旋转矩形碰撞和小步位移，未使用物理 Collider。 |
 | 2.c | 个人版图双指旋转 | 当前为双指连续旋转手势；需求中的两指点击固定角度旋转需目标项目另行调整。 |
@@ -30,6 +31,14 @@ Windows 4K 全屏、Android 横屏、多点触控、逻辑画布及构建设置�
   - `Configure`：第 50 行。
   - `BuildWindows`：第 101 行。
   - `BuildAndroid`：第 105 行。
+
+## 1.a 65 寸原生 4K 画布与实体尺寸
+
+新增模块：3840×2160 参考画布、毫米尺寸先按 1:1 布置，仅放不下时整桌统一等比缩小；含校准和自动几何验收规范。
+
+- [assets/Scripts/TabletopPhysicalLayout.cs](assets/Scripts/TabletopPhysicalLayout.cs)
+  - `UniformFit`：第 56 行。
+  - `Arrange`：第 62 行。
 
 ## 2.a 2/3/4 人默认布局与顶部朝向
 
@@ -194,5 +203,6 @@ JSON、临时文件刷盘与备份、快照跳转、只读保护和退出清理�
 - [移植说明与需求差异](docs/TABLETOP_SOURCE_REFERENCE.md)
 - [历史记录和回放说明](docs/SPLENDOR_HISTORY.md)
 - [原布局和交互细节](docs/SPLENDOR_TABLETOP_LAYOUT.md)
+- [新增 65 寸 4K 与实体尺寸规范](docs/PHYSICAL_SCALE_4K.md)
 - [回放验证源码](assets/Editor/SplendorHistoryValidation.cs)
 - [整局行为验证源码](assets/Editor/SplendorPlayCheck.cs)

@@ -27,7 +27,9 @@
 
 ## 交互与状态
 
-`TabletopFeatureReference/` 保持原样。复制通用手势、碰撞、长按、浮动、飞行、闪烁和图形组件到 `assets/Scripts/Tabletop/`，另补双指轻点 180° 转向。未沿用 Splendor 的游戏规则或资源路径。
+`TabletopFeatureReference/` 中的历史 Splendor 运行源码保留原样，另增加原生 4K / 65 寸实体尺寸规范和通用 `TabletopPhysicalLayout`。项目复制通用手势、碰撞、长按、浮动、飞行、闪烁和图形组件到 `assets/Scripts/Tabletop/`，补充双指轻点 180° 转向。未沿用 Splendor 的游戏规则或资源路径。
+
+实际 Canvas 参考分辨率为 3840×2160，默认先按 65 寸和推算实体毫米尺寸布局，放不下时整桌共用一个缩小系数。主板、玩家板、卡牌、骰子、碰撞和动效使用相同映射。入口和尺寸来源见 [物理布局](PHYSICAL_LAYOUT.md)。
 
 玩家身份与物理座位固定：从左下顺时针，2 人为下 / 上，3 人为左下 / 上 / 右下，4 人为左下 / 左上 / 右上 / 右下；规则行动顺序单独存储。碰撞沿用旋转矩形分离轴检查。
 

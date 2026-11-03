@@ -5,7 +5,7 @@
 ## 运行
 
 - 使用 **团结引擎 1.6.13 / 2022.3.61t14** 打开本目录，打开 `assets/Scenes/WhiteCastle.unity`，点击 Play。首次导入会自动创建和配置场景。
-- `White Castle > Build Windows` 输出 `Builds/Windows/TheWhiteCastle.exe`。默认 3840×2160 无边框全屏，逻辑画布为 1920×1080。
+- `White Castle > Build Windows` 输出 `Builds/Windows/TheWhiteCastle.exe`。默认 3840×2160 无边框全屏，**实际 Canvas 参考分辨率为 3840×2160**。
 - `White Castle > Build Android` 输出 `Builds/Android/TheWhiteCastle.apk`：ARM64、Android 6.0+，独立 APK，使用本地调试密钥签名。构建与校验步骤见 [Android 说明](docs/ANDROID.md)。实体触控桌尚未验收。
 
 ```powershell
@@ -29,6 +29,8 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 - 合法行动及当前玩家闪烁，区块拖拽和旋转矩形碰撞，双指旋转 / 双指轻点转向，长按卡牌，骰子 / 棋子 / 抽牌 / 翻面动效。
 - 个人撤销 / 确认、左下角设置、恢复布局、分项计分、排行榜、存档继续、只读回放与跳步。
 - 独立确定性规则层、深拷贝快照、合法命令校验、JSON 原子写入与备份恢复。
+- 默认按 **65 寸、16:9** 换算实体毫米尺寸：先按 1:1 排入全部版图和工具区，只有放不下时才整桌统一等比缩小；更大屏幕不自动放大。
+- 桌面右下角“校准”或设置菜单可修改屏幕有效对角线、主 / 玩家版图毫米尺寸，提供不受整桌缩小影响的 100 mm 标尺。默认版图尺寸明确标为推算值，说明见 [物理布局](docs/PHYSICAL_LAYOUT.md)。
 
 ## 素材迁移
 
@@ -49,8 +51,11 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 | `assets/Scripts/WhiteCastleApp.cs` | 桌面、玩家、图片、触控、动效、撤销 |
 | `assets/Scripts/WhiteCastleMenus.cs` | 主页、选择、计分、排行、回放 |
 | `assets/Scripts/WhiteCastleHistory.cs` | JSON 快照、原子保存、备份与校验 |
+| `assets/Scripts/WhiteCastlePhysicalLayout.cs` | 65 寸毫米配置、校准、统一缩小及原生几何验证 |
 | `assets/Scripts/Tabletop/` | 从参考包移植的通用交互组件 |
 | `assets/Editor/WhiteCastleProject.cs` | 场景、导入设置、原生验证与构建 |
 | `tests/WhiteCastle.Rules.Tests/` | .NET 8 回归测试与 240 局完整模拟 |
 
 规则映射、存档位置、测试范围见 [实现说明](docs/IMPLEMENTATION.md)。
+
+`TabletopFeatureReference` 已同步新增 [4K 与实体尺寸规范](TabletopFeatureReference/docs/PHYSICAL_SCALE_4K.md) 和同一份纯 C# `TabletopPhysicalLayout` 模块；索引、清单、内部哈希和参考 ZIP 均可重新生成校验。

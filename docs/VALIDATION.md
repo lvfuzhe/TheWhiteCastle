@@ -6,7 +6,7 @@
 
 | 检查 | 结果 |
 | --- | --- |
-| 独立 .NET 8 规则回归 | PASS：42,386 项断言 |
+| 独立 .NET 8 规则与物理布局回归 | PASS：42,793 项断言 |
 | 完整规则模拟 | PASS：80 种子 × 2 / 3 / 4 人，共 240 局、37,432 次命令 |
 | 设置随机性回归 | PASS：额外 300 种子，检查菱形槽、房间至少两色及颜色数量 |
 | 迁移素材 | PASS：76 个原文件、73 张原图、142 张卡面、157 张组件、299 次像素裁切比对、372 个浏览页链接 |
@@ -16,6 +16,9 @@
 | Android ARM64 IL2CPP 构建 | `WHITE_CASTLE_ANDROID_BUILD_OK`，独立 APK |
 | APK 完整性 / 清单 / 签名 | `WHITE_CASTLE_APK_VERIFIED`：ZIP CRC、包名、版本、minSdk 23、targetSdk 35、ARM64 IL2CPP 和 apksigner 验证通过 |
 | 原生交互 | 默认区块无重叠、双指轻点转向、大幅拖动的边界 / 碰撞、实际选骰 / 落骰按钮、撤销均通过 |
+| 65 寸原生 4K 物理布局 | 2 / 3 / 4 人默认保持 1:1；超大版图统一缩小，全部组件与卡牌共用物理比例 |
+| 毫米校准 | 100 mm 标尺不叠加整桌缩小，屏幕 / 版图配置可保存；应用校准不改变规则状态或记录帧 |
+| 参考框架扩展 | 15 组功能、16 个运行时源码；参考 ZIP、索引、清单、哈希验证通过 |
 | 原生持久化与回放 | 完整四人局、JSON 保存 / 读回、终局计分、跳步、只读保护通过 |
 
 构建和运行的最终日志未发现 C# 编译错误、缺失图片或运行异常。
@@ -30,6 +33,8 @@
 - `Builds/Validation/player-smoke.log`：原生运行日志。
 - `Builds/Validation/smoke-result.txt`：运行检查结果。
 - `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：已人工查看代表截图并修正列表、字体和布局。
+- `Builds/Validation/table-4-shrunk.png`、`physical-calibration.png`、`physical-layout-*.json`：等比缩小与校准截图 / 几何结果。
+- `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。
 - `Builds/Validation/History/`：隔离测试存档，不使用正式玩家存档。
 
 `Builds/`、引擎缓存、临时参考页和测试中间文件均在 `.gitignore` 中。

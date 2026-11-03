@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../assets/Scripts/Rules/*.cs" />
+    <Compile Include="../../assets/Scripts/Tabletop/TabletopPhysicalLayout.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
 </Project>

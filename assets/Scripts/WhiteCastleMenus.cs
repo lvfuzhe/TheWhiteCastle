@@ -114,9 +114,9 @@ namespace WhiteCastle
             Button(box,"返回游戏",new Vector2(0,165),new Vector2(460,62),CloseOverlay);
             Button(box,"撤回上一步",new Vector2(0,80),new Vector2(460,62),()=>{CloseOverlay();Undo();},!IsReplay && Recording!=null && Recording.frames.Count>1);
             Button(box,"恢复桌面布局",new Vector2(0,-5),new Vector2(460,62),()=>{foreach(var g in gestures)g.ResetLayout();CloseOverlay();});
-            Button(box,"返回主页",new Vector2(0,-90),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
-            Button(box,"保存并退出",new Vector2(0,-175),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
-            Label(box,"玩家版图可拖动；双指旋转 / 双指轻点转向。",new Vector2(0,-260),new Vector2(600,44),18,muted);
+            Button(box,"屏幕 / 实体尺寸校准",new Vector2(0,-85),new Vector2(460,62),ShowPhysicalCalibration);
+            Button(box,"返回主页",new Vector2(0,-165),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
+            Button(box,"保存并退出",new Vector2(0,-245),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
         }
         void ShowRules()
         {
@@ -209,20 +209,38 @@ namespace WhiteCastle
             Button(actions,"退出回放",new Vector2(135,-220),new Vector2(240,52),()=>{ShowHome();ShowHistory();});
         }
 
+        static void CaptureValidation(string path)
+        { ScreenCapture.CaptureScreenshot(path,Mathf.Max(1,Mathf.RoundToInt(3840f/Screen.width))); }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
-            yield return new WaitForSeconds(.8f);ScreenCapture.CaptureScreenshot(Path.Combine(output,"home.png"));
+            yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
             for(int count=2;count<=4;count++)
             {
                 StartGame(count,2026+count);yield return null;
-                ScreenCapture.CaptureScreenshot(Path.Combine(output,"draft-"+count+".png"));yield return new WaitForSeconds(.2f);
+                CaptureValidation(Path.Combine(output,"draft-"+count+".png"));yield return new WaitForSeconds(.2f);
                 while(Game.State.phase==Phase.Draft)
                 { var c=Game.Choices().First(x=>!x.id.StartsWith("trade:"));Game.Apply(c.id);History.Append(Recording,Game.State,Game.State.last); }
                 if(gestures.Any(g=>!g.IsPlacementValid())) throw new Exception("Smoke: default blocks overlap");
-                Refresh();yield return new WaitForSeconds(.3f);ScreenCapture.CaptureScreenshot(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
+                Refresh();ValidatePhysicalGeometry();yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
             }
+            var originalProfile=displayProfile;
+            displayProfile=new WhiteCastleDisplayProfile {mainWidthMm=1300,mainHeightMm=1300f*1150/2250,customDimensions=true};
+            BuildTable();Refresh();ValidatePhysicalGeometry();
+            if(physicalLayout.fitScale>=1) throw new Exception("Smoke: oversized board was not uniformly reduced");
+            yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"table-4-shrunk.png"));yield return new WaitForSeconds(.2f);
+            ShowPhysicalCalibration();ValidatePhysicalRuler();CloseOverlay();
+            displayProfile=originalProfile;BuildTable();Refresh();ShowPhysicalCalibration();
+            ValidatePhysicalRuler();yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"physical-calibration.png"));yield return new WaitForSeconds(.2f);
+            string beforeCalibration=JsonUtility.ToJson(Game.State);int beforeFrames=Recording.frames.Count;
+            var errorLabel=Label(overlay,"",Vector2.zero,new Vector2(500,50));
+            ApplyDisplayProfile(new WhiteCastleDisplayProfile{diagonalInches=75,customDimensions=true},errorLabel);
+            if(displayProfile.diagonalInches!=75 || JsonUtility.ToJson(Game.State)!=beforeCalibration || Recording.frames.Count!=beforeFrames)
+                throw new Exception("Calibration changed gameplay or failed to apply");
+            var savedProfile=JsonUtility.FromJson<WhiteCastleDisplayProfile>(File.ReadAllText(DisplayProfilePath()));
+            if(savedProfile.diagonalInches!=75) throw new Exception("Calibration settings did not persist");
+            displayProfile=originalProfile;BuildTable();Refresh();
             // Synthetic pointer events exercise the actual gesture component without a physical touch table.
             var gesture=seats[0].GetComponent<TabletopBoardGesture>();float angle=seats[0].localEulerAngles.z;
             var center=RectTransformUtility.WorldToScreenPoint(null,seats[0].position);
@@ -252,11 +270,11 @@ namespace WhiteCastle
             }
             if(Game.State.phase!=Phase.Finished) throw new Exception("Smoke: match did not finish");
             Refresh();History.Check(Recording);History.Save(Recording,false);ShowScores();yield return new WaitForSeconds(.4f);
-            ScreenCapture.CaptureScreenshot(Path.Combine(output,"scores.png"));yield return new WaitForSeconds(.3f);
+            CaptureValidation(Path.Combine(output,"scores.png"));yield return new WaitForSeconds(.3f);
             var saved=History.All().First(x=>x.id==Recording.id);OpenReplay(saved);Seek(saved.frames.Count/2);
             int frames=saved.frames.Count;Choose("confirm");Undo();
             if(saved.frames.Count!=frames) throw new Exception("Smoke: replay mutated history");
-            yield return new WaitForSeconds(.3f);ScreenCapture.CaptureScreenshot(Path.Combine(output,"replay.png"));
+            yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"replay.png"));
             yield return new WaitForEndOfFrame();yield return null;
             Seek(saved.frames.Count-1);Seek(0);yield return new WaitForSeconds(.4f);
             Debug.Log("WHITE_CASTLE_SMOKE_OK: 2/3/4 seats, pointer gestures, collision, UI placement, nine turns, undo, JSON persistence, scoring, replay read-only.");

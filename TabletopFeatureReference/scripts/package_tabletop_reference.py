@@ -28,6 +28,9 @@ FEATURES = [
         (GAME, ["private void Awake(", "private void BuildInterface("]),
         ("assets/Editor/SplendorBuild.cs", ["private static void Configure(", "public static void BuildWindows(", "public static void BuildAndroid("]),
     ], "Windows 4K 全屏、Android 横屏、多点触控、逻辑画布及构建设置；硬件适配需目标项目验证。"),
+    ("1.a", "65 寸原生 4K 画布与实体尺寸", [
+        ("assets/Scripts/TabletopPhysicalLayout.cs", ["public static double UniformFit(", "public static PhysicalLayoutResult Arrange("]),
+    ], "新增模块：3840×2160 参考画布、毫米尺寸先按 1:1 布置，仅放不下时整桌统一等比缩小；含校准和自动几何验收规范。"),
     ("2.a", "2/3/4 人默认布局与顶部朝向", [
         (GAME, ["private void BuildPlayerSeats(", "private void LayoutPlayerRows(", "private int GetPlayerAtSeat(", "private void ResetTableLayout("]),
     ], "上下两排按人数居中，顶部默认 180°；保留玩家身份和座位的对应关系。"),
@@ -83,6 +86,7 @@ DOCUMENTS = [
     "docs/LOCAL_MULTIPLAYER_TOUCH_REQUIREMENTS.md",
     "docs/SPLENDOR_HISTORY.md",
     "docs/SPLENDOR_TABLETOP_LAYOUT.md",
+    "docs/PHYSICAL_SCALE_4K.md",
     GUIDE,
 ]
 CONFIGURATION = ["Packages/manifest.json", "ProjectSettings/ProjectVersion.txt"]
@@ -121,6 +125,7 @@ def feature_index(payloads: dict[str, bytes]) -> bytes:
         f"- [移植说明与需求差异]({GUIDE})",
         "- [历史记录和回放说明](docs/SPLENDOR_HISTORY.md)",
         "- [原布局和交互细节](docs/SPLENDOR_TABLETOP_LAYOUT.md)",
+        "- [新增 65 寸 4K 与实体尺寸规范](docs/PHYSICAL_SCALE_4K.md)",
         "- [回放验证源码](assets/Editor/SplendorHistoryValidation.cs)",
         "- [整局行为验证源码](assets/Editor/SplendorPlayCheck.cs)", ""])
     return "\n".join(lines).encode("utf-8")
@@ -137,6 +142,7 @@ def package_readme(runtime: int, editor: int, shaders: int) -> bytes:
 2. 使用 [按需求编号生成的源码索引](FEATURE_INDEX.md) 查找功能文件与入口方法。
 3. 阅读 [移植说明与需求差异]({GUIDE})，按目标桌游调整规则、数据、界面和资源。
 4. 回放功能优先阅读 `SplendorMatchHistory.cs` 与 `SplendorHistoryUi.cs`。
+5. 新项目必须遵循 [65 寸原生 4K 与实体尺寸规范](docs/PHYSICAL_SCALE_4K.md)：先按实体毫米尺寸 1:1 布置，放不下时才整桌统一等比缩小。通用计算模块为 `TabletopPhysicalLayout.cs`。
 
 ## 包含内容
 
@@ -148,7 +154,7 @@ def package_readme(runtime: int, editor: int, shaders: int) -> bytes:
 
 ## 使用范围
 
-源文件保持原始字节，保留 `Splendor` 类名、partial 类和原游戏规则；包中没有新增统一接口或通用框架。
+历史源文件保持原始字节，保留 `Splendor` 类名、partial 类和原游戏规则；另新增独立的 `TabletopPhysicalLayout.cs`，不重构历史游戏规则。原 Splendor 的 1920×1080 作者坐标属于历史实现，新项目的实际参考 Canvas 应为 3840×2160。
 
 本包不含场景、Prefab、材质资产、字体、卡牌数据和图片，也不包含用户记录或游戏安装包。应按功能参考和修改，完整运行原游戏仍需原工程的资源与场景。
 
@@ -169,7 +175,7 @@ def package_readme(runtime: int, editor: int, shaders: int) -> bytes:
 
 
 def check_links(payloads: dict[str, bytes]) -> None:
-    for name in ("README.md", "FEATURE_INDEX.md", GUIDE):
+    for name in ("README.md", "FEATURE_INDEX.md", GUIDE, "docs/PHYSICAL_SCALE_4K.md"):
         text = payloads[name].decode("utf-8")
         for target in re.findall(r"\]\(([^)]+)\)", text):
             if target.startswith(("https://", "http://", "#")):
@@ -227,7 +233,7 @@ def collect_payloads() -> tuple[dict[str, bytes], dict]:
     manifest = {
         "format_version": 1,
         "package": PACKAGE,
-        "purpose": "Existing-source reference for other tabletop game projects; no framework refactor",
+        "purpose": "Existing-source reference plus 65-inch native 4K physical-scale layout extension",
         "snapshot": "working_tree",
         "created_at": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds"),
         "git_head": git_head(),
@@ -235,6 +241,8 @@ def collect_payloads() -> tuple[dict[str, bytes], dict]:
         "requirement_groups": len(FEATURES),
         "source_counts": counts,
         "source_files_preserved_verbatim": True,
+        "extensions": [{"id": "physical_scale_4k", "canvas": [3840, 2160], "default_diagonal_inches": 65,
+                        "source": "assets/Scripts/TabletopPhysicalLayout.cs", "policy": "real size first; shared shrink-only fit"}],
         "verification_scope": "Archive integrity, manifest, payload hashes, feature declarations and documentation links only",
         "exclusions": ["scenes", "prefabs", "material assets", "fonts", "game catalogue data", "images",
                        "user match records", "binaries", "Unity meta files"],
@@ -289,12 +297,16 @@ def verify_archive(path: Path, expected: dict[str, bytes] | None = None) -> dict
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", type=Path, metavar="ZIP", help="Verify an existing reference archive without writing files")
+    parser.add_argument("--sync-metadata", action="store_true", help="Refresh generated README, index, manifest and checksums beside the source files")
     args = parser.parse_args()
     if args.verify:
         print(json.dumps(verify_archive(args.verify), ensure_ascii=False, indent=2))
         return
 
     payloads, _ = collect_payloads()
+    if args.sync_metadata:
+        for name in ("README.md", "FEATURE_INDEX.md", "MANIFEST.json", "SHA256SUMS.txt"):
+            (ROOT / name).write_bytes(payloads[name])
     output = ROOT / "Builds/Reference" / f"{PACKAGE}.zip"
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None

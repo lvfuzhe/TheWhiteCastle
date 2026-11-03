@@ -1,18 +1,30 @@
 {
   "format_version": 1,
   "package": "TabletopFeatureReference",
-  "purpose": "Existing-source reference for other tabletop game projects; no framework refactor",
+  "purpose": "Existing-source reference plus 65-inch native 4K physical-scale layout extension",
   "snapshot": "working_tree",
-  "created_at": "2026-11-02T17:38:04+08:00",
-  "git_head": "bf5298448a7e3520eb46509371607ee505dbfaf3",
+  "created_at": "2026-11-03T13:24:45+08:00",
+  "git_head": "913bd3b14ef3f8101152af5cdbda2252a55b6f8f",
   "engine_version": "m_EditorVersion: 2022.3.61t14\nm_EditorVersionWithRevision: 2022.3.61t14 (3a70663b70e0)\nm_TuanjieEditorVersion: 1.6.13",
-  "requirement_groups": 14,
+  "requirement_groups": 15,
   "source_counts": {
-    "runtime_source": 15,
+    "runtime_source": 16,
     "editor_source": 5,
     "shader_source": 1
   },
   "source_files_preserved_verbatim": true,
+  "extensions": [
+    {
+      "id": "physical_scale_4k",
+      "canvas": [
+        3840,
+        2160
+      ],
+      "default_diagonal_inches": 65,
+      "source": "assets/Scripts/TabletopPhysicalLayout.cs",
+      "policy": "real size first; shared shrink-only fit"
+    }
+  ],
   "verification_scope": "Archive integrity, manifest, payload hashes, feature declarations and documentation links only",
   "exclusions": [
     "scenes",
@@ -30,8 +42,8 @@
       "path": "FEATURE_INDEX.md",
       "source": null,
       "kind": "generated_documentation",
-      "size_bytes": 8967,
-      "sha256": "90e9ba2e124497431b58b8cc1b303a95249538aa4528e02b69be47f29b054658"
+      "size_bytes": 9595,
+      "sha256": "bb96630744a3884028aedbe33bf22154d60b4c46a39b76e93a65c8242cd7637e"
     },
     {
       "path": "Packages/manifest.json",
@@ -51,8 +63,8 @@
       "path": "README.md",
       "source": null,
       "kind": "generated_documentation",
-      "size_bytes": 2372,
-      "sha256": "99a12c83d0e07a6c475282ffd953a1e89607d049906e4f8851b6075aa6777132"
+      "size_bytes": 2749,
+      "sha256": "cc78f19ab474da90f537013d0569110f61e52c81ba6f58237e2c6a46c3b67d9d"
     },
     {
       "path": "assets/Editor/SplendorAppIcons.cs",
@@ -181,6 +193,13 @@
       "sha256": "8f5d03dd440706198c1bf6a8e4a57bba952cbe758f9581f9d14f6bf28796da6f"
     },
     {
+      "path": "assets/Scripts/TabletopPhysicalLayout.cs",
+      "source": "assets/Scripts/TabletopPhysicalLayout.cs",
+      "kind": "runtime_source",
+      "size_bytes": 4543,
+      "sha256": "7f3ce5e44ab6ec766e9836c768457cc3b3b4bf85d2157073d29a6464687731dd"
+    },
+    {
       "path": "assets/Scripts/TabletopRoundedRectGraphic.cs",
       "source": "assets/Scripts/TabletopRoundedRectGraphic.cs",
       "kind": "runtime_source",
@@ -205,8 +224,15 @@
       "path": "docs/LOCAL_MULTIPLAYER_TOUCH_REQUIREMENTS.md",
       "source": "docs/LOCAL_MULTIPLAYER_TOUCH_REQUIREMENTS.md",
       "kind": "documentation",
-      "size_bytes": 2434,
-      "sha256": "d30f71a472674abbbbae247f2e9ca4e78c02afd66e405851a4e325afcd12412f"
+      "size_bytes": 3901,
+      "sha256": "3f52f1e4c0d3eafffb641a69b060803341b66bc6421b1172a8155608c55ced15"
+    },
+    {
+      "path": "docs/PHYSICAL_SCALE_4K.md",
+      "source": "docs/PHYSICAL_SCALE_4K.md",
+      "kind": "documentation",
+      "size_bytes": 3704,
+      "sha256": "7fd90e8b41d68c0af9d377c25d3760f7dc4b7ac2366c7ffa1e29a8fcd2f8d35b"
     },
     {
       "path": "docs/SPLENDOR_HISTORY.md",
@@ -226,15 +252,15 @@
       "path": "docs/TABLETOP_SOURCE_REFERENCE.md",
       "source": "docs/TABLETOP_SOURCE_REFERENCE.md",
       "kind": "documentation",
-      "size_bytes": 11352,
-      "sha256": "ba22c09f592c9bf9943ebbb27d1017023239f13604f82fa4f964e276125b4a16"
+      "size_bytes": 11660,
+      "sha256": "c7f663c44a1c8e6c08887faf83bfcfd16103868b1f3762aae09cfc98d48b4b1f"
     },
     {
       "path": "scripts/package_tabletop_reference.py",
       "source": "scripts/package_tabletop_reference.py",
       "kind": "packager",
-      "size_bytes": 18378,
-      "sha256": "50d6fd7a39f7d3b46b1c6e432a3c08aa527bc4e7f8647a4d647630213592e2d0"
+      "size_bytes": 19819,
+      "sha256": "7ecb6fb9283f59d6a73cc484385f970f03c1fe7e9c6f5f094aef93e4bfdbb937"
     }
   ]
 }

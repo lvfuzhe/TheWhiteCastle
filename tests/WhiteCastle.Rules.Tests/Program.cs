@@ -1,8 +1,36 @@
 using WhiteCastle;
 using System.Text.Json;
+using TabletopReference;
 
 int assertions=0;
 void Check(bool value,string label) { assertions++;if(!value) throw new Exception(label); }
+var display=new PhysicalDisplay();var screen=display.Millimetres;
+Check(display.canvasWidth==3840 && display.canvasHeight==2160,"native 4K reference canvas");
+Check(Math.Abs(Math.Sqrt(screen.width*screen.width+screen.height*screen.height)-65*25.4)<1e-7,"65-inch screen diagonal in millimetres");
+Check(Math.Abs(screen.width*display.UnitsPerMillimetre-3840)<1e-7 && Math.Abs(screen.height*display.UnitsPerMillimetre-2160)<1e-7,"isotropic mm to canvas units");
+Check(TabletopPhysicalLayout.UniformFit(new PhysicalSize(1000,1000),new PhysicalSize(200,300))==1,"never enlarge a real-size table to fill the screen");
+Check(TabletopPhysicalLayout.UniformFit(new PhysicalSize(100,300),new PhysicalSize(200,100))==.5,"one common width-constrained shrink factor");
+foreach(int count in new[]{2,3,4}) Check(TabletopPhysicalLayout.Arrange(display,count,new PhysicalSize(660,660d*1150/2250),
+    new PhysicalSize(222,191.4),new PhysicalSize(280,280d*584/560),12,32).fitScale==1,"65-inch layout fits 1:1 while reserving the status bar");
+foreach(int count in new[]{2,3,4}) foreach(double inches in new[]{40d,65d,75d}) foreach(double boardWidth in new[]{660d,1300d})
+{
+    var d=new PhysicalDisplay {diagonalInches=inches};
+    var layout=TabletopPhysicalLayout.Arrange(d,count,new PhysicalSize(boardWidth,boardWidth*1150/2250),new PhysicalSize(222,191.4),new PhysicalSize(280,280d*584/560));
+    Check(layout.fitScale>0 && layout.fitScale<=1,"global fit is shrink-only");
+    if(inches>=65 && boardWidth==660) Check(layout.fitScale==1,"normal 65/75-inch table keeps real dimensions");
+    if(boardWidth==1300) Check(layout.fitScale<1,"oversized table uniformly shrinks");
+    var bounds=d.Millimetres;
+    foreach(var block in layout.placements)
+    {
+        Check((Math.Abs(block.x)+block.millimetres.width/2)*layout.fitScale<=bounds.width/2-12+1e-7,"block fits horizontal physical viewport");
+        Check((Math.Abs(block.y)+block.millimetres.height/2)*layout.fitScale<=bounds.height/2-12+1e-7,"block fits vertical physical viewport");
+    }
+    for(int a=0;a<layout.placements.Length;a++) for(int b=a+1;b<layout.placements.Length;b++)
+    {
+        var x=layout.placements[a];var y=layout.placements[b];
+        Check(Math.Abs(x.x-y.x)>=(x.millimetres.width+y.millimetres.width)/2 || Math.Abs(x.y-y.y)>=(x.millimetres.height+y.millimetres.height)/2,"physical table blocks do not overlap");
+    }
+}
 void Drain(Rules r)
 {
     for(int i=0;r.State.tasks.Count>0 && i<200;i++)

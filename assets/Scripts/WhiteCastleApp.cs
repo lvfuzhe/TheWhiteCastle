@@ -47,6 +47,7 @@ namespace WhiteCastle
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke"))
                 History.OverrideDirectory=System.IO.Path.Combine(ValidationPath(),"History");
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
+            LoadDisplayProfile();
             Screen.orientation=ScreenOrientation.LandscapeLeft;
             if(!Application.isEditor && Application.platform==RuntimePlatform.WindowsPlayer) Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);
             font=Resources.Load<Font>("Fonts/ChineseUI");
@@ -55,13 +56,17 @@ namespace WhiteCastle
             var canvas=new GameObject("WhiteCastleCanvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             canvas.GetComponent<Canvas>().renderMode=RenderMode.ScreenSpaceOverlay;
             var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution=new Vector2(1920,1080);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;scaler.matchWidthOrHeight=.5f;
+            scaler.referenceResolution=new Vector2(3840,2160);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
             root=canvas.GetComponent<RectTransform>();
-            Image(root,"Background","Bga/original/img/twc-background-dark",Vector2.zero,new Vector2(1920,1080)).preserveAspect=false;
-            home=Rect(root,"Home",Vector2.zero,new Vector2(1920,1080));table=Rect(root,"Table",Vector2.zero,new Vector2(1920,1080));
-            flightLayer=Rect(root,"Flights",Vector2.zero,new Vector2(1920,1080));motion=flightLayer.gameObject.AddComponent<TabletopMotion>();motion.Configure(null);
+            Image(root,"Background","Bga/original/img/twc-background-dark",Vector2.zero,new Vector2(3840,2160)).preserveAspect=false;
+            // Menus retain their authoring coordinates; the actual canvas and game table are native 4K.
+            home=Rect(root,"Home",Vector2.zero,new Vector2(1920,1080));home.localScale=Vector3.one*2;
+            table=Rect(root,"Table",Vector2.zero,new Vector2(3840,2160));
+            flightLayer=Rect(root,"Flights",Vector2.zero,new Vector2(3840,2160));motion=flightLayer.gameObject.AddComponent<TabletopMotion>();motion.Configure(null);
             inspectLayer=Rect(root,"LongPressDetails",Vector2.zero,new Vector2(1920,1080));
+            inspectLayer.localScale=Vector3.one*2;
             overlay=Rect(root,"Overlay",Vector2.zero,new Vector2(1920,1080));
+            overlay.localScale=Vector3.one*2;
             resume=History.Autosave();ShowHome();
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) StartCoroutine(Smoke());
         }
@@ -154,25 +159,31 @@ namespace WhiteCastle
         void BuildTable()
         {
             home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
-            board=Box(table,"MainBoard",new Vector2(-330,0),new Vector2(1140,584),Color.white);
+            int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
+            board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,displayProfile.mainHeightMm*BoardUnitsPerMm),Color.white);
+            PlacePhysical(board,physicalLayout.placements[0]);
             var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure(false);gestures.Add(boardGesture);
-            actions=Box(table,"Actions",new Vector2(635,0),new Vector2(560,584),panel);
+            actions=Box(table,"Actions",Vector2.zero,new Vector2(560,584),panel);PlacePhysical(actions,physicalLayout.placements[1]);
             var actionGesture=actions.gameObject.AddComponent<TabletopBoardGesture>();actionGesture.Configure(false);gestures.Add(actionGesture);
-            int n=Game.State.players.Length;
             for(int p=0;p<n;p++)
             {
-                bool top=p>0 && p<=n/2;int rowCount=top?n/2:(n+1)/2;int column=top?p-1:p==0?0:p-n/2;
-                var seat=Box(table,"Player_"+p,new Vector2((column-(rowCount-1)*.5f)*690,top?416:-416),new Vector2(660,224),panel);
-                seat.localRotation=Quaternion.Euler(0,0,top?180:0);seats[p]=seat;
-                var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure(true,top?180:0);gestures.Add(gesture);
+                var seat=Box(table,"Player_"+p,Vector2.zero,PlayerSizeMm(displayProfile.playerWidthMm+2*PlayerSideMm,
+                    displayProfile.playerHeightMm+PlayerHeaderMm+PlayerFooterMm),panel);
+                PlacePhysical(seat,physicalLayout.placements[p+2]);seats[p]=seat;
+                var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure(true,(float)physicalLayout.placements[p+2].rotation);gestures.Add(gesture);
                 var outline=seat.gameObject.AddComponent<Outline>();outline.effectColor=clanColors[p];outline.effectDistance=new Vector2(3,-3);
                 var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(outline);seatPulses.Add(pulse);
             }
-            foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform));
-            Button(table,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
-            Button(table,"规则",new Vector2(905,505),new Vector2(90,54),ShowRules);
+            var chrome=Rect(table,"TableChrome",Vector2.zero,new Vector2(1920,1080));chrome.localScale=Vector3.one*2;
+            var settingsButton=Button(chrome,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
+            var rulesButton=Button(chrome,"规则",new Vector2(905,505),new Vector2(90,54),ShowRules);
+            var calibrationButton=Button(chrome,"校准",new Vector2(905,-505),new Vector2(90,54),ShowPhysicalCalibration);
+            layoutStatus=Label(chrome,PhysicalLayoutDescription(),new Vector2(0,-514),new Vector2(1500,22),15,muted);
+            var chromeBounds=new[]{(RectTransform)settingsButton.transform,(RectTransform)rulesButton.transform,(RectTransform)calibrationButton.transform,layoutStatus.rectTransform};
+            foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform).Concat(chromeBounds));
         }
-        Vector2 BoardPoint(float x,float y) { return new Vector2((x/1500f-.5f)*1140,(.5f-y/767f)*584); }
+        Vector2 BoardPoint(float x,float y)
+        { var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return new Vector2((x/1500f-.5f)*art.x,(.5f-y/767f)*art.y); }
         static readonly Vector2[] roomPoints={new Vector2(704,557),new Vector2(1030,557),new Vector2(1350,557),new Vector2(745,398),new Vector2(1075,398)};
         static readonly Vector2[] slotPoints={new Vector2(549,549),new Vector2(877,549),new Vector2(1207,549),new Vector2(609,396),new Vector2(940,396),new Vector2(1240,722),new Vector2(1382,722),new Vector2(420,710)};
         void Refresh()
@@ -194,7 +205,7 @@ namespace WhiteCastle
                 for(int i=0;i<dice.Length;i++)
                 {
                     var die=dice[i];var pos=BoardPoint(76+i*43,176+c*213);
-                    var sprite=Image(board,"BridgeDie_"+die.id,"Bga/components/base/dice/"+Catalog.Colors[c]+"-"+die.value,pos,new Vector2(33,33));
+                    var sprite=Image(board,"BridgeDie_"+die.id,"Bga/components/base/dice/"+Catalog.Colors[c]+"-"+die.value,pos,BoardSizeMm(DieSideMm,DieSideMm));
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
                     var button=sprite.gameObject.AddComponent<Button>();button.interactable=enabled;
@@ -204,7 +215,7 @@ namespace WhiteCastle
                 for(int side=0;side<2;side++)
                 {
                     int garden=c*2+side;var pos=BoardPoint(80+side*164,297+c*213);
-                    var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,new Vector2(120,87));
+                    var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,BoardSizeMm(CardHeightMm,CardWidthMm));
                     HoldCard(card.rectTransform,Catalog.GardenAsset(s.gardens[garden]),"花园 "+(garden+1)+"："+Catalog.Describe(Catalog.Garden(s.gardens[garden])));
                     for(int p=0;p<s.players.Length;p++) if(s.players[p].gardeners.Contains(garden))
                         Image(board,"Gardener","Bga/components/base/pieces/gardener-"+Catalog.PlayerColors[p],pos+new Vector2(5+p*15,-19),new Vector2(22,30));
@@ -213,12 +224,12 @@ namespace WhiteCastle
             for(int r=0;r<5;r++)
             {
                 var point=BoardPoint(roomPoints[r].x,roomPoints[r].y);
-                var card=Image(board,"RoomCard_"+r,Catalog.Cards[s.rooms[r]].Asset,point,new Vector2(76,116));cardRects[r]=card.rectTransform;
+                var card=Image(board,"RoomCard_"+r,Catalog.Cards[s.rooms[r]].Asset,point,BoardSizeMm(CardWidthMm,CardHeightMm));cardRects[r]=card.rectTransform;
                 HoldCard(card.rectTransform,Catalog.Cards[s.rooms[r]].Asset,"房间 "+(r+1));
                 int tile=r<3?r*3:9+(r-3)*2;
                 for(int row=0;row<(r<3?3:2);row++) Image(board,"DieTile","Bga/components/base/die-tiles/"+Catalog.Colors[s.roomColors[tile+row]],point+new Vector2(-49,(r<3?36:25)-row*(r<3?36:54)),new Vector2(20,20));
             }
-            var favorCard=Image(board,"Daimyo",Catalog.DaimyoAsset(s.daimyo),BoardPoint(765,226),new Vector2(138,90));
+            var favorCard=Image(board,"Daimyo",Catalog.DaimyoAsset(s.daimyo),BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));
             HoldCard(favorCard.rectTransform,Catalog.DaimyoAsset(s.daimyo),"大名恩惠：每格仅一名家臣");
             for(int i=0;i<3;i++) if(s.favorOwners[i]>=0) Image(board,"FavorCourtier","Bga/components/base/pieces/courtier-"+Catalog.PlayerColors[s.favorOwners[i]],BoardPoint(705+i*68,251),new Vector2(24,30));
             for(int tile=0;tile<4;tile++)
@@ -236,7 +247,7 @@ namespace WhiteCastle
                 var space=s.spaces[i];
                 if(space.dice.Count>0)
                 {
-                    var die=space.dice[space.dice.Count-1];Image(slot.transform,"PlacedDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,new Vector2(33,33));
+                    var die=space.dice[space.dice.Count-1];Image(slot.transform,"PlacedDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,BoardSizeMm(DieSideMm,DieSideMm));
                     if(space.dice.Count>1) Label(slot.transform,"×"+space.dice.Count,new Vector2(16,-18),new Vector2(40,20),13,ink);
                 }
             }
@@ -264,37 +275,56 @@ namespace WhiteCastle
         void RefreshSeat(int index,List<Choice> choices)
         {
             var seat=seats[index];Clear(seat);var s=Game.State;var p=s.players[index];
-            Image(seat,"DomainArt","Bga/components/base/player-boards/"+Catalog.PlayerColors[index],new Vector2(-168,-8),new Vector2(295,191));
-            Box(seat,"Header",new Vector2(0,85),new Vector2(636,43),panel);
-            Label(seat,p.name+"  ·  "+p.Get(Resource.Point)+" 分  ·  影响力 "+p.Get(Resource.Influence),new Vector2(-60,85),new Vector2(490,40),22,clanColors[index]);
-            for(int r=0;r<5;r++)
+            Image(seat,"DomainArt","Bga/components/base/player-boards/"+Catalog.PlayerColors[index],new Vector2(0,PlayerArtOffset),new Vector2(1750,PlayerArtHeight));
+            var heading=new Vector2(0,PlayerArtOffset+PlayerArtHeight/2+PlayerHeaderMm*PlayerUnitsPerMm/2);
+            Box(seat,"Header",heading,PlayerSizeMm(displayProfile.playerWidthMm+8,PlayerHeaderMm),panel);
+            Label(seat,p.name+" · "+p.Get(Resource.Point)+" 分 · 影响力 "+p.Get(Resource.Influence),heading,
+                PlayerSizeMm(displayProfile.playerWidthMm+4,PlayerHeaderMm),Mathf.RoundToInt(8*PlayerUnitsPerMm),clanColors[index]);
+            Color[] cubeColors={new Color(.91f,.72f,.26f),new Color(.42f,.51f,.56f),new Color(.93f,.91f,.78f)};
+            for(int r=0;r<3;r++)
             {
-                string[] icons={"food","iron","pearl","coin","seal"};float x=-270+r*84;
-                Box(seat,"Counter",new Vector2(x,38),new Vector2(78,45),panel);
-                Image(seat,"Resource", "Bga/components/base/icons/"+icons[r],new Vector2(x-18,38),new Vector2(26,28));
-                Label(seat,p.resources[r]+(r<3?"/7":r==4?"/5":""),new Vector2(x+17,38),new Vector2(44,36),18);
+                Box(seat,"ResourceCube_"+r,PlayerPoint(140+r*150,930-p.resources[r]*80),PlayerSizeMm(6,6),cubeColors[r]);
             }
+            int[] deployed={p.courtiers.Count(x=>x>=0),p.gardeners.Count(x=>x>=0),p.warriors.Count(x=>x>=0)};
+            string[] kinds={"courtier","gardener","warrior"};
+            for(int family=0;family<3;family++) for(int piece=deployed[family];piece<5;piece++)
+                Image(seat,"Reserve_"+kinds[family]+"_"+piece,"Bga/components/base/pieces/"+kinds[family]+"-"+Catalog.PlayerColors[index],
+                    PlayerPoint(905+88*piece,285+190*family),PlayerSizeMm(11,16));
+            for(int r=0;r<2;r++)
+            {
+                float x=-78+r*48;
+                var counter=Box(seat,"Counter",PlayerFooterPoint(x,10),PlayerSizeMm(44,14),new Color(.16f,.26f,.27f));
+                Image(counter,"Resource","Bga/components/base/icons/"+(r==0?"coin":"seal"),PlayerSizeMm(-12,0),PlayerSizeMm(9,9));
+                Label(counter,p.resources[3+r]+(r==1?"/5":""),PlayerSizeMm(8,0),PlayerSizeMm(24,13),Mathf.RoundToInt(8*PlayerUnitsPerMm));
+            }
+            Label(seat,"家臣 "+deployed[0]+"  园丁 "+deployed[1]+"  武士 "+deployed[2],PlayerFooterPoint(49,10),PlayerSizeMm(108,14),Mathf.RoundToInt(6.5f*PlayerUnitsPerMm));
             var actionCard=p.actionCard==0?null:Catalog.Cards[p.actionCard];
             if(actionCard!=null)
             {
-                var card=Image(seat,"ActionCard",actionCard.Asset,new Vector2(265,3),new Vector2(80,126));cardRects[10+index]=card.rectTransform;
+                var card=Image(seat,"ActionCard",actionCard.Asset,PlayerPoint(1535,475),PlayerSizeMm(CardWidthMm,CardHeightMm));cardRects[10+index]=card.rectTransform;
                 HoldCard(card.rectTransform,actionCard.Asset,"个人领地行动牌");
             }
             for(int c=0;c<3;c++)
             {
                 int target=8+index*3+c;var space=s.spaces[target];
                 var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
-                var button=Button(seat,Catalog.ColorNames[c]+"领地"+(space.dice.Count>0?" · "+space.dice.Last().value:""),new Vector2(134,10-c*34),new Vector2(130,30),()=>Choose(option.id),option!=null);
+                var button=Button(seat,"",PlayerPoint(675,285+c*190),PlayerSizeMm(20,20),()=>Choose(option.id),option!=null,new Color(1,1,1,.04f));
                 spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null);
+                if(space.dice.Count>0)
+                {var die=space.dice.Last();Image(button.transform,"DomainDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,PlayerSizeMm(DieSideMm,DieSideMm));}
             }
-            Box(seat,"MemberCounts",new Vector2(-118,-26),new Vector2(370,36),panel);
-            Label(seat,"家臣 "+p.courtiers.Count(x=>x>=0)+"/5   园丁 "+p.gardeners.Count(x=>x>=0)+"/5   武士 "+p.warriors.Count(x=>x>=0)+"/5",new Vector2(-118,-26),new Vector2(360,32),16,paper);
-            var lantern=Button(seat,"灯笼 ×"+p.lantern.Count+"（长按）",new Vector2(-196,-84),new Vector2(200,40),()=>ShowLantern(index));
+            var lantern=SeatButton(seat,"灯笼 ×"+p.lantern.Count+"（长按）",PlayerFooterPoint(-60,30),PlayerSizeMm(90,15),()=>ShowLantern(index));
+            lanternAnchors[index]=(RectTransform)lantern.transform;
             var hold=lantern.gameObject.AddComponent<TabletopLongPress>();hold.IsAvailable=true;hold.Configure(()=>ShowLantern(index),()=>Clear(inspectLayer));
-            Button(seat,"撤销",new Vector2(-5,-84),new Vector2(125,40),Undo,!IsReplay && Recording.frames.Count>1 && s.active==index);
-            Button(seat,"确认",new Vector2(130,-84),new Vector2(125,40),()=>Choose("confirm"),choices.Any(x=>x.id=="confirm") && s.active==index);
+            SeatButton(seat,"撤销",PlayerFooterPoint(15,30),PlayerSizeMm(50,15),Undo,!IsReplay && Recording.frames.Count>1 && s.active==index);
+            SeatButton(seat,"确认",PlayerFooterPoint(75,30),PlayerSizeMm(50,15),()=>Choose("confirm"),choices.Any(x=>x.id=="confirm") && s.active==index);
             seatPulses[index].SetActive(!IsReplay && s.active==index && s.phase!=Phase.Finished && overlay.childCount==0);
             foreach(var button in seat.GetComponentsInChildren<Button>()) Relay((RectTransform)button.transform,seat);
+        }
+        Button SeatButton(RectTransform seat,string text,Vector2 position,Vector2 size,Action action,bool enabled=true)
+        {
+            var button=Button(seat,text,position,size,action,enabled);
+            button.GetComponentInChildren<Text>().fontSize=Mathf.RoundToInt(8*PlayerUnitsPerMm);return button;
         }
         void Relay(RectTransform child,RectTransform owner)
         {
@@ -353,7 +383,11 @@ namespace WhiteCastle
             if(id.StartsWith("place:")) dieRects.TryGetValue(int.Parse(id.Split(':')[1]),out source);
             RectTransform anchor=null;
             if(source!=null)
-            { anchor=Rect(flightLayer,"FlightSource",flightLayer.InverseTransformPoint(source.position),source.sizeDelta);anchor.rotation=source.rotation; }
+            {
+                float units=(float)(physicalLayout.unitsPerMillimetre*physicalLayout.fitScale);
+                anchor=Rect(flightLayer,"FlightSource",flightLayer.InverseTransformPoint(source.position),new Vector2(DieSideMm,DieSideMm)*units);
+                anchor.rotation=source.rotation;
+            }
             try
             {
                 Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=-1;notice="";
@@ -362,7 +396,7 @@ namespace WhiteCastle
                 {
                     var parts=id.Split(':');var die=old.bridge.First(x=>x.id==int.Parse(parts[1]));RectTransform destination;
                     if(spaceRects.TryGetValue(int.Parse(parts[2]),out destination))
-                        motion.Fly(Sprite("Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value),anchor,destination,new Vector2(33,33));
+                        motion.Fly(Sprite("Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value),anchor,destination,PhysicalTargetSize(destination,DieSideMm,DieSideMm));
                 }
                 AnimateCards(old);
                 AnimateMembers(old);
@@ -384,13 +418,15 @@ namespace WhiteCastle
                 if(previous!=0)
                 {
                     var oldCard=Catalog.Cards[previous];
-                    var lantern=Rect(seats[player],"LanternFlightTarget",new Vector2(-196,-84),new Vector2(68,105));
-                    motion.Fly(Sprite("Bga/cards/base/"+oldCard.family+"/shared-back"),target,lantern,new Vector2(68,105),flip:true,
+                    var lantern=Rect(seats[player],"LanternFlightTarget",lanternAnchors[player].anchoredPosition,PlayerSizeMm(CardWidthMm,CardHeightMm));
+                    motion.Fly(Sprite("Bga/cards/base/"+oldCard.family+"/shared-back"),target,lantern,lantern.sizeDelta,flip:true,
                         back:Sprite(oldCard.Asset),landed:()=>{if(lantern!=null)Destroy(lantern.gameObject);});
                 }
-                motion.Fly(Sprite(Catalog.Cards[current.actionCard].Asset),source,target,new Vector2(80,126),flip:true,back:Sprite("Bga/cards/base/"+Catalog.Cards[current.actionCard].family+"/shared-back"));
-                motion.Fly(Sprite(Catalog.Cards[Game.State.rooms[room]].Asset),board,source,new Vector2(76,116),delay:.2f,flip:true,
+                motion.Fly(Sprite(Catalog.Cards[current.actionCard].Asset),source,target,target.sizeDelta,flip:true,back:Sprite("Bga/cards/base/"+Catalog.Cards[current.actionCard].family+"/shared-back"));
+                var deck=Rect(board,"DeckFlightSource",BoardPoint(room<3?430:495,room<3?565:400),BoardSizeMm(CardWidthMm,CardHeightMm));
+                motion.Fly(Sprite(Catalog.Cards[Game.State.rooms[room]].Asset),deck,source,source.sizeDelta,delay:.2f,flip:true,
                     back:Sprite("Bga/cards/base/"+Catalog.Cards[Game.State.rooms[room]].family+"/shared-back"));
+                Destroy(deck.gameObject);
             }
         }
         void AnimateMembers(State old)
@@ -405,8 +441,16 @@ namespace WhiteCastle
                 if(family==0) point=location==0?new Vector2(1015,715):location==6?new Vector2(1030,245):roomPoints[location-1]+new Vector2(50,38);
                 else if(family==1) point=new Vector2(80+(location%2)*164,297+(location/2)*213);
                 else point=new Vector2(location==0?1335:location==1?1325:1135,location==0?370:location==1?191:192);
-                var target=Rect(board,"MemberFlightTarget",BoardPoint(point.x,point.y),new Vector2(23,30));
-                motion.Fly(Sprite("Bga/components/base/pieces/"+families[family]+"-"+Catalog.PlayerColors[player]),seats[player],target,new Vector2(23,30),landed:()=>{if(target!=null)Destroy(target.gameObject);});
+                var target=Rect(board,"MemberFlightTarget",BoardPoint(point.x,point.y),BoardSizeMm(11,16));
+                RectTransform source;
+                if(oldPieces[family][piece]<0) source=Rect(seats[player],"MemberFlightSource",PlayerPoint(905+88*piece,285+190*family),PlayerSizeMm(11,16));
+                else
+                {
+                    int previous=oldPieces[family][piece];var beforePoint=previous==0?new Vector2(1015,715):previous==6?new Vector2(1030,245):roomPoints[previous-1]+new Vector2(50,38);
+                    source=Rect(board,"MemberFlightSource",BoardPoint(beforePoint.x,beforePoint.y),BoardSizeMm(11,16));
+                }
+                motion.Fly(Sprite("Bga/components/base/pieces/"+families[family]+"-"+Catalog.PlayerColors[player]),source,target,target.sizeDelta,landed:()=>{if(target!=null)Destroy(target.gameObject);});
+                Destroy(source.gameObject);
             }
         }
         public void Undo()
