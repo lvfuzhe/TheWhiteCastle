@@ -1,0 +1,460 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace WhiteCastle
+{
+    // Pure, deterministic rules. UI and persistence must use Choices/Apply as the only mutation boundary.
+    public sealed class Rules
+    {
+        public State State { get; private set; }
+        public Player Current { get { return State.players[State.active]; } }
+        public Rules(State state) { State = state.Copy(); Validate(State); }
+        public static Rules NewGame(int count, int seed, string[] names = null)
+        {
+            if(count<2 || count>4) throw new ArgumentOutOfRangeException("count");
+            var s = new State { random = (uint)seed == 0 ? 1u : (uint)seed, phase = Phase.Draft,
+                players = Enumerable.Range(0,count).Select(i=>new Player { name = names!=null && i<names.Length &&
+                    !string.IsNullOrWhiteSpace(names[i])?names[i]:"玩家 "+(i+1) }).ToArray(),
+                order = Enumerable.Range(0,count).ToArray(), draftResources = new int[count+1], draftActions = new int[count+1] };
+            // A random first seat, followed clockwise. Identity stays attached to its physical seat.
+            int first = Next(s,count); s.order = Enumerable.Range(0,count).Select(i=>(first+i)%count).ToArray();
+            for(int i=0;i<count;i++) s.players[s.order[i]].influenceStamp=count-i;
+            s.stamp=count;
+            var excluded=count==2?new[]{101,103,106,108,111,114,201,209,212}:new int[0];
+            s.stewardDeck = Enumerable.Range(101,15).Except(excluded).ToList(); Shuffle(s,s.stewardDeck);
+            s.diplomatDeck = Enumerable.Range(201,12).Except(excluded).ToList(); Shuffle(s,s.diplomatDeck);
+            for(int retry=0;retry<100;retry++)
+            {
+                for(int i=0;i<5;i++) s.rooms[i]=Draw(i<3?s.stewardDeck:s.diplomatDeck);
+                var principal=s.rooms.Select(x=>Catalog.Cards[x].rows[Catalog.Cards[x].darkRow]).Select(x=>x.kind=="pay"?x.children[0].kind:x.kind).Distinct().Count();
+                if(principal>1) break;
+                s.stewardDeck.AddRange(s.rooms.Take(3));s.diplomatDeck.AddRange(s.rooms.Skip(3));Shuffle(s,s.stewardDeck);Shuffle(s,s.diplomatDeck);
+            }
+            var gardenRock=Enumerable.Range(1,5).ToList(); Shuffle(s,gardenRock);
+            var gardenPlant=Enumerable.Range(6,5).ToList(); Shuffle(s,gardenPlant);
+            for(int i=0;i<3;i++) { s.gardens[i*2]=gardenRock[i]; s.gardens[i*2+1]=gardenPlant[i]; }
+            var tiles=Enumerable.Range(0,8).ToList();Shuffle(s,tiles);
+            for(int i=0;i<4;i++) s.yards[i]=tiles[i]+(i==0||i==3?8:0);
+            SetupDieTiles(s);
+            s.daimyo=1+Next(s,9);
+            var resources=Enumerable.Range(1,9).ToList();Shuffle(s,resources);
+            var actions=Enumerable.Range(0,9).Select(i=>301+i%3).ToList();Shuffle(s,actions);
+            for(int i=0;i<s.draftResources.Length;i++) { s.draftResources[i]=resources[i];s.draftActions[i]=actions[i]; }
+            for(int i=0;i<5;i++) s.spaces.Add(new Space { id=i,name=(i<3?"一层房间 ":"二层房间 ")+(i<3?i+1:i-2),value=i<3?3:4 });
+            s.spaces.Add(new Space { id=5,name="城外 · 园丁 / 家臣",value=5 });
+            s.spaces.Add(new Space { id=6,name="城外 · 家臣 / 武士",value=5 });
+            s.spaces.Add(new Space { id=7,name="水井",value=1 });
+            for(int p=0;p<count;p++) for(int c=0;c<3;c++) s.spaces.Add(new Space {
+                id=8+p*3+c,name=s.players[p].name+" · "+Catalog.ColorNames[c]+"色领地",value=6,owner=p });
+            Roll(s);s.active=s.order[count-1];
+            return new Rules(s);
+        }
+        static int Next(State s,int max)
+        { uint x=s.random; x^=x<<13;x^=x>>17;x^=x<<5;s.random=x;return (int)(x%(uint)max); }
+        static void Shuffle<T>(State s,List<T> list)
+        { for(int i=list.Count-1;i>0;i--) { int j=Next(s,i+1);var t=list[i];list[i]=list[j];list[j]=t; } }
+        static int Draw(List<int> deck) { if(deck.Count==0) return 0;int x=deck[0];deck.RemoveAt(0);return x; }
+        static void SetupDieTiles(State s)
+        {
+            // Fifteen physical tiles: five resource backs for each die color.
+            // Reserve one of each color for the three diamond slots, then fill printed 1..12 order.
+            for(int attempt=0;attempt<1000;attempt++)
+            {
+                var pool=Enumerable.Range(0,15).ToList();Shuffle(s,pool);
+                var diamond=new List<int>{0,1,2};Shuffle(s,diamond);
+                for(int room=0;room<3;room++)
+                {
+                    int tile=pool.First(x=>x/5==diamond[room]);pool.Remove(tile);s.roomColors[room*3]=tile/5;
+                }
+                int[] slots={9,11,1,4,7,10,12,2,5,8};bool valid=true;
+                foreach(int slot in slots)
+                {
+                    int room=slot<9?slot/3:3+(slot-9)/2;
+                    int start=room<3?room*3:9+(room-3)*2;int length=room<3?3:2;
+                    int index=pool.FindIndex(x=>slot!=start+length-1 || s.roomColors.Skip(start).Take(length-1).Any(c=>c!=x/5));
+                    if(index<0) {valid=false;break;}
+                    s.roomColors[slot]=pool[index]/5;pool.RemoveAt(index);
+                }
+                if(!valid) continue;
+                s.well=pool.Select(x=>x%5).ToArray();return;
+            }
+            throw new InvalidOperationException("无法生成合法骰子板块布局");
+        }
+        static void Roll(State s)
+        {
+            s.bridge.Clear();foreach(var space in s.spaces) space.dice.Clear();
+            for(int c=0;c<3;c++) for(int i=0;i<=s.players.Length;i++) s.bridge.Add(new Die { id=s.nextDie++,color=c,value=1+Next(s,6) });
+        }
+        public IEnumerable<Die> Ends()
+        {
+            for(int color=0;color<3;color++)
+            {
+                var dice=State.bridge.Where(x=>x.color==color).OrderBy(x=>x.value).ThenBy(x=>x.id).ToArray();
+                if(dice.Length==0) continue;
+                yield return dice[0];if(dice.Length>1) yield return dice[dice.Length-1];
+            }
+        }
+        public bool IsLow(Die die) { return State.bridge.Where(x=>x.color==die.color).OrderBy(x=>x.value).ThenBy(x=>x.id).First().id==die.id; }
+        public int Difference(Die die,Space space) { return die.value-(space.id==7 || space.dice.Count==0?space.value:space.dice[space.dice.Count-1].value); }
+        public bool CanPlace(Die die,Space space)
+        {
+            if(space.owner>=0 && (space.owner!=State.active || (space.id-8)%3!=die.color)) return false;
+            if(space.id!=7 && space.dice.Count >= (space.owner>=0 || State.players.Length==2?1:2)) return false;
+            if(space.id<5)
+            {
+                int start=space.id<3?space.id*3:9+(space.id-3)*2;
+                if(!State.roomColors.Skip(start).Take(space.id<3?3:2).Contains(die.color)) return false;
+            }
+            return Current.Get(Resource.Coin)+Difference(die,space)>=0;
+        }
+        public List<Choice> Choices()
+        {
+            var options=new List<Choice>();var s=State;var p=Current;
+            if(s.phase==Phase.Finished) return options;
+            if(s.tasks.Count>0) AddTaskChoices(options,s.tasks[0]);
+            else if(s.phase==Phase.Draft)
+            {
+                for(int i=0;i<s.draftResources.Length;i++) if(s.draftResources[i]!=0)
+                    options.Add(new Choice("draft:"+i,"组合 "+(i+1)+" · 起始资源 #"+s.draftResources[i]+" / "+Catalog.Describe(Catalog.Cards[s.draftActions[i]].rows[0]),
+                        "Bga/cards/base/starting-resources/"+s.draftResources[i].ToString("00")+"-front"));
+            }
+            else if(s.phase==Phase.Playing)
+            {
+                if(!s.placed)
+                {
+                    foreach(var die in Ends()) foreach(var space in s.spaces) if(CanPlace(die,space))
+                    {
+                        int diff=Difference(die,space);
+                        options.Add(new Choice("place:"+die.id+":"+space.id,Catalog.ColorNames[die.color]+" "+die.value+" → "+space.name+
+                            (diff==0?"":diff>0?" · 钱币 +"+diff:" · 支付 "+(-diff)+" 钱币")+(IsLow(die)?" · 灯笼":""),
+                            "Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,space.id));
+                    }
+                }
+                else options.Add(new Choice("confirm","确认本回合"));
+            }
+            // Free exchanges are legal before placement, between chained choices and before confirmation.
+            if(p.Get(Resource.Seal)>=1) options.Add(new Choice("trade:3","1 大名印 → 1 钱币"));
+            if(p.Get(Resource.Seal)>=2) for(int i=0;i<3;i++) if(p.resources[i]<7)
+                options.Add(new Choice("trade:"+i,"2 大名印 → 1 "+Catalog.ResourceName((Resource)i)));
+            return options;
+        }
+
+        void AddTaskChoices(List<Choice> options,Effect task)
+        {
+            var p=Current;var s=State;
+            Action<string,string,string,int> add=(id,label,asset,target)=>options.Add(new Choice(id,label,asset,target));
+            switch(task.kind)
+            {
+                case "principal-choice":
+                    options.Add(new Choice("principal:courtier","家臣行动"));
+                    options.Add(new Choice(task.amount==0?"principal:gardener":"principal:warrior",task.amount==0?"园丁行动":"武士行动"));
+                    break;
+                case "gain":
+                    for(int i=0;i<3;i++) if(p.resources[i]<7) add("resource:"+i,"获得 1 "+Catalog.ResourceName((Resource)i),null,-1);
+                    if(options.Count==0) add("skip","资源已满",null,-1);
+                    return;
+                case "order":
+                    for(int i=0;i<task.children.Count;i++) add("effect:"+i,Catalog.Describe(task.children[i]),null,-1);
+                    return;
+                case "pay":
+                    if(p.resources[task.arg]>=task.amount) add("pay",Catalog.Describe(task),null,-1);
+                    break;
+                case "influence":
+                    int position=p.Get(Resource.Influence);int price=position==5?1:position==10?2:3;
+                    if(p.Get(Resource.Seal)>=price) add("cross","支付 "+price+" 大名印，进入下一季",null,-1);
+                    add("stop","停在关口，放弃剩余影响力",null,-1);return;
+                case "gardener":
+                    if(p.gardeners.Contains(-1)) for(int i=0;i<6;i++) if(!p.gardeners.Contains(i) && p.Get(Resource.Food)>=Catalog.GardenCost[s.gardens[i]-1])
+                        add("garden:"+i,"花园 "+(i+1)+" · 支付 "+Catalog.GardenCost[s.gardens[i]-1]+" 粮食 · "+Catalog.Describe(Catalog.Garden(s.gardens[i])),Catalog.GardenAsset(s.gardens[i]),i);
+                    break;
+                case "warrior":
+                    if(p.warriors.Contains(-1)) for(int yard=0;yard<3;yard++) if(p.Get(Resource.Iron)>=YardCost(yard))
+                        add("yard:"+yard,"训练场 "+(yard+1)+" · 支付 "+YardCost(yard)+" 铁"+(yard==2?" · 双倍终局乘数":""),null,yard);
+                    break;
+                case "audience": case "climb": case "courtier":
+                    if(task.kind!="climb" && (task.arg&1)==0 && p.courtiers.Contains(-1) && p.Get(Resource.Coin)>=2)
+                        add("audience","支付 2 钱币 · 家臣进入城门",null,0);
+                    if(task.kind!="audience" && (task.arg&2)==0)
+                    for(int piece=0;piece<5;piece++)
+                    {
+                        if(p.courtiers[piece]<0 || p.courtiers[piece]==6) continue;
+                        int floor=Floor(p.courtiers[piece]);
+                        for(int levels=1;levels<=2;levels++) if(floor+levels<=3 && p.Get(Resource.Pearl)>=(levels==1?2:5))
+                        for(int room=1;room<=6;room++) if(Floor(room)==floor+levels)
+                            add("climb:"+piece+":"+room,"家臣 "+(piece+1)+" → "+RoomName(room)+" · 支付 "+(levels==1?2:5)+" 珍珠",null,room);
+                    }
+                    break;
+                case "domain":
+                    for(int c=0;c<3;c++) if((s.domainMask&(1<<c))==0)
+                        add("domain:"+c,Catalog.ColorNames[c]+"色领地 · "+Catalog.Describe(DomainReward(c)),null,8+s.active*3+c);
+                    break;
+                case "light":
+                    var card=Catalog.Cards[task.arg>0?task.arg:p.actionCard];
+                    for(int r=0;r<card.rows.Length;r++) if(r!=card.darkRow) add("light:"+r,Catalog.Describe(card.rows[r]),card.Asset,-1);
+                    break;
+                case "favor":
+                    var favors=Catalog.Favors(s.daimyo);
+                    for(int i=0;i<3;i++) if(s.favorOwners[i]<0) add("favor:"+i,"大名恩惠 "+(i+1)+" · "+Catalog.Describe(favors[i]),Catalog.DaimyoAsset(s.daimyo),i);
+                    break;
+                default:
+                    if(task.kind.StartsWith("tile-"))
+                    {
+                        for(int room=0;room<5;room++)
+                        {
+                            var ca=Catalog.Cards[s.rooms[room]];
+                            int tile=room<3?room*3:9+(room-3)*2;
+                            for(int row=0;row<ca.rows.Length;row++)
+                            {
+                                int color=s.roomColors[tile+row];
+                                if(task.kind=="tile-any" || task.kind=="tile-color" || task.kind=="tile-"+Catalog.Colors[color])
+                                    add("tile:"+room+":"+row,"房间 "+(room+1)+" · "+Catalog.ColorNames[color]+" · "+Catalog.Describe(ca.rows[row]),ca.Asset,room);
+                            }
+                        }
+                        if(task.kind=="tile-any") for(int i=0;i<2;i++) add("well-tile:"+i,"水井板块 · "+Catalog.Describe(WellTile(i)),null,7);
+                    }
+                    break;
+            }
+            options.Add(new Choice("skip","放弃这项行动"));
+        }
+        public void Apply(string id)
+        {
+            if(!Choices().Any(x=>x.id==id)) throw new InvalidOperationException("非法行动："+id);
+            // Roll back every failed command, including compound actions.
+            var before=State.Copy();
+            try { Execute(id); Pump(); Validate(State); }
+            catch { State=before;throw; }
+        }
+        void Execute(string id)
+        {
+            var s=State;var p=Current;var a=id.Split(':');
+            s.last=Choices().First(x=>x.id==id).label;
+            if(a[0]=="trade") { int r=int.Parse(a[1]);p.resources[4]-=r==3?1:2;Gain((Resource)r,1);return; }
+            if(a[0]=="draft")
+            {
+                int i=int.Parse(a[1]);int resource=s.draftResources[i];
+                p.startingResource=resource;p.actionCard=s.draftActions[i];
+                p.lantern.Add(Catalog.Gain(resource<=3?Resource.Pearl:resource<=6?Resource.Iron:Resource.Food));
+                if(resource==1) p.lantern.Add(Catalog.Gain(Resource.Coin));
+                if(resource==4) p.lantern.Add(Catalog.Gain(Resource.Seal));
+                if(resource==7) p.lantern.Add(Catalog.Gain(Resource.Point));
+                s.draftResources[i]=0;s.placed=true;Push(Catalog.Starting(resource));return;
+            }
+            if(a[0]=="place")
+            {
+                var die=s.bridge.First(x=>x.id==int.Parse(a[1]));var space=s.spaces.First(x=>x.id==int.Parse(a[2]));
+                bool low=IsLow(die);Gain(Resource.Coin,Difference(die,space));
+                s.bridge.Remove(die);space.dice.Add(die);s.placed=true;
+                var effects=new List<Effect>();if(low) effects.Add(Catalog.Do("lantern"));
+                if(space.id<5)
+                {
+                    var card=Catalog.Cards[s.rooms[space.id]];var matches=new List<Effect>();
+                    for(int row=0;row<card.rows.Length;row++)
+                    {
+                        int tile=space.id<3?space.id*3:9+(space.id-3)*2;
+                        if(s.roomColors[tile+row]==die.color) matches.Add(card.rows[row]);
+                    }
+                    effects.Add(new Effect("all",1,0,matches.ToArray()));
+                }
+                else if(space.id==5) effects.Add(new Effect("principal-choice",0));
+                else if(space.id==6) effects.Add(new Effect("principal-choice",1));
+                else if(space.id==7) effects.Add(Catalog.Do("well"));
+                else effects.Add(DomainReward(die.color));
+                PushSequence(effects);return;
+            }
+            if(id=="confirm") { EndTurn();return; }
+            var task=s.tasks[0];s.tasks.RemoveAt(0);
+            if(id=="skip" || id=="stop") return;
+            switch(a[0])
+            {
+                case "resource": Gain((Resource)int.Parse(a[1]),1);if(task.amount>1) Push(new Effect("gain",task.amount-1,(int)Resource.Any));break;
+                case "effect":
+                    int index=int.Parse(a[1]);var chosen=task.children[index];task.children.RemoveAt(index);
+                    if(task.children.Count>0) Push(task);Push(chosen);break;
+                case "pay": p.resources[task.arg]-=task.amount;Push(task.children[0]);break;
+                case "cross":
+                    int pos=p.Get(Resource.Influence);p.resources[4]-=pos==5?1:pos==10?2:3;
+                    Gain(Resource.Influence,1);if(task.amount>1) Push(new Effect("influence",task.amount-1));break;
+                case "garden":
+                    int garden=int.Parse(a[1]);p.resources[0]-=Catalog.GardenCost[s.gardens[garden]-1];
+                    p.gardeners[Array.IndexOf(p.gardeners,-1)]=garden;Push(Catalog.Garden(s.gardens[garden]));break;
+                case "yard":
+                    int yard=int.Parse(a[1]);p.resources[1]-=YardCost(yard);p.warriors[Array.IndexOf(p.warriors,-1)]=yard;
+                    Push(yard==2?Catalog.All(Catalog.Yard(s.yards[2]),Catalog.Yard(s.yards[3])):Catalog.Yard(s.yards[yard]));break;
+                case "audience":
+                    p.resources[3]-=2;p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
+                    if(task.kind=="courtier" && (task.arg|1)!=3) Push(new Effect("courtier",1,task.arg|1));break;
+                case "climb":
+                    int piece=int.Parse(a[1]),room=int.Parse(a[2]);int levels=Floor(room)-Floor(p.courtiers[piece]);
+                    p.resources[2]-=levels==1?2:5;p.courtiers[piece]=room;
+                    if(task.kind=="courtier" && (task.arg|2)!=3) Push(new Effect("courtier",1,task.arg|2));
+                    if(room==6) PushSequence(new[]{Catalog.Do("lantern"),Catalog.Do("favor")});
+                    else
+                    {
+                        var deck=room<=3?s.stewardDeck:s.diplomatDeck;
+                        if(deck.Count==0) Push(new Effect("light",1,s.rooms[room-1]));
+                        else
+                        {
+                            var old=Catalog.Cards[p.actionCard];p.lantern.Add(old.back.Copy());p.lanternCards.Add(old.id);
+                            p.actionCard=s.rooms[room-1];s.rooms[room-1]=Draw(deck);Push(Catalog.Do("light"));
+                        }
+                    }
+                    break;
+                case "domain":
+                    int c=int.Parse(a[1]);s.domainMask|=1<<c;Push(DomainReward(c));break;
+                case "light": Push(Catalog.Cards[task.arg>0?task.arg:p.actionCard].rows[int.Parse(a[1])]);break;
+                case "favor":
+                    int favor=int.Parse(a[1]);s.favorOwners[favor]=s.active;Push(Catalog.Favors(s.daimyo)[favor]);break;
+                case "tile": Push(Catalog.Cards[s.rooms[int.Parse(a[1])]].rows[int.Parse(a[2])]);break;
+                case "well-tile": Push(WellTile(int.Parse(a[1])));break;
+                case "principal": Push(Catalog.Do(a[1]));break;
+                default: throw new InvalidOperationException(id);
+            }
+        }
+        public static int Floor(int room) { return room<=0?0:room<=3?1:room<=5?2:3; }
+        public static string RoomName(int room) { return room==0?"城门":room==6?"大名房间":room<=3?"一层房间 "+room:"二层房间 "+(room-3); }
+        public static int YardCost(int yard) { return yard==0?1:yard==1?3:5; }
+        Effect WellTile(int i)
+        {
+            return Catalog.Gain(new[]{Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron}[State.well[i]]);
+        }
+        public Effect DomainReward(int color)
+        {
+            var p=Current;int deployed=color==0?p.courtiers.Count(x=>x>=0):color==1?p.gardeners.Count(x=>x>=0):p.warriors.Count(x=>x>=0);
+            var effects=new List<Effect>();Resource res=color==0?Resource.Food:color==1?Resource.Iron:Resource.Pearl;
+            // Left-to-right exposed clan spaces, then the always-visible final icon, then the action card.
+            for(int i=0;i<deployed;i++) effects.Add(i==3?(color==0?Catalog.Gain(Resource.Coin,2):color==1?Catalog.Do("lantern"):Catalog.Gain(Resource.Seal)):Catalog.Gain(res));
+            effects.Add(color==0?Catalog.Gain(Resource.Seal):color==1?Catalog.Gain(Resource.Coin,2):Catalog.Do("lantern"));
+            var card=Catalog.Cards[p.actionCard];
+            int row=card.rows.Length==1?0:card.rows.Length==3?color:
+                card.id<=208?(color==0?0:1):(color<2?0:1);
+            effects.Add(card.rows[row]);
+            var action=effects[effects.Count-1];effects.RemoveAt(effects.Count-1);
+            return new Effect("sequence",1,0,new Effect("all",1,0,effects.ToArray()),action);
+        }
+        void Gain(Resource r,int amount)
+        {
+            int cap=r<=Resource.Pearl?7:r==Resource.Seal?5:r==Resource.Influence?21:int.MaxValue;
+            Current.resources[(int)r]=Math.Min(cap,Current.resources[(int)r]+amount);
+            if(r==Resource.Influence && amount>0) Current.influenceStamp=++State.stamp;
+        }
+        void Push(Effect effect) { State.tasks.Insert(0,effect.Copy()); }
+        void PushSequence(IEnumerable<Effect> effects) { foreach(var e in effects.Reverse()) Push(e); }
+        void Pump()
+        {
+            // Only forced effects execute automatically; optional and ordered effects stay reviewable.
+            for(int guard=0;guard<512;guard++)
+            {
+                if(State.tasks.Count==0)
+                {
+                    if(State.phase==Phase.Draft && State.placed)
+                    {
+                        State.draftIndex++;State.placed=false;
+                        if(State.draftIndex==State.players.Length) { State.phase=Phase.Playing;State.active=State.order[0]; }
+                        else State.active=State.order[State.players.Length-1-State.draftIndex];
+                    }
+                    if(State.phase==Phase.RoundEnd) { NextGardener();continue; }
+                    return;
+                }
+                var task=State.tasks[0];bool forced=true;
+                switch(task.kind)
+                {
+                    case "gain":
+                        if(task.arg==(int)Resource.Any) forced=false;
+                        else if(task.arg==(int)Resource.Influence) { State.tasks[0]=new Effect("influence",task.amount);continue; }
+                        else Gain((Resource)task.arg,task.amount);
+                        break;
+                    case "influence":
+                        int position=Current.Get(Resource.Influence);
+                        if(position==21 || task.amount<=0) break;
+                        if(position==5 || position==10 || position==15) { forced=false;break; }
+                        Gain(Resource.Influence,1);task.amount--;
+                        if(task.amount>0) continue;
+                        break;
+                    case "all":
+                        State.tasks.RemoveAt(0);
+                        if(task.children.Count>1) Push(new Effect("order",1,0,task.children.ToArray()));
+                        else if(task.children.Count==1) Push(task.children[0]);continue;
+                    case "sequence": State.tasks.RemoveAt(0);PushSequence(task.children);continue;
+                    case "lantern":
+                        State.tasks.RemoveAt(0);Push(new Effect("all",1,0,Current.lantern.ToArray()));continue;
+                    case "well":
+                        State.tasks.RemoveAt(0);Push(Catalog.All(Catalog.Gain(Resource.Seal),WellTile(0),WellTile(1)));continue;
+                    case "principal-choice": forced=false;break;
+                    case "garden-repeat":
+                        State.tasks.RemoveAt(0);Push(Catalog.Garden(State.gardens[task.arg]));continue;
+                    default: forced=false;break;
+                }
+                if(!forced) return;
+                State.tasks.RemoveAt(0);
+            }
+            throw new InvalidOperationException("行动链超出安全上限");
+        }
+        void EndTurn()
+        {
+            var s=State;s.turn++;s.placed=false;s.domainMask=0;
+            if(s.turn<3*s.players.Length) { s.active=s.order[s.turn%s.players.Length];return; }
+            s.order=s.order.OrderByDescending(i=>s.players[i].Get(Resource.Influence)).ThenByDescending(i=>s.players[i].influenceStamp).ToArray();
+            if(s.round==3) { s.phase=Phase.Finished;s.active=s.order[0];return; }
+            s.phase=Phase.RoundEnd;
+            foreach(int p in s.order) for(int i=0;i<5;i++)
+            {
+                int garden=s.players[p].gardeners[i];
+                if(garden>=0 && s.bridge.Any(d=>d.color==garden/2)) s.roundGardeners.Add(p*5+i);
+            }
+        }
+        void NextGardener()
+        {
+            var s=State;s.domainMask=0;
+            if(s.roundGardeners.Count>0)
+            {
+                s.active=s.roundGardeners[0]/5;var pending=s.roundGardeners.Where(x=>x/5==s.active).ToArray();
+                s.roundGardeners.RemoveAll(x=>x/5==s.active);
+                Push(Catalog.All(pending.Select(x=>new Effect("garden-repeat",1,s.players[s.active].gardeners[x%5])).ToArray()));
+            }
+            else { s.round++;s.turn=0;s.active=s.order[0];s.phase=Phase.Playing;Roll(s); }
+        }
+        public Score[] Scores()
+        {
+            var s=State;var result=new List<Score>();
+            for(int i=0;i<s.players.Length;i++)
+            {
+                var p=s.players[i];int inf=p.Get(Resource.Influence);
+                var score=new Score {player=i,earned=p.Get(Resource.Point),resources=(p.Get(Resource.Coin)+p.Get(Resource.Seal))/5,
+                    influence=inf<6?0:inf<11?3:inf<16?6:inf-6};
+                for(int r=0;r<3;r++) score.resources+=p.resources[r]==7?2:p.resources[r]>=3?1:0;
+                foreach(int room in p.courtiers) if(room>=0) score.castle+=new[]{1,3,6,10}[Floor(room)];
+                foreach(int garden in p.gardeners) if(garden>=0) score.garden+=Catalog.GardenPoints[s.gardens[garden]-1];
+                int castle=p.courtiers.Count(x=>x>0);
+                foreach(int yard in p.warriors) if(yard>=0) score.warrior+=castle*(yard==2?2:1);
+                score.total=score.earned+score.resources+score.influence+score.castle+score.garden+score.warrior;result.Add(score);
+            }
+            return result.OrderByDescending(x=>x.total).ThenBy(x=>Array.IndexOf(s.order,x.player)).ToArray();
+        }
+        public static void Validate(State s)
+        {
+            if(s==null || s.version!=1 || s.players==null || s.players.Length<2 || s.players.Length>4) throw new InvalidOperationException("无效局面版本 / 人数");
+            int count=s.players.Length;
+            if(s.order==null || s.order.Length!=count || !s.order.OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,count)) || s.active<0 || s.active>=count)
+                throw new InvalidOperationException("无效行动顺序");
+            if(s.round<1 || s.round>3 || s.turn<0 || s.turn>3*count || !Enum.IsDefined(typeof(Phase),s.phase)) throw new InvalidOperationException("无效轮次");
+            if(s.rooms==null || s.rooms.Length!=5 || s.rooms.Any(x=>!Catalog.Cards.ContainsKey(x)) || s.gardens==null || s.gardens.Length!=6 || s.gardens.Any(x=>x<1 || x>10))
+                throw new InvalidOperationException("无效卡牌");
+            if(s.spaces==null || s.spaces.Count!=8+count*3 || !s.spaces.Select(x=>x.id).SequenceEqual(Enumerable.Range(0,8+count*3))) throw new InvalidOperationException("无效放置区");
+            if(s.roomColors==null || s.roomColors.Length!=13 || s.roomColors.Any(x=>x<0 || x>2) || s.well==null || s.well.Length!=2 || s.well.Any(x=>x<0 || x>4) ||
+                s.yards==null || s.yards.Length!=4 || s.yards.Any(x=>x<0 || x>15) || s.daimyo<1 || s.daimyo>9) throw new InvalidOperationException("无效板块");
+            foreach(var p in s.players)
+            {
+                if(p.resources==null || p.resources.Length!=7 || p.resources.Any(x=>x<0) || p.resources.Take(3).Any(x=>x>7) || p.resources[4]>5 || p.resources[6]>21)
+                    throw new InvalidOperationException("无效资源");
+                if(p.courtiers==null || p.courtiers.Length!=5 || p.courtiers.Any(x=>x< -1 || x>6) || p.gardeners==null || p.gardeners.Length!=5 ||
+                    p.gardeners.Any(x=>x< -1 || x>5) || p.gardeners.Where(x=>x>=0).Distinct().Count()!=p.gardeners.Count(x=>x>=0) ||
+                    p.warriors==null || p.warriors.Length!=5 || p.warriors.Any(x=>x< -1 || x>2)) throw new InvalidOperationException("无效家族成员");
+                if(p.actionCard!=0 && !Catalog.Cards.ContainsKey(p.actionCard)) throw new InvalidOperationException("无效个人卡牌");
+            }
+            var dice=s.bridge.Concat(s.spaces.SelectMany(x=>x.dice)).ToArray();
+            if(dice.Length!=3*(count+1) || dice.Select(x=>x.id).Distinct().Count()!=dice.Length || dice.Any(x=>x.value<1 || x.value>6 || x.color<0 || x.color>2))
+                throw new InvalidOperationException("骰子守恒检查失败");
+        }
+    }
+}

@@ -1,0 +1,143 @@
+using WhiteCastle;
+using System.Text.Json;
+
+int assertions=0;
+void Check(bool value,string label) { assertions++;if(!value) throw new Exception(label); }
+void Drain(Rules r)
+{
+    for(int i=0;r.State.tasks.Count>0 && i<200;i++)
+    {
+        var choices=r.Choices();var choice=choices.FirstOrDefault(x=>x.id=="skip" || x.id=="stop")??choices.First(x=>!x.id.StartsWith("trade"));
+        r.Apply(choice.id);
+    }
+    Check(r.State.tasks.Count==0,"effect queue settles");
+}
+Rules Ready(int count=2,int seed=42)
+{
+    var r=Rules.NewGame(count,seed);
+    for(int i=0;r.State.phase==Phase.Draft && i<200;i++)
+    {
+        if(r.State.tasks.Count>0) Drain(r);
+        else r.Apply(r.Choices().First(x=>x.id.StartsWith("draft:")).id);
+    }
+    Check(r.State.phase==Phase.Playing,"draft finishes");return r;
+}
+
+foreach(int count in new[]{2,3,4})
+{
+    var r=Ready(count);
+    Check(r.State.bridge.Count==3*(count+1),"dice setup");
+    Check(r.State.players.All(p=>p.actionCard>=301),"starting cards");
+    Check(r.State.players.All(p=>p.lantern.Count>=1),"starting lantern");
+    Check(r.State.order[1]==(r.State.order[0]+1)%count,"clockwise start");
+    Check(!r.Choices().Any(x=>x.id=="confirm"),"cannot confirm before placing a die");
+    Check(r.State.roomColors.Length==13,"thirteen castle die tiles");
+    if(count==2)
+        Check(!r.State.rooms.Concat(r.State.stewardDeck).Concat(r.State.diplomatDeck).Intersect(new[]{101,103,106,108,111,114,201,209,212}).Any(),"two-player diamond cards removed");
+    Check(r.State.yards[0]>=8 && r.State.yards[1]<8 && r.State.yards[2]<8 && r.State.yards[3]>=8,"yard sides follow board");
+    var copy=r.State.Copy();copy.players[0].resources[0]=7;copy.bridge[0].value=6;
+    Check(r.State.players[0].resources[0]!=7,"deep player snapshot");
+    var serialOptions=new JsonSerializerOptions{IncludeFields=true};
+    var json=JsonSerializer.Serialize(r.State,serialOptions);
+    var roundtrip=JsonSerializer.Deserialize<State>(json,serialOptions);Rules.Validate(roundtrip);
+    Check(json==JsonSerializer.Serialize(roundtrip,serialOptions),"JSON round trip");
+    var pre=JsonSerializer.Serialize(r.State,serialOptions);
+    try { r.Apply("place:999:1");throw new Exception("illegal accepted"); } catch(InvalidOperationException) { }
+    Check(pre==JsonSerializer.Serialize(r.State,serialOptions),"illegal action is atomic");
+}
+
+for(int seed=1;seed<=300;seed++)
+{
+    var s=Rules.NewGame(4,seed).State;
+    Check(new[]{s.roomColors[0],s.roomColors[3],s.roomColors[6]}.Distinct().Count()==3,"diamond slots one of each color");
+    for(int room=0;room<5;room++)
+    {int start=room<3?room*3:9+(room-3)*2;Check(s.roomColors.Skip(start).Take(room<3?3:2).Distinct().Count()>=2,"room has at least two colors");}
+    for(int color=0;color<3;color++) Check(s.roomColors.Count(x=>x==color)<=5,"five physical die tiles of each color");
+}
+{
+    var r=Ready(3);var s=r.State;var p=r.Current;p.resources[3]=30;
+    var die=r.Ends().First();var domain=s.spaces[8+s.active*3+die.color];
+    domain.dice.Add(die);s.bridge.Remove(die);
+    var next=r.Ends().FirstOrDefault(x=>x.color==die.color);
+    Check(next!=null && !r.CanPlace(next,domain),"personal domains never stack, including three players");
+    var well=s.spaces[7];var stacked=s.bridge.First();well.dice.Add(stacked);s.bridge.Remove(stacked);p.resources[3]=0;
+    Check(r.Ends().All(d=>r.CanPlace(d,well) && r.Difference(d,well)==d.value-1),"well always one regardless of pile");
+    s.roomColors[0]=1;s.roomColors[1]=1;s.roomColors[2]=2;
+    var red=r.Ends().FirstOrDefault(x=>x.color==0);
+    if(red!=null) Check(!r.CanPlace(red,s.spaces[0]),"castle color absent forbids placement");
+}
+{
+    var r=Ready();var p=r.Current;var s=r.State;p.resources[2]=7;p.courtiers[0]=0;s.stewardDeck.Clear();
+    int own=p.actionCard,room=s.rooms[0],lantern=p.lantern.Count;
+    s.tasks.Add(Catalog.Do("courtier"));r.Apply("climb:0:1");
+    Check(p.actionCard==own && s.rooms[0]==room && p.lantern.Count==lantern,"empty deck gives room light action without exchanging cards");
+    Check(s.tasks[0].kind=="light" && s.tasks[0].arg==room,"empty deck targets visited card");Drain(r);
+}
+{
+    var r=Ready();var s=r.State;int active=s.active;var p=r.Current;
+    p.resources[3]=0;p.resources[4]=2;
+    r.Apply("trade:3");Check(p.resources[3]==1 && p.resources[4]==1,"seal to coin");
+    Check(!r.Choices().Any(x=>x.id=="trade:0"),"resource needs two seals");
+    p.resources[4]=2;p.resources[0]=7;
+    Check(!r.Choices().Any(x=>x.id=="trade:0"),"resource cap");
+    s.tasks.Add(Catalog.Gain(Resource.Seal,4));s.tasks.Add(Catalog.Gain(Resource.Iron,20));s.tasks.Add(Catalog.Gain(Resource.Influence,11));
+    // Applying an exchange pumps forced rewards until the season checkpoint.
+    r.Apply("trade:1");Check(p.Get(Resource.Iron)==7,"gain caps resource");
+    Check(p.Get(Resource.Influence)==5,"season stops before checkpoint");
+    r.Apply("cross");Check(p.Get(Resource.Influence)==10,"cross season then pause");
+    r.Apply("stop");Check(p.Get(Resource.Influence)==10,"decline remaining influence");
+}
+{
+    var r=Ready();var p=r.Current;var s=r.State;p.resources[3]=30;p.resources[2]=7;
+    s.tasks.Add(Catalog.Do("courtier"));r.Apply("audience");
+    Check(p.courtiers[0]==0,"audience enters gate");
+    Check(!r.Choices().Any(x=>x.id=="audience"),"audience once per courtier action");
+    int old=p.actionCard;int incoming=s.rooms[0];r.Apply("climb:0:1");
+    Check(p.courtiers[0]==1 && p.resources[2]==5,"social climbing cost and floor");
+    Check(p.actionCard==incoming && p.lanternCards.Contains(old),"card swap and lantern flip");
+    Drain(r);
+    p.resources[2]=7;s.tasks.Add(Catalog.Do("courtier"));r.Apply("climb:0:6");
+    Check(p.courtiers[0]==6 && p.resources[2]==2,"two-floor climb");Drain(r);
+}
+{
+    var r=Ready();var p=r.Current;var s=r.State;p.resources[0]=7;s.tasks.Add(Catalog.Do("gardener"));
+    r.Apply("garden:0");Drain(r);p.resources[0]=7;s.tasks.Add(Catalog.Do("gardener"));
+    Check(!r.Choices().Any(x=>x.id=="garden:0"),"one gardener per clan per garden");Drain(r);
+    p.resources[1]=7;s.tasks.Add(Catalog.Do("warrior"));r.Apply("yard:2");
+    Check(p.warriors[0]==2 && p.resources[1]==2,"warrior cost");Drain(r);
+    s.tasks.Add(Catalog.Do("domain"));r.Apply("domain:0");Drain(r);s.tasks.Add(Catalog.Do("domain"));
+    Check(!r.Choices().Any(x=>x.id=="domain:0"),"indirect domain at most once per turn");Drain(r);
+}
+{
+    var r=Ready();var p=r.Current;var s=r.State;
+    p.resources=new[]{7,6,2,8,2,11,21};p.courtiers=new[]{0,1,4,6,-1};p.warriors=new[]{0,1,2,-1,-1};p.gardeners=new[]{0,-1,-1,-1,-1};
+    var score=r.Scores().First(x=>x.player==s.active);
+    Check(score.resources==5,"coins and seals combined; resource thresholds");
+    Check(score.castle==20 && score.warrior==12,"castle excludes gate from warrior multiplier");
+    Check(score.influence==15,"influence end track");
+    Check(score.total==11+5+20+12+15+Catalog.GardenPoints[s.gardens[0]-1],"score sum");
+}
+
+// Exercise chained optional choices and end-round transitions across complete seeded games.
+int games=0, commands=0;
+foreach(int count in new[]{2,3,4}) for(int seed=1;seed<=80;seed++)
+{
+    var r=Ready(count,seed);var rng=new Random(seed*31+count);int confirmed=0;
+    for(int step=0;r.State.phase!=Phase.Finished && step<1500;step++)
+    {
+        var choices=r.Choices();Check(choices.Count>0,$"always a legal continuation: n={count} seed={seed} round={r.State.round} turn={r.State.turn} phase={r.State.phase} placed={r.State.placed} task={r.State.tasks.FirstOrDefault()?.kind}");
+        var confirm=choices.FirstOrDefault(x=>x.id=="confirm");
+        var actionable=choices.Where(x=>!x.id.StartsWith("trade") && x.id!="skip" && x.id!="stop").ToArray();
+        Choice chosen;
+        if(confirm!=null) {chosen=confirm;confirmed++;}
+        else if(rng.Next(5)==0 && choices.Any(x=>x.id=="skip" || x.id=="stop")) chosen=choices.First(x=>x.id=="skip" || x.id=="stop");
+        else chosen=actionable.Length>0?actionable[rng.Next(actionable.Length)]:choices[0];
+        r.Apply(chosen.id);commands++;
+    }
+    Check(r.State.phase==Phase.Finished,"seeded match finishes");
+    Check(confirmed==count*9,"exactly nine turns per player");
+    Check(r.State.bridge.Count==3,$"three dice remain at end: n={count} seed={seed} remaining={r.State.bridge.Count} turns={confirmed}");
+    Check(r.Choices().Count==0,"finished is read only");
+    Check(r.Scores().Select(x=>x.total).SequenceEqual(r.Scores().Select(x=>x.total).OrderByDescending(x=>x)),"scores ranked");games++;
+}
+Console.WriteLine($"PASS: {assertions} assertions; {games} complete matches; {commands} commands.");

@@ -1,0 +1,3648 @@
+[
+  {
+    "path": "cards/base/daimyo/01-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "1",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      0,
+      0,
+      402,
+      260
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 402,
+    "height": 260,
+    "sha256": "cfd7a5c097cb87ef38fee2e852b12deb12832b83c63e1963a19b3fd7f62b3a6a",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/02-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "2",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      402,
+      0,
+      803,
+      260
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 401,
+    "height": 260,
+    "sha256": "3f1cf7ce6dd5279adf7a0dd448cfb654bbaf767d45db942bd5069a88d20e0100",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/03-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "3",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      803,
+      0,
+      1205,
+      260
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 402,
+    "height": 260,
+    "sha256": "e11105590ffa1dd28c33e9ecb83e35ca9a73d369598c9a441f5a91ffc8840be6",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/04-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "4",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      0,
+      260,
+      402,
+      519
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 402,
+    "height": 259,
+    "sha256": "b34aad0c0c3dc68e92e3e9a685f7910601df6eed0b0c527c32cfa04e64edc6b7",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/05-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "5",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      402,
+      260,
+      803,
+      519
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 401,
+    "height": 259,
+    "sha256": "328498310d64eb1febe54e2c8bd522d5fde5a7bf045ba0682d30c20c6ef32000",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/06-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "6",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      803,
+      260,
+      1205,
+      519
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 402,
+    "height": 259,
+    "sha256": "98f386846ba3ab5d7620a2db2fbc15183cf22e6ba26e8a1b387820e9bd17956a",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/07-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "7",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      0,
+      519,
+      402,
+      779
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 402,
+    "height": 260,
+    "sha256": "0483861f34c7427129b8e9edcabfcb99245d9e2240503c483cebb4f41089a8a3",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/08-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "8",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      402,
+      519,
+      803,
+      779
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 401,
+    "height": 260,
+    "sha256": "e2fc947cac8037e8b41a6f840941cbf967f7d96257e49c9e7c8e779c67f577de",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/base/daimyo/09-front.png",
+    "scope": "base",
+    "family": "daimyo",
+    "type": "9",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-daimyo-cards.jpg",
+    "crop": [
+      803,
+      519,
+      1205,
+      779
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 402,
+    "height": 260,
+    "sha256": "b8a6a5fea9012340942799806486f57e05228bcbd957828e28efdb366dace796",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "cards/base/decree/coin-back.png",
+    "scope": "base",
+    "family": "decree",
+    "type": "decree",
+    "type_arg": "coin",
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      1556,
+      0,
+      1815,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "df55925ff3e52683735950dba8e8ab2cbd6bccdee4dadfad2952d5ad2d70aa0d",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=decree][data-type-arg=coin]"
+    ]
+  },
+  {
+    "path": "cards/base/decree/seal-back.png",
+    "scope": "base",
+    "family": "decree",
+    "type": "decree",
+    "type_arg": "seal",
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      1815,
+      0,
+      2075,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "e5dcf4a75908da5d37fa750026e72978e4cb4333260d55d7813665a0f7382162",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=decree][data-type-arg=seal]"
+    ]
+  },
+  {
+    "path": "cards/base/decree/vp-back.png",
+    "scope": "base",
+    "family": "decree",
+    "type": "decree",
+    "type_arg": "vp",
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      2075,
+      0,
+      2334,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "ecc1ee47a47e492b93294e8ea12c24105eee7a3d954b5ab06bbbae20c2093313",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=decree][data-type-arg=vp]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/01-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "1",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      0,
+      0,
+      260,
+      402
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "37f17c695b3b1dfe3ca35f1183ce29e4dc9c45eab9b58aba85261f490f28d94e",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/02-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "2",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      260,
+      0,
+      519,
+      402
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "a5cfd1c8040b5d140f96369e83df903a601d0dd2da426f1b6c86ddde86e692b1",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/03-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "3",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      519,
+      0,
+      778,
+      402
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "b5d163955a438844e27abed06ae8aabaa25a11f7f993205eea3d02ae5aa63928",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/04-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "4",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      778,
+      0,
+      1038,
+      402
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "b1c17c4c22e71d196c5e93002a1e006f5910d8c5fbba352560b1ea1098440701",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/05-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "5",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      1038,
+      0,
+      1298,
+      402
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "5e133480ea13538851d926cac77bd1047b2afcbfd974d9d161870234bfdc0111",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/06-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "6",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      1298,
+      0,
+      1557,
+      402
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "3a975e89ea0eff879049112fd88812ae35de6e2f3493eda39d95149e1a8dd4a5",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/07-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "7",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      0,
+      402,
+      260,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "84aa3a514741daae67fc44b2f81937a2fd535c9b4e612881fb29025b22697c68",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/08-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "8",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      260,
+      402,
+      519,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "ccd38f2ca8790e8cf8e74bede8eee1d3ab4165396abf7137dbb7c7bba56c6866",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/09-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "9",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      519,
+      402,
+      778,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "8a08de808b7b82d9adebc099ccf912d8cc64fe50c0b77ba133d89b5ed581d05f",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"9\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/10-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "10",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      778,
+      402,
+      1038,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "8a76293f1518bdaa69563242f1d13c310f98cd5c46fcec7d117c8664ff0034cb",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"10\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/11-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "11",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      1038,
+      402,
+      1298,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "e5b2cb9ea95643241ca2691bc30485152f5652d77d2c439d202e213f71bf1f93",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"11\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/12-front.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "12",
+    "side": "front",
+    "source": "original/img/twc-diplomat-cards.jpg",
+    "crop": [
+      1298,
+      402,
+      1557,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "1283a2af97b4b5cb4a0fcd3f027d6be0537dfedcb0dbb208160357a0dddf824f",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"12\"]"
+    ]
+  },
+  {
+    "path": "cards/base/diplomat/shared-back.png",
+    "scope": "base",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      0,
+      0,
+      259,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "2d87a5bf99fae91eb3eb677269fa60997d3910cc630e78b9b97a0f1cf478bedd",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=diplomat][data-side=back]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/01-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "1",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      0,
+      0,
+      402,
+      260
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 402,
+    "height": 260,
+    "sha256": "747c166a6dc447289b043dffad56b219ece736bcc3f2a38dfadb82b4b9b8f9b3",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/02-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "2",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      402,
+      0,
+      803,
+      260
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 401,
+    "height": 260,
+    "sha256": "9f35cd2500a1efb9d5d961adcc3c3d67eb6c1b1a96c50637ec2cb51412b7a244",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/03-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "3",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      803,
+      0,
+      1205,
+      260
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 402,
+    "height": 260,
+    "sha256": "caa6bb6ac7cc509f27d7aa61da1cdd41abcbe4cbc2f0e89e1f1d58e6c274c90d",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/04-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "4",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      1205,
+      0,
+      1606,
+      260
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 401,
+    "height": 260,
+    "sha256": "0caef9140b3cd55c6dd0b17be7ddfaaee5e3c9ba7deabac83b8e86cc8bcc43c5",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/05-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "5",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      1606,
+      0,
+      2008,
+      260
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 402,
+    "height": 260,
+    "sha256": "1a464a2d60287984b9d46cf2f3a38ad9307af8f383412af8b8acb6c4cb2b5dfe",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/06-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "6",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      0,
+      260,
+      402,
+      519
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 402,
+    "height": 259,
+    "sha256": "88c61bb6ce171bf65fbf411f430886236aee58e0567568ec64b9843250a907ba",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/07-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "7",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      402,
+      260,
+      803,
+      519
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 401,
+    "height": 259,
+    "sha256": "64ef9d940afcec4c2972650d334c17fcc7f82da2d3356311ffe6c5903177d5b4",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/08-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "8",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      803,
+      260,
+      1205,
+      519
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 402,
+    "height": 259,
+    "sha256": "ec97704daea66b028c1cff485e91df611eb0ab61b6305e3e792e1f2c08c39d58",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/09-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "9",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      1205,
+      260,
+      1606,
+      519
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 401,
+    "height": 259,
+    "sha256": "acb1f8bae7fb3a5ce4d805ee2ca095e92c87e9be62ec8c7cbef54d525e3da2e9",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "cards/base/garden/10-front.png",
+    "scope": "base",
+    "family": "garden",
+    "type": "10",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-garden-cards.png",
+    "crop": [
+      1606,
+      260,
+      2008,
+      519
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 402,
+    "height": 259,
+    "sha256": "426854c7745ee109296dcf272edfbd0f73cfd78ab6f391e043295b1e32854973",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"10\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/01-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "1",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      0,
+      0,
+      260,
+      402
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "a1285456f7438f8c0dd6a4a52a249baaee9bc5a98d94ff6c28adec85066ccae0",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/01-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "1",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      0,
+      0,
+      260,
+      402
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "f9590723090927ab9644af78ce22af8d8a50e08c1aa628cf4a3ac785ab891d46",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/02-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "2",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      260,
+      0,
+      519,
+      402
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "7e2da1ca719e70c0a8ac9ca9a666a3467769eea94cd55497be7e7fe7c7849e1a",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/02-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "2",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      260,
+      0,
+      519,
+      402
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "976004ae2a2d65706d90cdce6b69a43cdcad1d96bf0a76ed2c6ae0fe21c1699d",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/03-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "3",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      519,
+      0,
+      779,
+      402
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "a632a2062bd0d54fca7803b663c0c3067c126928f09ce37b1e6d9595f3ae7b4a",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/03-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "3",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      519,
+      0,
+      779,
+      402
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "ea6fb85e5853571677f5dbd5db3b78fee2e0844d897ad60d1bec6aa7f4f54613",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/04-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "4",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      0,
+      402,
+      260,
+      803
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "66809dbf46a921d67f3a0d209ce2fd6528c4395de31fba6d76b02804af72de7f",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/04-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "4",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      0,
+      402,
+      260,
+      803
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "1a424f4b9c46085d4cf825ae71918e689a45a95e25bf3c6b7fca7f5617708653",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/05-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "5",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      260,
+      402,
+      519,
+      803
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "87f07a22b537cad83f249dade26aef47e50915912975083b91b2d46f5e6ec73e",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/05-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "5",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      260,
+      402,
+      519,
+      803
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "8d4340f4cc996d0de17582a2907f715ec2249e6988ea3808d7fc841f35969765",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/06-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "6",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      519,
+      402,
+      779,
+      803
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "f9dc866944ab310ab225c1b968df0d79c3b295403eb74b6b6e4108a9ca1a6e1e",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/06-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "6",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      519,
+      402,
+      779,
+      803
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "7a3323c9a7419b827a9a23c5bac54d03bc28d05f71413e77699560d0b64a7c3f",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/07-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "7",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      0,
+      803,
+      260,
+      1205
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "e80779e7a094e4261108bfda526d4681419ff3f3aef6862e6f6d8bcab5bbce10",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/07-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "7",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      0,
+      803,
+      260,
+      1205
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "e01fae6716b8f2d4efa348ffd12bea898bb0be21813169b7df85842ccc07d1d3",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/08-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "8",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      260,
+      803,
+      519,
+      1205
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "d76a3c2465b66d8d27475e002042a04479eaf9f606f4ff68563bc2122e4d09fa",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/08-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "8",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      260,
+      803,
+      519,
+      1205
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "2865932071d66b736b5b3112c5e29e3ee2fe112fbf3db28caa5b4621f504c7fb",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/09-back.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "9",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-solo-cards-back.jpg",
+    "crop": [
+      519,
+      803,
+      779,
+      1205
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "dd4475fa5e304f6b69752d72781e945889bc1e0a62df767b36468bfc1c9ec180",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "cards/base/solo/09-front.png",
+    "scope": "base",
+    "family": "solo",
+    "type": "9",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/twc-solo-cards-front.jpg",
+    "crop": [
+      519,
+      803,
+      779,
+      1205
+    ],
+    "grid": [
+      3,
+      3
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "55bd2fa145079857408c4c50cc7ac5b6e0adb5fce51845fc2753fae20910c8ce",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-action/01-front.png",
+    "scope": "base",
+    "family": "starting-action",
+    "type": "starting-action",
+    "type_arg": "1",
+    "side": "front",
+    "source": "original/img/twc-starting-action-cards.png",
+    "crop": [
+      0,
+      0,
+      260,
+      402
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "c33bf62183ca2ca3f7a08bd8737aeaed41d8ee77ef85f2375c9a65cf73509203",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-action][data-side=front][data-type-arg=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-action/02-front.png",
+    "scope": "base",
+    "family": "starting-action",
+    "type": "starting-action",
+    "type_arg": "2",
+    "side": "front",
+    "source": "original/img/twc-starting-action-cards.png",
+    "crop": [
+      260,
+      0,
+      519,
+      402
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "5ed19627f768a5394c5bfb752b69dff9858c72b8bafddcf1f3e1f139d9d2def8",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-action][data-side=front][data-type-arg=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-action/03-front.png",
+    "scope": "base",
+    "family": "starting-action",
+    "type": "starting-action",
+    "type_arg": "3",
+    "side": "front",
+    "source": "original/img/twc-starting-action-cards.png",
+    "crop": [
+      519,
+      0,
+      779,
+      402
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "db669f4084fe15c5275b5691d754dd74d7d5d3ccdcf763750ec479a7c9364143",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-action][data-side=front][data-type-arg=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-action/shared-back.png",
+    "scope": "base",
+    "family": "starting-action",
+    "type": "starting-action",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      519,
+      0,
+      778,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "23e1248ffa4b90982a19371f8a882e83fec3f605a020244fa94e5bd9c956f813",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=starting-action][data-side=back]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/01-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "1",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      0,
+      0,
+      260,
+      402
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "eae6f24ab0d2fb489d1ef273fe1ab04b46d3a59ec19619e51f636e2fcab0b64e",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/02-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "2",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      260,
+      0,
+      519,
+      402
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "6a2f0407c8642925e9ffcb63327b6b68eda25684c8bdc05d58cb4799f9d28232",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/03-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "3",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      519,
+      0,
+      779,
+      402
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "97b1db80b5bd0510defde4c7693e0b2786b6ce4271e0828513ed86e31db9ca1a",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/04-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "4",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      779,
+      0,
+      1038,
+      402
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "72d89bc2c8658048a3bf39dfceb9c7c8d2dfb73751175fc3ac3ac6b181d28675",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/05-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "5",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      1038,
+      0,
+      1298,
+      402
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "05cb05ebd96fa9cd91258bc7f65c9f6dfb0a0840c1128d0df22cc0e13456f947",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/06-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "6",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      0,
+      402,
+      260,
+      803
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "6abacba33eb6f159afdd7f86b98e5340aa3394eb970bdfe0d71bdb9b0b17bec4",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/07-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "7",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      260,
+      402,
+      519,
+      803
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "b9506521b5d40703e265bb81eb8bf6186327a33690bf42b6c7c95b8bd5683b86",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/08-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "8",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      519,
+      402,
+      779,
+      803
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "8fdb78371ecd923d146efc9cda5117289f20bd988dfab0d77b52d9d1f9bad0a1",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/09-front.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "9",
+    "side": "front",
+    "source": "original/img/twc-starting-resource-cards.png",
+    "crop": [
+      779,
+      402,
+      1038,
+      803
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "580992ac2432235388eddeeb2b1006a8298d62683063b568f67472ab65183395",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"9\"]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/food-back.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "food",
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      1297,
+      0,
+      1556,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "86480ae73c475e5e46b2e867301eff66223abb9a4bcfe5418a22ce7fef6d9247",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=starting-resources][data-side=back][data-type-arg=food]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/iron-back.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "iron",
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      1037,
+      0,
+      1297,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "0ad6b541eceb9acfe17a28ff7944acc24bf5c1d0f0144cce1e16839791540b33",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=starting-resources][data-side=back][data-type-arg=iron]"
+    ]
+  },
+  {
+    "path": "cards/base/starting-resources/pearl-back.png",
+    "scope": "base",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "pearl",
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      778,
+      0,
+      1037,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 259,
+    "height": 402,
+    "sha256": "7500d24c5592b4e503de14920ea9dcfa3b49bcf492af7258a95141a994816351",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=starting-resources][data-side=back][data-type-arg=pearl]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/01-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "1",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      0,
+      0,
+      260,
+      400
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 400,
+    "sha256": "440db94bfcc253a14f2b07cd40b19736c2a6bc4c096c81904c35b387c8d1eadf",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/02-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "2",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      260,
+      0,
+      519,
+      400
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 259,
+    "height": 400,
+    "sha256": "0b468342e86c5ddf24709bd90f92bf77049922876cc8b43418c8208fae9a0405",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/03-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "3",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      519,
+      0,
+      779,
+      400
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 400,
+    "sha256": "e476c8d6e823283cca527a2ee527bce549a3dbb08dfae93f8f13f00d132830b4",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/04-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "4",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      779,
+      0,
+      1038,
+      400
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 259,
+    "height": 400,
+    "sha256": "5d6f125120adf0ceb4a27911e26ff34c0ac8ffce35ec07fcdc2bff9a45750d86",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/05-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "5",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      1038,
+      0,
+      1298,
+      400
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 400,
+    "sha256": "58e8c4e0d1cc9b43f341edb44140515e9e346dae668c08a36b9dbb098436c0d4",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/06-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "6",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      0,
+      400,
+      260,
+      801
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "351de0a6673461b3120e7dd6276ce74f01897f756bc65256833da361336143a9",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/07-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "7",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      260,
+      400,
+      519,
+      801
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "dc7d5eaea59eaaa2b4996bb2c611be7580810a55523a0a94a9f5b2387b5ad371",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/08-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "8",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      519,
+      400,
+      779,
+      801
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "c0c1756a13a91d9c2387e2cb33d0e4be5caedff22d9ce8ddb16ab64f1066a3ae",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/09-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "9",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      779,
+      400,
+      1038,
+      801
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 259,
+    "height": 401,
+    "sha256": "ec18c04d2e4e859fe8c93ad7f7add0df3661ddec91b63d541e617fdbf9d5ce9d",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"9\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/10-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "10",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      1038,
+      400,
+      1298,
+      801
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 401,
+    "sha256": "2f6df3fbc8b4b95aeb14c4bb9d8818cc278a372c78bfef69abc02738e0ef943b",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"10\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/11-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "11",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      0,
+      801,
+      260,
+      1201
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 400,
+    "sha256": "e0a3cc2c55e55e932cc5ad26ddd26e390d03133c67febe4ca473117569685bcb",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"11\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/12-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "12",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      260,
+      801,
+      519,
+      1201
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 259,
+    "height": 400,
+    "sha256": "efba2699b8b7f973850875621907f0aeef2d937f4511f6ff28865c16cc8a7f5e",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"12\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/13-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "13",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      519,
+      801,
+      779,
+      1201
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 400,
+    "sha256": "871e4dfce9d1a678318efbe24ac381b27a2c2b4c4421b209257094f96255f181",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"13\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/14-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "14",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      779,
+      801,
+      1038,
+      1201
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 259,
+    "height": 400,
+    "sha256": "e7c428a404e3f728415b13676db03c0a5f9624882bae5f96800d972170b4c3e6",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"14\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/15-front.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "15",
+    "side": "front",
+    "source": "original/img/twc-steward-cards.jpg",
+    "crop": [
+      1038,
+      801,
+      1298,
+      1201
+    ],
+    "grid": [
+      5,
+      3
+    ],
+    "width": 260,
+    "height": 400,
+    "sha256": "0472d9382e615f7eacfb26bc13a1ba9d19677016a0991f6d88d7e126ab464b1d",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"15\"]"
+    ]
+  },
+  {
+    "path": "cards/base/steward/shared-back.png",
+    "scope": "base",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/twc-card-backs.png",
+    "crop": [
+      259,
+      0,
+      519,
+      402
+    ],
+    "grid": [
+      9,
+      1
+    ],
+    "width": 260,
+    "height": 402,
+    "sha256": "5384f4757e93e1f3a07da53daec4e796e348641f52435aa74eb7e1e70f29fa2f",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=steward][data-side=back]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/01-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "1",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "c81b8a97bca442011ad5e9c2ff41f1820b6dcceb3f763c163e67b4b16ccbc621",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/02-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "2",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      519,
+      0,
+      1038,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "8e8873e74c7e8b2da857184a78687420d5616ea4a35418d2444577f7bda0de60",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/03-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "3",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      1038,
+      0,
+      1557,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "2ec833fed5161cedd73df8556d9a3f71b130161d0cf7b28cdb6e62cae8777c38",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/04-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "4",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      1557,
+      0,
+      2076,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "de85d04ecfa18da9b6053dce824de4cdf5fe85548e839d3d17e0413c9aadad2f",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/05-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "5",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      2076,
+      0,
+      2595,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "9e1e00bd14ac01b988991901db801a7344efc407803dce7fa3a5c8e508c59f6d",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/06-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "6",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      2595,
+      0,
+      3114,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "84abae3f6a0842e1f1c21a5752d5767c945efd856e544977ba6f918ebbae86d1",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/07-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "7",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      3114,
+      0,
+      3633,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "1d675ad77a7bac809eafa5b046c38c4a67c7df7169d583d0816c500d795c071d",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/08-front.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "8",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      3633,
+      0,
+      4152,
+      803
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "1c209461d759c70ce43aa3dacd4a6b7b81fd52ebfb57568131c91110cb254a61",
+    "selectors": [
+      ".twc-main-card-art[data-type=calligraphy][data-side=front][data-type-arg=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/chasen-back.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "chasen",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      2595,
+      0,
+      3114,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "7d3bc50f456e35ac6f8a5f86a035c7320b23f2be4bcbd6ad8647d932fe478967",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back][data-type-arg=chasen]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/coin-back.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "coin",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      2076,
+      0,
+      2595,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "9fd400ff655831f98a1b22cdacda91234cd6bc7b3ff594a3243501c7fdfe23e1",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back][data-type-arg=coin]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/food-back.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "food",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      1557,
+      0,
+      2076,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "eb716d9341947aaf6071bdd3ff312d7cebdba971c4f17ff476afa7b4871feb4d",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back][data-type-arg=food]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/heron-back.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "heron",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      1038,
+      0,
+      1557,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "2513b883d62d17a38bcf1fa4029510faf0f8562c1bd4a090135648e3b0b5ead2",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back][data-type-arg=heron]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/iron-back.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "iron",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "9ceed750d8322e371da048fa4439f5e173bcb3f07f4a0ec37f990f6aec6913d0",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back][data-type-arg=iron]"
+    ]
+  },
+  {
+    "path": "cards/matcha/calligraphy/pearl-back.png",
+    "scope": "matcha",
+    "family": "calligraphy",
+    "type": "calligraphy",
+    "type_arg": "pearl",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      519,
+      0,
+      1038,
+      803
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "64bad989b1a831f0322a3362f8210ce465823f9130997ab04c0920c43b78a1bf",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back]",
+      ".twc-main-card-art[data-type=calligraphy][data-side=back][data-type-arg=pearl]"
+    ]
+  },
+  {
+    "path": "cards/matcha/daimyo/10-front.png",
+    "scope": "matcha",
+    "family": "daimyo",
+    "type": "10",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-daimyo-cards.jpg",
+    "crop": [
+      0,
+      0,
+      803,
+      520
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 803,
+    "height": 520,
+    "sha256": "0edb83d372a8081798c5346b6dc5cd805384c87f8576c45e7588d1dc239686ac",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"10\"]",
+      ".twc-daimyo-card-art[data-type=\"10\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/daimyo/11-front.png",
+    "scope": "matcha",
+    "family": "daimyo",
+    "type": "11",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-daimyo-cards.jpg",
+    "crop": [
+      803,
+      0,
+      1606,
+      520
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 803,
+    "height": 520,
+    "sha256": "b88c6b47dbfee90f0ca1b9e7732ad01d96cfca12eaddaaba90bd609dd3ab71b8",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"11\"]",
+      ".twc-daimyo-card-art[data-type=\"11\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/daimyo/12-front.png",
+    "scope": "matcha",
+    "family": "daimyo",
+    "type": "12",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-daimyo-cards.jpg",
+    "crop": [
+      1606,
+      0,
+      2409,
+      520
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 803,
+    "height": 520,
+    "sha256": "d72a60121b72e93e3fe14d3885eb98162976eacfcc7bbca810a7e6f54dd4a6be",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"12\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/diplomat/13-front.png",
+    "scope": "matcha",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "13",
+    "side": "front",
+    "source": "original/img/matcha/twc-diplomat-cards.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "169e6d4fb663edc10662e8504e8763b30c01f4394ba1265db9794ebf52aeac41",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"13\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/diplomat/14-front.png",
+    "scope": "matcha",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "14",
+    "side": "front",
+    "source": "original/img/matcha/twc-diplomat-cards.jpg",
+    "crop": [
+      519,
+      0,
+      1038,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "03f0b8725823ef1885b35748f241f901ac3f8d5183afa65f38263cab830b1dba",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"14\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/diplomat/15-front.png",
+    "scope": "matcha",
+    "family": "diplomat",
+    "type": "diplomat",
+    "type_arg": "15",
+    "side": "front",
+    "source": "original/img/matcha/twc-diplomat-cards.jpg",
+    "crop": [
+      1038,
+      0,
+      1557,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "b03fc43134d15ed3a906f3de3c2937861d6294c319c3d1882fa23345abd29e97",
+    "selectors": [
+      ".twc-main-card-art[data-type=diplomat][data-side=front][data-type-arg=\"15\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/01-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "1",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      0,
+      803,
+      519,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "ce31dba5b96e4e84463c478c4e67127bf95061e2fcd1cc8f0920da334feefcbc",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"1\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/02-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "2",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      519,
+      803,
+      1038,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "819f57e596d7ec7159d7cdfb9bcf66149f0321433cee76e5a4a920359146ec2d",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"2\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/03-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "3",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      1038,
+      803,
+      1557,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "eadbea9be5b1ca2a2fa01f2234429288bc7105e0a1fd9d5d0becd7590d21488e",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"3\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/04-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "4",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      1557,
+      803,
+      2076,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "4375065ba20e75023a157a4b3dfcac2ad26ec3740ef7b778288adddfc08df547",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/05-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "5",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      2076,
+      803,
+      2595,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "61819407124218bcb4f0836e36523e191e7ff414d38e4cb748539fb7975aa622",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"5\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/06-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "6",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      2595,
+      803,
+      3114,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "2fb83817a8e1e907da1d06641fea87c7a5fb47c34a6eafc5d0f16ee1143935a9",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"6\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/07-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "7",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      3114,
+      803,
+      3633,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "959e9e15a5e96b14187d001e572a22eb2ec20bc1672eea473021a81472bfd84d",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"7\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/08-front.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "8",
+    "side": "front",
+    "source": "original/img/matcha/twc-calligraphy-flower-cards.jpg",
+    "crop": [
+      3633,
+      803,
+      4152,
+      1606
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "5199f109fa08004951b95cdefd008c94777ece808ddaf78348b3646b701b58e5",
+    "selectors": [
+      ".twc-main-card-art[data-type=flower][data-side=front][data-type-arg=\"8\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/chasen-back.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "chasen",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      2076,
+      803,
+      2595,
+      1606
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "dafbd172bf5316e853406bf425a5b2b772fbb17678e2c597011c18371bd323e4",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back][data-type-arg=chasen]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/coin-back.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "coin",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      2595,
+      803,
+      3114,
+      1606
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "cad89e08f56fabe825473b598975c5c5dd2f2fc6425ea0732c5634a6b6d221cf",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back][data-type-arg=coin]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/food-back.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "food",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      1557,
+      803,
+      2076,
+      1606
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "7b355879eb00a1db6809dbddf1dc8e26b9bfc3e26c543a4dc3a66d5463c45049",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back][data-type-arg=food]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/heron-back.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "heron",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      1038,
+      803,
+      1557,
+      1606
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "3b62977b86684168578d7427d9327edd215b0db21b8e9eb1b046cfb3caaa6059",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back][data-type-arg=heron]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/iron-back.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "iron",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      0,
+      803,
+      519,
+      1606
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "041105b2db59222a4bd11d2b25d6fd8330283a28bde31e22489981c2a3cf171d",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back][data-type-arg=iron]"
+    ]
+  },
+  {
+    "path": "cards/matcha/flower/pearl-back.png",
+    "scope": "matcha",
+    "family": "flower",
+    "type": "flower",
+    "type_arg": "pearl",
+    "side": "back",
+    "source": "original/img/matcha/twc-card-backs.jpg",
+    "crop": [
+      519,
+      803,
+      1038,
+      1606
+    ],
+    "grid": [
+      6,
+      2
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "e65fcd54fa0827315ef34300bd29dc3d1a5b5e9c0356a3537a4318de1668d261",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back]",
+      ".twc-main-card-art[data-type=flower][data-side=back][data-type-arg=pearl]"
+    ]
+  },
+  {
+    "path": "cards/matcha/garden/11-front.png",
+    "scope": "matcha",
+    "family": "garden",
+    "type": "11",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-garden-cards.jpg",
+    "crop": [
+      0,
+      0,
+      803,
+      519
+    ],
+    "grid": [
+      3,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "63e8f4d639c4a2698e44fa71e997cb7e967d86a539551614ddbf0e1daac4aa21",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"11\"]",
+      ".twc-garden-card-art[data-type=\"11\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/garden/12-front.png",
+    "scope": "matcha",
+    "family": "garden",
+    "type": "12",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-garden-cards.jpg",
+    "crop": [
+      803,
+      0,
+      1606,
+      519
+    ],
+    "grid": [
+      3,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "f5190d91fe667aa326ac2372d9cc3245df33aebd669f17669dd2d60689b0b3e9",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"12\"]",
+      ".twc-garden-card-art[data-type=\"12\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/garden/13-front.png",
+    "scope": "matcha",
+    "family": "garden",
+    "type": "13",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-garden-cards.jpg",
+    "crop": [
+      1606,
+      0,
+      2409,
+      519
+    ],
+    "grid": [
+      3,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "b1b515df8cb4e584a9828e2239c09dc0d27be2734fcf4b391804009f97e5ea70",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"13\"]",
+      ".twc-garden-card-art[data-type=\"13\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/garden/14-front.png",
+    "scope": "matcha",
+    "family": "garden",
+    "type": "14",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-garden-cards.jpg",
+    "crop": [
+      0,
+      519,
+      803,
+      1038
+    ],
+    "grid": [
+      3,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "2f26e5bb626785bf4b90b5766c3571facb7556aa051c315c9ed7e86aad641dd2",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"14\"]",
+      ".twc-garden-card-art[data-type=\"14\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/garden/15-front.png",
+    "scope": "matcha",
+    "family": "garden",
+    "type": "15",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-garden-cards.jpg",
+    "crop": [
+      803,
+      519,
+      1606,
+      1038
+    ],
+    "grid": [
+      3,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "2aeec6f1ae0cd0408fab80839b8f2b3891d4fa4912aacef4cfcabb02ce658ad3",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"15\"]",
+      ".twc-garden-card-art[data-type=\"15\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/garden/16-front.png",
+    "scope": "matcha",
+    "family": "garden",
+    "type": "16",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-garden-cards.jpg",
+    "crop": [
+      1606,
+      519,
+      2409,
+      1038
+    ],
+    "grid": [
+      3,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "1822054c4cc5df8bf6a824f1b9f5dbd61f8efea58d0acb51876b90bffd44c1e1",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"16\"]",
+      ".twc-garden-card-art[data-type=\"16\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/solo/10-back.png",
+    "scope": "matcha",
+    "family": "solo",
+    "type": "10",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/matcha/twc-solo-cards-back.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "84fd36d584d17ebf27cb7e45029950b3d9474193956a1f1593515e419beb2a27",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"10\"]",
+      ".twc-solo-card-art[data-type=\"10\"].back"
+    ]
+  },
+  {
+    "path": "cards/matcha/solo/10-front.png",
+    "scope": "matcha",
+    "family": "solo",
+    "type": "10",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-solo-cards-front.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "c1399abe9dc417513f3dc1bd8f1d73e358e7ed0419e4838670ea79253253ab87",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"10\"]",
+      ".twc-solo-card-art[data-type=\"10\"].front"
+    ]
+  },
+  {
+    "path": "cards/matcha/solo/11-back.png",
+    "scope": "matcha",
+    "family": "solo",
+    "type": "11",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/matcha/twc-solo-cards-back.jpg",
+    "crop": [
+      519,
+      0,
+      1038,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "0ec0c7025f314dbeec219d846fc5cc2a00d44a558c9f993ecebedc3c20bfb631",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"11\"]",
+      ".twc-solo-card-art[data-type=\"11\"].back"
+    ]
+  },
+  {
+    "path": "cards/matcha/solo/11-front.png",
+    "scope": "matcha",
+    "family": "solo",
+    "type": "11",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-solo-cards-front.jpg",
+    "crop": [
+      519,
+      0,
+      1038,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "7e4fe3476c9c8ed5d1e0a610a3a4b795d1ba9d370e041f4f303c80630c0f17ff",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"11\"]",
+      ".twc-solo-card-art[data-type=\"11\"].front"
+    ]
+  },
+  {
+    "path": "cards/matcha/solo/12-back.png",
+    "scope": "matcha",
+    "family": "solo",
+    "type": "12",
+    "type_arg": null,
+    "side": "back",
+    "source": "original/img/matcha/twc-solo-cards-back.jpg",
+    "crop": [
+      1038,
+      0,
+      1557,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "ebe07389a5ba7938fb98df6c9e5751546d504576bf19fa217d9c9f2bdf93d20e",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.back",
+      ".twc-solo-card-art[data-type=\"12\"]",
+      ".twc-solo-card-art[data-type=\"12\"].back"
+    ]
+  },
+  {
+    "path": "cards/matcha/solo/12-front.png",
+    "scope": "matcha",
+    "family": "solo",
+    "type": "12",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/matcha/twc-solo-cards-front.jpg",
+    "crop": [
+      1038,
+      0,
+      1557,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "a1dbbee1ae34319ceb57f852b3081fc6fdafe1812ef3fd3b5345e2d640b66569",
+    "selectors": [
+      ".twc-solo-card-art",
+      ".twc-solo-card-art.front",
+      ".twc-solo-card-art[data-type=\"12\"]",
+      ".twc-solo-card-art[data-type=\"12\"].front"
+    ]
+  },
+  {
+    "path": "cards/matcha/starting-action/04-front.png",
+    "scope": "matcha",
+    "family": "starting-action",
+    "type": "starting-action",
+    "type_arg": "4",
+    "side": "front",
+    "source": "original/img/matcha/twc-starting-action-cards.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      1,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "a09949d7135397af2562218ec57b22b24eaf0457c9efe4ebdfe39dc03ba45213",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-action][data-side=front][data-type-arg=\"4\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/starting-resources/10-front.png",
+    "scope": "matcha",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "10",
+    "side": "front",
+    "source": "original/img/matcha/twc-starting-resource-cards.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "56a055daa092c5d932d8542ffec680878188c787874f5b2502a70710f1c7a56a",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"10\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/starting-resources/11-front.png",
+    "scope": "matcha",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "11",
+    "side": "front",
+    "source": "original/img/matcha/twc-starting-resource-cards.jpg",
+    "crop": [
+      519,
+      0,
+      1038,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "a8f441d823659d82ac5aeea31c99d41fac12e21e75b5867b9cdf7b7577d402d7",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"11\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/starting-resources/12-front.png",
+    "scope": "matcha",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "12",
+    "side": "front",
+    "source": "original/img/matcha/twc-starting-resource-cards.jpg",
+    "crop": [
+      1038,
+      0,
+      1557,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "15df98a9f95e012172aed394d684394eb220733e9951e0b34d4bf3640db421bc",
+    "selectors": [
+      ".twc-main-card-art[data-type=starting-resources][data-side=front][data-type-arg=\"12\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/starting-resources/chasen-back.png",
+    "scope": "matcha",
+    "family": "starting-resources",
+    "type": "starting-resources",
+    "type_arg": "chasen",
+    "side": "back",
+    "source": "original/img/matcha/twc-starting-resource-back.png",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      1,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "9d44b81a5a67977678b7494c8b4f9900bc67d8b3751ef42c2c4438f17786a50d",
+    "selectors": [
+      ".twc-main-card-art[data-side=back]",
+      ".twc-main-card-art[data-type=starting-resources][data-side=back][data-type-arg=chasen]"
+    ]
+  },
+  {
+    "path": "cards/matcha/steward/16-front.png",
+    "scope": "matcha",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "16",
+    "side": "front",
+    "source": "original/img/matcha/twc-steward-cards.jpg",
+    "crop": [
+      0,
+      0,
+      519,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "046c5fd992104b20afb6da8a7c20a1815c72d0a540c18d16db52b196ac8f91a9",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"16\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/steward/17-front.png",
+    "scope": "matcha",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "17",
+    "side": "front",
+    "source": "original/img/matcha/twc-steward-cards.jpg",
+    "crop": [
+      519,
+      0,
+      1038,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "48541b89f5e100c6728987f5daf0c819c0da9d51da46374d5dc6c25d986250d0",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"17\"]"
+    ]
+  },
+  {
+    "path": "cards/matcha/steward/18-front.png",
+    "scope": "matcha",
+    "family": "steward",
+    "type": "steward",
+    "type_arg": "18",
+    "side": "front",
+    "source": "original/img/matcha/twc-steward-cards.jpg",
+    "crop": [
+      1038,
+      0,
+      1557,
+      803
+    ],
+    "grid": [
+      3,
+      1
+    ],
+    "width": 519,
+    "height": 803,
+    "sha256": "ff40d5a1f5df4db3b9dbc259cdd30a0645d3ec80dc7d63b5f5c315ca0449ba6d",
+    "selectors": [
+      ".twc-main-card-art[data-type=steward][data-side=front][data-type-arg=\"18\"]"
+    ]
+  },
+  {
+    "path": "cards/promo/daimyo/13-front.png",
+    "scope": "promo",
+    "family": "daimyo",
+    "type": "13",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/promo/twc-daimyo-cards.jpg",
+    "crop": [
+      0,
+      0,
+      803,
+      519
+    ],
+    "grid": [
+      1,
+      1
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "a6c6a2f7d94a57d9bb1b7a5815219a94f8673d32b7e0f0aedf3d9589253a817f",
+    "selectors": [
+      ".twc-daimyo-card-art[data-type=\"13\"]"
+    ]
+  },
+  {
+    "path": "cards/promo/garden/17-front.png",
+    "scope": "promo",
+    "family": "garden",
+    "type": "17",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/promo/twc-garden-cards.jpg",
+    "crop": [
+      0,
+      0,
+      803,
+      519
+    ],
+    "grid": [
+      1,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "76448011728365aea0b83ad8ba2c961cd00e2d369b3c4d9ac8e0570c4c0dd741",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"17\"]"
+    ]
+  },
+  {
+    "path": "cards/promo/garden/18-front.png",
+    "scope": "promo",
+    "family": "garden",
+    "type": "18",
+    "type_arg": null,
+    "side": "front",
+    "source": "original/img/promo/twc-garden-cards.jpg",
+    "crop": [
+      0,
+      519,
+      803,
+      1038
+    ],
+    "grid": [
+      1,
+      2
+    ],
+    "width": 803,
+    "height": 519,
+    "sha256": "4e1f0bdb5f1aabbac55a944d561abcc27beaf4a2b24e887415559b62297ea75f",
+    "selectors": [
+      ".twc-garden-card-art[data-type=\"18\"]"
+    ]
+  }
+]

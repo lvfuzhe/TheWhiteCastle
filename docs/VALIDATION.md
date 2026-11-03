@@ -1,0 +1,34 @@
+# 验证记录
+
+日期：2026-11-03（Asia/Shanghai）。
+
+## 已执行
+
+| 检查 | 结果 |
+| --- | --- |
+| 独立 .NET 8 规则回归 | PASS：42,386 项断言 |
+| 完整规则模拟 | PASS：80 种子 × 2 / 3 / 4 人，共 240 局、37,432 次命令 |
+| 设置随机性回归 | PASS：额外 300 种子，检查菱形槽、房间至少两色及颜色数量 |
+| 迁移素材 | PASS：76 个原文件、73 张原图、142 张卡面、157 张组件、299 次像素裁切比对、372 个浏览页链接 |
+| 团结引擎原生工程验证 | `WHITE_CASTLE_VALIDATION_OK` |
+| Windows 64 位构建 | `WHITE_CASTLE_BUILD_OK` |
+| Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，216 帧记录 |
+| 原生交互 | 默认区块无重叠、双指轻点转向、大幅拖动的边界 / 碰撞、实际选骰 / 落骰按钮、撤销均通过 |
+| 原生持久化与回放 | 完整四人局、JSON 保存 / 读回、终局计分、跳步、只读保护通过 |
+
+构建和运行的最终日志未发现 C# 编译错误、缺失图片或运行异常。
+
+## 产物
+
+- `Builds/Windows/TheWhiteCastle.exe`：Windows 入口，需保持同目录数据文件完整。
+- `Builds/Validation/unity-build.log`：原生验证与构建日志。
+- `Builds/Validation/player-smoke.log`：原生运行日志。
+- `Builds/Validation/smoke-result.txt`：运行检查结果。
+- `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：已人工查看代表截图并修正列表、字体和布局。
+- `Builds/Validation/History/`：隔离测试存档，不使用正式玩家存档。
+
+`Builds/`、引擎缓存、临时参考页和测试中间文件均在 `.gitignore` 中。
+
+## 未执行
+
+Android APK（机器未安装 Android 构建模块）、65 / 75 寸实体触控桌验收。当前可玩范围为基础版 2–4 人，未启用 Matcha、Promo 和单人规则。

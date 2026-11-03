@@ -1,0 +1,118 @@
+{
+  "id": 2242,
+  "name": "thewhitecastle",
+  "display_name_en": "The White Castle",
+  "version": "260825-0951",
+  "status": "public",
+  "group": 17374839,
+  "media": {
+    "publisher": [
+      "1736434860"
+    ],
+    "display": [
+      "1736434871",
+      "1736434877",
+      "1736434883",
+      "1736434889",
+      "1736434896",
+      "1736434902",
+      "1736434909"
+    ],
+    "majorvariant": {
+      "2": "1774278920"
+    },
+    "title": {
+      "cs": "1739810603",
+      "de": "1739810621",
+      "en": "1787644982",
+      "fr": "1739810639",
+      "hu": "1741011601",
+      "ko": "1739810654",
+      "nl": "1739810675",
+      "pl": "1739810696",
+      "ru": "1739810713",
+      "uk": "1754991789"
+    },
+    "icon": {
+      "default": "1736950286"
+    },
+    "banner": {
+      "default": "1787644997"
+    },
+    "box": {
+      "en": "1734508101"
+    }
+  },
+  "premium": true,
+  "expansion_premium": 0,
+  "locked": false,
+  "weight": 4684,
+  "audience_trend": -3.622,
+  "priority": 0,
+  "games_played": 656014,
+  "games_played_recent": 637,
+  "aliases": [],
+  "tags": [
+    [
+      3,
+      0
+    ],
+    [
+      12,
+      0
+    ],
+    [
+      20,
+      1
+    ],
+    [
+      102,
+      2
+    ],
+    [
+      201,
+      4
+    ],
+    [
+      203,
+      3
+    ],
+    [
+      221,
+      5
+    ]
+  ],
+  "published_on": "2025-04-30",
+  "alpha_on": "2025-01-31 09:11:25",
+  "beta_on": "2025-02-06 11:33:07",
+  "player_numbers": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "average_duration": 34,
+  "has_tutorial": true,
+  "bgg_id": 371942,
+  "forum_id": 1126,
+  "is_ranking_disabled": false,
+  "league_number": 4,
+  "arena_num_players": 2,
+  "player_number_advice": 3,
+  "default_num_players": 3,
+  "realtime": "yes",
+  "turnbased": "yes",
+  "reco": null,
+  "role": null,
+  "favorite": false,
+  "last_options": null,
+  "last_table_id": null,
+  "prefs_string": "",
+  "last_prefs_string": "",
+  "saved_prefs_strings": [],
+  "watched": false,
+  "translated": 99.9,
+  "last_played": null,
+  "player_rank": 0,
+  "player_arena_points": 0
+}

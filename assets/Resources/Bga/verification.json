@@ -1,0 +1,28 @@
+{
+  "verified_at": "2026-11-03T01:16:20.126332+00:00",
+  "version": "260825-0951",
+  "passed": true,
+  "original_files_verified": 76,
+  "original_images_verified": 73,
+  "css_image_references_verified": 50,
+  "card_selectors_verified": 141,
+  "javascript_image_references_verified": 1,
+  "game_panel_media_verified": 22,
+  "card_images_verified": 142,
+  "component_images_verified": 157,
+  "exact_pixel_crops_verified": 299,
+  "gallery_images_verified": 372,
+  "checks": [
+    "download completeness",
+    "original and export SHA-256",
+    "full image decoding",
+    "image dimensions",
+    "exact original crop pixels including alpha",
+    "CSS card ID coverage",
+    "CSS and JavaScript image reference coverage",
+    "game panel media coverage",
+    "unique and exhaustive export paths",
+    "local gallery image links"
+  ],
+  "problems": []
+}

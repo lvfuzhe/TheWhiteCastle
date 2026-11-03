@@ -1,0 +1,421 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace WhiteCastle
+{
+    public sealed partial class WhiteCastleApp : MonoBehaviour
+    {
+        public Rules Game { get; private set; }
+        public Match Recording { get; private set; }
+        public bool IsReplay { get { return replay!=null; } }
+        public int ReplayIndex { get; private set; }
+        RectTransform root,home,table,board,actions,overlay,flightLayer,inspectLayer;
+        RectTransform[] seats=new RectTransform[4];
+        readonly Dictionary<string,Sprite> sprites=new Dictionary<string,Sprite>();
+        readonly Dictionary<int,RectTransform> dieRects=new Dictionary<int,RectTransform>();
+        readonly Dictionary<int,RectTransform> spaceRects=new Dictionary<int,RectTransform>();
+        readonly Dictionary<int,RectTransform> cardRects=new Dictionary<int,RectTransform>();
+        readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
+        readonly List<TabletopBoardPulse> seatPulses=new List<TabletopBoardPulse>();
+        Font font;
+        TabletopMotion motion;
+        Sprite glowSprite;
+        RectTransform inspectionSource;
+        Match replay;
+        Match resume;
+        bool replayPlaying,finishedSaved;
+        float replayAt;
+        int selectedDie=-1,playerCount=2,historyFilter;
+        string notice="";
+        readonly string[] names={"玩家 1","玩家 2","玩家 3","玩家 4"};
+        readonly Color paper=new Color(.94f,.90f,.79f,1),ink=new Color(.10f,.16f,.17f,1),panel=new Color(.06f,.13f,.15f,.97f);
+        readonly Color accent=new Color(.94f,.73f,.36f,1),muted=new Color(.65f,.73f,.72f,1);
+        readonly Color[] clanColors={new Color(.35f,.70f,.97f),new Color(.98f,.45f,.38f),new Color(.39f,.84f,.57f),new Color(.98f,.82f,.33f)};
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Bootstrap()
+        {
+            if(FindObjectOfType<WhiteCastleApp>()==null) new GameObject("WhiteCastleApp").AddComponent<WhiteCastleApp>();
+        }
+        void Awake()
+        {
+            if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke"))
+                History.OverrideDirectory=System.IO.Path.Combine(ValidationPath(),"History");
+            Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
+            Screen.orientation=ScreenOrientation.LandscapeLeft;
+            if(!Application.isEditor && Application.platform==RuntimePlatform.WindowsPlayer) Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);
+            font=Resources.Load<Font>("Fonts/ChineseUI");
+            if(font==null) font=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei","Noto Sans CJK SC","Arial"},24);
+            if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));
+            var canvas=new GameObject("WhiteCastleCanvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
+            canvas.GetComponent<Canvas>().renderMode=RenderMode.ScreenSpaceOverlay;
+            var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution=new Vector2(1920,1080);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;scaler.matchWidthOrHeight=.5f;
+            root=canvas.GetComponent<RectTransform>();
+            Image(root,"Background","Bga/original/img/twc-background-dark",Vector2.zero,new Vector2(1920,1080)).preserveAspect=false;
+            home=Rect(root,"Home",Vector2.zero,new Vector2(1920,1080));table=Rect(root,"Table",Vector2.zero,new Vector2(1920,1080));
+            flightLayer=Rect(root,"Flights",Vector2.zero,new Vector2(1920,1080));motion=flightLayer.gameObject.AddComponent<TabletopMotion>();motion.Configure(null);
+            inspectLayer=Rect(root,"LongPressDetails",Vector2.zero,new Vector2(1920,1080));
+            overlay=Rect(root,"Overlay",Vector2.zero,new Vector2(1920,1080));
+            resume=History.Autosave();ShowHome();
+            if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) StartCoroutine(Smoke());
+        }
+        void Update()
+        {
+            if(IsReplay && replayPlaying && Time.unscaledTime>=replayAt)
+            {
+                replayAt=Time.unscaledTime+.9f;
+                if(ReplayIndex<replay.frames.Count-1) Seek(ReplayIndex+1);else replayPlaying=false;
+            }
+            if(Input.GetKeyDown(KeyCode.Escape)) { if(overlay.childCount>0) CloseOverlay();else if(table.gameObject.activeSelf) ShowSettings(); }
+        }
+        void OnApplicationPause(bool paused) { if(paused) SaveProgress(); }
+        void OnApplicationQuit() { SaveProgress(); }
+        void SaveProgress()
+        {
+            if(Recording!=null && !IsReplay) History.Save(Recording);
+        }
+        Sprite Sprite(string path)
+        {
+            if(string.IsNullOrEmpty(path)) return null;
+            Sprite result;if(sprites.TryGetValue(path,out result)) return result;
+            var texture=Resources.Load<Texture2D>(path);
+            if(texture==null) {Debug.LogError("Missing artwork: "+path);return null;}
+            result=UnityEngine.Sprite.Create(texture,new Rect(0,0,texture.width,texture.height),new Vector2(.5f,.5f),100);
+            result.name=path;sprites[path]=result;return result;
+        }
+        RectTransform Rect(Transform parent,string name,Vector2 position,Vector2 size)
+        {
+            var go=new GameObject(name,typeof(RectTransform));go.transform.SetParent(parent,false);
+            var rect=go.GetComponent<RectTransform>();rect.anchorMin=rect.anchorMax=rect.pivot=new Vector2(.5f,.5f);rect.sizeDelta=size;rect.anchoredPosition=position;return rect;
+        }
+        RectTransform Box(Transform parent,string name,Vector2 position,Vector2 size,Color color)
+        {
+            var rect=Rect(parent,name,position,size);var graphic=rect.gameObject.AddComponent<TabletopRoundedRectGraphic>();graphic.cornerRadius=12;graphic.color=color;return rect;
+        }
+        UnityEngine.UI.Image Image(Transform parent,string name,string asset,Vector2 position,Vector2 size)
+        {
+            var rect=Rect(parent,name,position,size);var image=rect.gameObject.AddComponent<UnityEngine.UI.Image>();image.sprite=Sprite(asset);image.preserveAspect=true;image.raycastTarget=false;return image;
+        }
+        Text Label(Transform parent,string text,Vector2 position,Vector2 size,int sizeFont=20,Color? color=null,TextAnchor align=TextAnchor.MiddleCenter)
+        {
+            var rect=Rect(parent,"Text",position,size);var label=rect.gameObject.AddComponent<Text>();label.font=font;label.text=text;label.fontSize=sizeFont;
+            label.color=color??paper;label.alignment=align;label.raycastTarget=false;label.horizontalOverflow=HorizontalWrapMode.Wrap;label.verticalOverflow=VerticalWrapMode.Truncate;return label;
+        }
+        Button Button(Transform parent,string text,Vector2 position,Vector2 size,Action action,bool enabled=true,Color? color=null)
+        {
+            var rect=Box(parent,"Button_"+text,position,size,color??new Color(.16f,.26f,.27f));
+            var button=rect.gameObject.AddComponent<Button>();button.interactable=enabled;
+            var colors=button.colors;colors.highlightedColor=new Color(1,.87f,.60f);colors.pressedColor=new Color(.7f,.85f,.83f);colors.disabledColor=new Color(.3f,.35f,.35f,.55f);button.colors=colors;
+            var label=Label(rect,text,Vector2.zero,size-new Vector2(12,6),Mathf.Min(20,Mathf.FloorToInt((size.y-6)*.63f)));label.color=enabled?paper:muted;
+            button.onClick.AddListener(()=>{if(!motion.IsBusy) action();});return button;
+        }
+        void Clear(Transform transform)
+        {
+            for(int i=transform.childCount-1;i>=0;i--) {var child=transform.GetChild(i);child.gameObject.SetActive(false);Destroy(child.gameObject);child.SetParent(null);}
+        }
+        void ShowHome()
+        {
+            motion.DiscardImmediately();replayPlaying=false;replay=null;Clear(table);Clear(overlay);Clear(inspectLayer);Clear(home);
+            gestures.Clear();seatPulses.Clear();home.gameObject.SetActive(true);table.gameObject.SetActive(false);
+            Image(home,"Logo","Bga/original/img/twc-logo",new Vector2(0,340),new Vector2(640,210));
+            Label(home,"姬路城",new Vector2(0,205),new Vector2(700,80),48,accent);
+            Label(home,"基础版 · 本地触控桌游 · 2—4 人",new Vector2(0,145),new Vector2(700,44),22,muted);
+            for(int n=2;n<=4;n++) {int count=n;Button(home,n+" 人",new Vector2((n-3)*170,68),new Vector2(145,58),()=>{playerCount=count;ShowHome();},true,n==playerCount?new Color(.45f,.31f,.14f):panel);}
+            for(int i=0;i<playerCount;i++)
+            {
+                int index=i;var fieldRect=Box(home,"PlayerName",new Vector2((i-(playerCount-1)*.5f)*240,-15),new Vector2(220,48),panel);
+                var field=fieldRect.gameObject.AddComponent<InputField>();var text=Label(fieldRect,names[i],Vector2.zero,new Vector2(195,42),22,clanColors[i]);
+                field.textComponent=text;field.characterLimit=12;field.text=names[i];field.onValueChanged.AddListener(x=>names[index]=x);
+            }
+            Button(home,"开始游戏",new Vector2(0,-115),new Vector2(440,70),()=>StartGame(playerCount),true,new Color(.39f,.29f,.14f));
+            var saved=History.Autosave();
+            if(saved!=null && !saved.complete) Button(home,"继续上次对局",new Vector2(0,-205),new Vector2(440,56),()=>Resume(saved));
+            Button(home,"排行榜 / 历史回放",new Vector2(0,-285),new Vector2(440,56),ShowHistory);
+            Button(home,"规则速览",new Vector2(-118,-365),new Vector2(204,52),ShowRules);
+            Button(home,"退出游戏",new Vector2(118,-365),new Vector2(204,52),()=>Application.Quit());
+            Label(home,"三轮 · 每轮三次落骰 · 九回合经营你的家族",new Vector2(0,-470),new Vector2(900,44),22,muted);
+            if(!string.IsNullOrEmpty(notice)) Label(home,notice,new Vector2(0,-510),new Vector2(1500,44),18,accent);
+        }
+        public void StartGame(int count,int? seed=null)
+        {
+            Game=Rules.NewGame(count,seed??Environment.TickCount,names);Recording=new Match();History.Append(Recording,Game.State,"开局");
+            replay=null;finishedSaved=false;selectedDie=-1;BuildTable();Refresh();SaveProgress();
+        }
+        void Resume(Match saved)
+        {
+            Recording=saved;Game=new Rules(saved.frames[saved.frames.Count-1].state);replay=null;finishedSaved=false;selectedDie=-1;BuildTable();Refresh();
+        }
+        void BuildTable()
+        {
+            home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
+            board=Box(table,"MainBoard",new Vector2(-330,0),new Vector2(1140,584),Color.white);
+            var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure(false);gestures.Add(boardGesture);
+            actions=Box(table,"Actions",new Vector2(635,0),new Vector2(560,584),panel);
+            var actionGesture=actions.gameObject.AddComponent<TabletopBoardGesture>();actionGesture.Configure(false);gestures.Add(actionGesture);
+            int n=Game.State.players.Length;
+            for(int p=0;p<n;p++)
+            {
+                bool top=p>0 && p<=n/2;int rowCount=top?n/2:(n+1)/2;int column=top?p-1:p==0?0:p-n/2;
+                var seat=Box(table,"Player_"+p,new Vector2((column-(rowCount-1)*.5f)*690,top?416:-416),new Vector2(660,224),panel);
+                seat.localRotation=Quaternion.Euler(0,0,top?180:0);seats[p]=seat;
+                var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure(true,top?180:0);gestures.Add(gesture);
+                var outline=seat.gameObject.AddComponent<Outline>();outline.effectColor=clanColors[p];outline.effectDistance=new Vector2(3,-3);
+                var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(outline);seatPulses.Add(pulse);
+            }
+            foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform));
+            Button(table,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
+            Button(table,"规则",new Vector2(905,505),new Vector2(90,54),ShowRules);
+        }
+        Vector2 BoardPoint(float x,float y) { return new Vector2((x/1500f-.5f)*1140,(.5f-y/767f)*584); }
+        static readonly Vector2[] roomPoints={new Vector2(704,557),new Vector2(1030,557),new Vector2(1350,557),new Vector2(745,398),new Vector2(1075,398)};
+        static readonly Vector2[] slotPoints={new Vector2(549,549),new Vector2(877,549),new Vector2(1207,549),new Vector2(609,396),new Vector2(940,396),new Vector2(1240,722),new Vector2(1382,722),new Vector2(420,710)};
+        void Refresh()
+        {
+            Clear(board);Clear(actions);Clear(inspectLayer);dieRects.Clear();spaceRects.Clear();cardRects.Clear();
+            var s=Game.State;var choices=IsReplay?new List<Choice>():Game.Choices();
+            Image(board,"BoardArt","Bga/original/img/twc-main-board",Vector2.zero,board.sizeDelta);
+            for(int i=0;i<2;i++)
+            {
+                string resource=new[]{"coin","resource","food","pearl","iron"}[s.well[i]];
+                var tile=Image(board,"WellTile","Bga/components/base/die-tiles/"+resource,BoardPoint(567,705+i*42),new Vector2(26,26));
+                HoldCard(tile.rectTransform,"Bga/components/base/die-tiles/"+resource,"水井的额外收益");
+            }
+            Image(board,"RoundMarker","Bga/original/img/twc-round-marker",BoardPoint(1450,44+(s.round-1)*40),new Vector2(28,36));
+            for(int i=0;i<s.order.Length;i++) Image(board,"TurnOrder","Bga/components/base/pieces/heron-"+Catalog.PlayerColors[s.order[i]],BoardPoint(208-i*54,40+i*26),new Vector2(30,27));
+            for(int c=0;c<3;c++)
+            {
+                var dice=s.bridge.Where(x=>x.color==c).OrderBy(x=>x.value).ThenBy(x=>x.id).ToArray();
+                for(int i=0;i<dice.Length;i++)
+                {
+                    var die=dice[i];var pos=BoardPoint(76+i*43,176+c*213);
+                    var sprite=Image(board,"BridgeDie_"+die.id,"Bga/components/base/dice/"+Catalog.Colors[c]+"-"+die.value,pos,new Vector2(33,33));
+                    sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
+                    bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
+                    var button=sprite.gameObject.AddComponent<Button>();button.interactable=enabled;
+                    button.onClick.AddListener(()=>{if(!motion.IsBusy){selectedDie=die.id;Refresh();}});
+                    Glow(sprite.rectTransform,enabled && (selectedDie<0 || selectedDie==die.id));Relay(sprite.rectTransform,board);
+                }
+                for(int side=0;side<2;side++)
+                {
+                    int garden=c*2+side;var pos=BoardPoint(80+side*164,297+c*213);
+                    var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,new Vector2(120,87));
+                    HoldCard(card.rectTransform,Catalog.GardenAsset(s.gardens[garden]),"花园 "+(garden+1)+"："+Catalog.Describe(Catalog.Garden(s.gardens[garden])));
+                    for(int p=0;p<s.players.Length;p++) if(s.players[p].gardeners.Contains(garden))
+                        Image(board,"Gardener","Bga/components/base/pieces/gardener-"+Catalog.PlayerColors[p],pos+new Vector2(5+p*15,-19),new Vector2(22,30));
+                }
+            }
+            for(int r=0;r<5;r++)
+            {
+                var point=BoardPoint(roomPoints[r].x,roomPoints[r].y);
+                var card=Image(board,"RoomCard_"+r,Catalog.Cards[s.rooms[r]].Asset,point,new Vector2(76,116));cardRects[r]=card.rectTransform;
+                HoldCard(card.rectTransform,Catalog.Cards[s.rooms[r]].Asset,"房间 "+(r+1));
+                int tile=r<3?r*3:9+(r-3)*2;
+                for(int row=0;row<(r<3?3:2);row++) Image(board,"DieTile","Bga/components/base/die-tiles/"+Catalog.Colors[s.roomColors[tile+row]],point+new Vector2(-49,(r<3?36:25)-row*(r<3?36:54)),new Vector2(20,20));
+            }
+            var favorCard=Image(board,"Daimyo",Catalog.DaimyoAsset(s.daimyo),BoardPoint(765,226),new Vector2(138,90));
+            HoldCard(favorCard.rectTransform,Catalog.DaimyoAsset(s.daimyo),"大名恩惠：每格仅一名家臣");
+            for(int i=0;i<3;i++) if(s.favorOwners[i]>=0) Image(board,"FavorCourtier","Bga/components/base/pieces/courtier-"+Catalog.PlayerColors[s.favorOwners[i]],BoardPoint(705+i*68,251),new Vector2(24,30));
+            for(int tile=0;tile<4;tile++)
+            {
+                var pos=BoardPoint(tile<2?1360:tile==2?1140:1225,tile<2?385:235);
+                if(tile<2) pos=BoardPoint(tile==0?1360:1360,tile==0?404:235);
+                var yard=Image(board,"YardTile",Catalog.YardAsset(s.yards[tile]),pos,new Vector2(77,48));HoldCard(yard.rectTransform,Catalog.YardAsset(s.yards[tile]),Catalog.Describe(Catalog.Yard(s.yards[tile])));
+            }
+            for(int i=0;i<8;i++)
+            {
+                int target=i;var point=BoardPoint(slotPoints[i].x,slotPoints[i].y);
+                var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
+                var slot=Button(board,"",point,new Vector2(42,42),()=>Choose(option.id),option!=null,new Color(.10f,.18f,.17f,.40f));
+                spaceRects[i]=(RectTransform)slot.transform;Glow((RectTransform)slot.transform,option!=null);Relay((RectTransform)slot.transform,board);
+                var space=s.spaces[i];
+                if(space.dice.Count>0)
+                {
+                    var die=space.dice[space.dice.Count-1];Image(slot.transform,"PlacedDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,new Vector2(33,33));
+                    if(space.dice.Count>1) Label(slot.transform,"×"+space.dice.Count,new Vector2(16,-18),new Vector2(40,20),13,ink);
+                }
+            }
+            for(int p=0;p<s.players.Length;p++)
+            {
+                var player=s.players[p];RefreshSeat(p,choices);
+                var inf=player.Get(Resource.Influence);float x=inf==0?270:inf<6?328+(inf-1)*40:inf<11?589+(inf-6)*40:inf<16?830+(inf-11)*40:1069+(inf-16)*40;
+                Image(board,"Influence","Bga/components/base/pieces/influence-"+Catalog.PlayerColors[p],BoardPoint(x,84+p*6),new Vector2(22,26));
+                foreach(int room in player.courtiers.Where(x=>x>=0).Distinct())
+                {
+                    Vector2 pos=room==0?new Vector2(1015,715):room==6?new Vector2(1030,245):roomPoints[room-1]+new Vector2(50,38);
+                    Image(board,"Courtier","Bga/components/base/pieces/courtier-"+Catalog.PlayerColors[p],BoardPoint(pos.x+p*16,pos.y),new Vector2(19,27));
+                    Label(board,""+player.courtiers.Count(x=>x==room),BoardPoint(pos.x+p*16,pos.y+25),new Vector2(25,18),13,ink);
+                }
+                for(int yard=0;yard<3;yard++) if(player.warriors.Contains(yard))
+                {
+                    var pos=BoardPoint(yard==0?1335:yard==1?1325:1135,yard==0?370:yard==1?191:192);
+                    Image(board,"Warrior","Bga/components/base/pieces/warrior-"+Catalog.PlayerColors[p],pos+new Vector2(p*16,-20),new Vector2(23,28));
+                    Label(board,""+player.warriors.Count(x=>x==yard),pos+new Vector2(p*16,-40),new Vector2(22,20),13,ink);
+                }
+            }
+            RefreshActions(choices);
+            foreach(var g in gestures) g.SetInputSuspended(IsReplay || overlay.childCount>0);
+        }
+        void RefreshSeat(int index,List<Choice> choices)
+        {
+            var seat=seats[index];Clear(seat);var s=Game.State;var p=s.players[index];
+            Image(seat,"DomainArt","Bga/components/base/player-boards/"+Catalog.PlayerColors[index],new Vector2(-168,-8),new Vector2(295,191));
+            Box(seat,"Header",new Vector2(0,85),new Vector2(636,43),panel);
+            Label(seat,p.name+"  ·  "+p.Get(Resource.Point)+" 分  ·  影响力 "+p.Get(Resource.Influence),new Vector2(-60,85),new Vector2(490,40),22,clanColors[index]);
+            for(int r=0;r<5;r++)
+            {
+                string[] icons={"food","iron","pearl","coin","seal"};float x=-270+r*84;
+                Box(seat,"Counter",new Vector2(x,38),new Vector2(78,45),panel);
+                Image(seat,"Resource", "Bga/components/base/icons/"+icons[r],new Vector2(x-18,38),new Vector2(26,28));
+                Label(seat,p.resources[r]+(r<3?"/7":r==4?"/5":""),new Vector2(x+17,38),new Vector2(44,36),18);
+            }
+            var actionCard=p.actionCard==0?null:Catalog.Cards[p.actionCard];
+            if(actionCard!=null)
+            {
+                var card=Image(seat,"ActionCard",actionCard.Asset,new Vector2(265,3),new Vector2(80,126));cardRects[10+index]=card.rectTransform;
+                HoldCard(card.rectTransform,actionCard.Asset,"个人领地行动牌");
+            }
+            for(int c=0;c<3;c++)
+            {
+                int target=8+index*3+c;var space=s.spaces[target];
+                var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
+                var button=Button(seat,Catalog.ColorNames[c]+"领地"+(space.dice.Count>0?" · "+space.dice.Last().value:""),new Vector2(134,10-c*34),new Vector2(130,30),()=>Choose(option.id),option!=null);
+                spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null);
+            }
+            Box(seat,"MemberCounts",new Vector2(-118,-26),new Vector2(370,36),panel);
+            Label(seat,"家臣 "+p.courtiers.Count(x=>x>=0)+"/5   园丁 "+p.gardeners.Count(x=>x>=0)+"/5   武士 "+p.warriors.Count(x=>x>=0)+"/5",new Vector2(-118,-26),new Vector2(360,32),16,paper);
+            var lantern=Button(seat,"灯笼 ×"+p.lantern.Count+"（长按）",new Vector2(-196,-84),new Vector2(200,40),()=>ShowLantern(index));
+            var hold=lantern.gameObject.AddComponent<TabletopLongPress>();hold.IsAvailable=true;hold.Configure(()=>ShowLantern(index),()=>Clear(inspectLayer));
+            Button(seat,"撤销",new Vector2(-5,-84),new Vector2(125,40),Undo,!IsReplay && Recording.frames.Count>1 && s.active==index);
+            Button(seat,"确认",new Vector2(130,-84),new Vector2(125,40),()=>Choose("confirm"),choices.Any(x=>x.id=="confirm") && s.active==index);
+            seatPulses[index].SetActive(!IsReplay && s.active==index && s.phase!=Phase.Finished && overlay.childCount==0);
+            foreach(var button in seat.GetComponentsInChildren<Button>()) Relay((RectTransform)button.transform,seat);
+        }
+        void Relay(RectTransform child,RectTransform owner)
+        {
+            if(child.GetComponent<TabletopBoardGesture>()!=null) return;
+            var relay=child.gameObject.AddComponent<TabletopBoardGesture>();relay.ConfigureRelay(owner.GetComponent<TabletopBoardGesture>());
+        }
+        void Glow(RectTransform target,bool active)
+        {
+            var halo=Rect(target,"LegalGlow",Vector2.zero,target.sizeDelta+new Vector2(6,6));halo.SetAsFirstSibling();
+            if(glowSprite==null)
+            {
+                var texture=new Texture2D(32,32,TextureFormat.RGBA32,false);
+                var pixels=new Color[1024];
+                for(int y=0;y<32;y++) for(int x=0;x<32;x++) pixels[y*32+x]=x<3||y<3||x>28||y>28?Color.white:Color.clear;
+                texture.SetPixels(pixels);texture.Apply();
+                glowSprite=UnityEngine.Sprite.Create(texture,new UnityEngine.Rect(0,0,32,32),new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect,new Vector4(4,4,4,4));
+            }
+            var image=halo.gameObject.AddComponent<UnityEngine.UI.Image>();image.raycastTarget=false;image.sprite=glowSprite;image.type=UnityEngine.UI.Image.Type.Sliced;
+            var pulse=target.gameObject.AddComponent<TabletopTokenPulse>();pulse.Configure(image);pulse.SetAvailable(active);
+        }
+        void HoldCard(RectTransform card,string asset,string caption)
+        {
+            card.GetComponent<UnityEngine.UI.Image>().raycastTarget=true;
+            var hold=card.gameObject.AddComponent<TabletopLongPress>();hold.IsAvailable=true;
+            hold.Configure(()=>Inspect(asset,caption,card),RetractInspection);Relay(card,card.GetComponentInParent<TabletopBoardGesture>().GetComponent<RectTransform>());
+        }
+        void Inspect(string asset,string caption,RectTransform source)
+        {
+            if(motion.IsBusy) return;Clear(inspectLayer);
+            inspectionSource=source;
+            var panel=Box(inspectLayer,"CardDetails",Vector2.zero,new Vector2(500,650),this.panel);
+            panel.localRotation=Quaternion.Euler(0,0,source.eulerAngles.z);
+            Label(panel,caption,new Vector2(0,275),new Vector2(460,65),22,accent);
+            Image(panel,"Card",asset,new Vector2(0,-5),new Vector2(420,490));
+            var floating=panel.gameObject.AddComponent<TabletopFloatingCard>();
+            floating.Configure(inspectLayer.InverseTransformPoint(source.position),Vector2.zero,new Vector2(500,650),0);
+        }
+        void RetractInspection()
+        {
+            var floating=inspectLayer.GetComponentInChildren<TabletopFloatingCard>();
+            if(floating==null) {Clear(inspectLayer);return;}
+            floating.RetractTo(inspectionSource==null?Vector2.zero:(Vector2)inspectLayer.InverseTransformPoint(inspectionSource.position),()=>{});
+        }
+        void ShowLantern(int index)
+        {
+            Clear(inspectLayer);var p=Game.State.players[index];
+            var box=Box(inspectLayer,"LanternDetails",Vector2.zero,new Vector2(700,500),panel);
+            Label(box,p.name+" · 每次灯笼收益",new Vector2(0,210),new Vector2(650,60),28,accent);
+            Label(box,string.Join("\n",p.lantern.Select(Catalog.Describe).ToArray()),new Vector2(0,30),new Vector2(650,300),25);
+            Button(box,"关闭",new Vector2(0,-200),new Vector2(220,50),()=>Clear(inspectLayer));
+        }
+        public void Choose(string id)
+        {
+            if(IsReplay || motion.IsBusy) return;
+            var old=Game.State.Copy();RectTransform source=null;
+            if(id.StartsWith("place:")) dieRects.TryGetValue(int.Parse(id.Split(':')[1]),out source);
+            RectTransform anchor=null;
+            if(source!=null)
+            { anchor=Rect(flightLayer,"FlightSource",flightLayer.InverseTransformPoint(source.position),source.sizeDelta);anchor.rotation=source.rotation; }
+            try
+            {
+                Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=-1;notice="";
+                Refresh();
+                if(anchor!=null)
+                {
+                    var parts=id.Split(':');var die=old.bridge.First(x=>x.id==int.Parse(parts[1]));RectTransform destination;
+                    if(spaceRects.TryGetValue(int.Parse(parts[2]),out destination))
+                        motion.Fly(Sprite("Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value),anchor,destination,new Vector2(33,33));
+                }
+                AnimateCards(old);
+                AnimateMembers(old);
+                if(Game.State.phase==Phase.Finished) {History.Save(Recording,false);History.Save(Recording);finishedSaved=true;ShowScores();}
+                else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
+            }
+            catch(Exception e) {notice=e.Message;Debug.LogException(e);Refresh();}
+            finally {if(anchor!=null) Destroy(anchor.gameObject);}
+        }
+        void AnimateCards(State old)
+        {
+            int player=old.active;var current=Game.State.players[player];
+            if(current.actionCard==0 || current.actionCard==old.players[player].actionCard) return;
+            RectTransform target;if(!cardRects.TryGetValue(10+player,out target)) return;
+            int room=Array.IndexOf(old.rooms,current.actionCard);RectTransform source;
+            if(room>=0 && cardRects.TryGetValue(room,out source))
+            {
+                int previous=old.players[player].actionCard;
+                if(previous!=0)
+                {
+                    var oldCard=Catalog.Cards[previous];
+                    var lantern=Rect(seats[player],"LanternFlightTarget",new Vector2(-196,-84),new Vector2(68,105));
+                    motion.Fly(Sprite("Bga/cards/base/"+oldCard.family+"/shared-back"),target,lantern,new Vector2(68,105),flip:true,
+                        back:Sprite(oldCard.Asset),landed:()=>{if(lantern!=null)Destroy(lantern.gameObject);});
+                }
+                motion.Fly(Sprite(Catalog.Cards[current.actionCard].Asset),source,target,new Vector2(80,126),flip:true,back:Sprite("Bga/cards/base/"+Catalog.Cards[current.actionCard].family+"/shared-back"));
+                motion.Fly(Sprite(Catalog.Cards[Game.State.rooms[room]].Asset),board,source,new Vector2(76,116),delay:.2f,flip:true,
+                    back:Sprite("Bga/cards/base/"+Catalog.Cards[Game.State.rooms[room]].family+"/shared-back"));
+            }
+        }
+        void AnimateMembers(State old)
+        {
+            int player=old.active;var before=old.players[player];var after=Game.State.players[player];
+            int[][] oldPieces={before.courtiers,before.gardeners,before.warriors};int[][] newPieces={after.courtiers,after.gardeners,after.warriors};
+            string[] families={"courtier","gardener","warrior"};
+            for(int family=0;family<3;family++) for(int piece=0;piece<5;piece++)
+            {
+                int location=newPieces[family][piece];if(location<0 || location==oldPieces[family][piece]) continue;
+                Vector2 point;
+                if(family==0) point=location==0?new Vector2(1015,715):location==6?new Vector2(1030,245):roomPoints[location-1]+new Vector2(50,38);
+                else if(family==1) point=new Vector2(80+(location%2)*164,297+(location/2)*213);
+                else point=new Vector2(location==0?1335:location==1?1325:1135,location==0?370:location==1?191:192);
+                var target=Rect(board,"MemberFlightTarget",BoardPoint(point.x,point.y),new Vector2(23,30));
+                motion.Fly(Sprite("Bga/components/base/pieces/"+families[family]+"-"+Catalog.PlayerColors[player]),seats[player],target,new Vector2(23,30),landed:()=>{if(target!=null)Destroy(target.gameObject);});
+            }
+        }
+        public void Undo()
+        {
+            if(IsReplay || Recording==null || Recording.frames.Count<2) return;
+            bool wasComplete=Recording.complete;
+            motion.DiscardImmediately();Recording.frames.RemoveAt(Recording.frames.Count-1);
+            Game=new Rules(Recording.frames.Last().state);Recording.complete=false;selectedDie=-1;finishedSaved=false;Refresh();SaveProgress();
+            if(wasComplete) History.Save(Recording,false);
+        }
+    }
+}

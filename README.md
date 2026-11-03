@@ -1,0 +1,56 @@
+# 姬路城 · The White Castle
+
+基于 `TabletopFeatureReference` 的团结引擎 / Unity 本地触控桌游工程。当前实现 **基础版 2–4 人**；Matcha、Promo、单人模式素材完整保留，暂不启用相应规则。
+
+## 运行
+
+- 使用 **团结引擎 1.6.13 / 2022.3.61t14** 打开本目录，打开 `assets/Scenes/WhiteCastle.unity`，点击 Play。首次导入会自动创建和配置场景。
+- `White Castle > Build Windows` 输出 `Builds/Windows/TheWhiteCastle.exe`。默认 3840×2160 无边框全屏，逻辑画布为 1920×1080。
+- `White Castle > Build Android` 输出 `Builds/Android/TheWhiteCastle.apk`：ARM64、Android 6.0+，独立 APK，使用本地调试密钥签名。构建与校验步骤见 [Android 说明](docs/ANDROID.md)。实体触控桌尚未验收。
+
+```powershell
+# 规则测试 + 素材完整性
+powershell -ExecutionPolicy Bypass -File tools/run_checks.ps1
+# 原生工程验证与 Windows 构建（可传 -EnginePath）
+powershell -ExecutionPolicy Bypass -File tools/build_project.ps1 -Target Windows
+# Android：先在团结 Hub 安装匹配版本的 Android Build Support
+python tools/setup_android.py --accept-licenses
+powershell -ExecutionPolicy Bypass -File tools/build_project.ps1 -Target Android
+python tools/verify_apk.py
+# 原生运行、截图、存档回放检查，使用隔离存档
+powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
+```
+
+## 功能
+
+- 2 / 3 / 4 人主页、姓名、随机先手和顺时针座位；顶排玩家版图旋转 180°。
+- 三轮九回合、起始组合逆序选择、双人牌库、桥梁两端取骰、灯笼、点差钱币、叠骰和颜色限制。
+- 家臣、园丁、武士、行动牌交换、个人领地、水井、自由兑换、跨季自选支付和轮末结算；连锁行动及收益顺序可选。
+- 合法行动及当前玩家闪烁，区块拖拽和旋转矩形碰撞，双指旋转 / 双指轻点转向，长按卡牌，骰子 / 棋子 / 抽牌 / 翻面动效。
+- 个人撤销 / 确认、左下角设置、恢复布局、分项计分、排行榜、存档继续、只读回放与跳步。
+- 独立确定性规则层、深拷贝快照、合法命令校验、JSON 原子写入与备份恢复。
+
+## 素材迁移
+
+`assets/bga` 已**整体移动**至 **`assets/Resources/Bga`**，全部原图、PNG、索引、校验和离线浏览页保留。
+
+- [离线素材浏览](assets/Resources/Bga/index.html)
+- [来源与数量](assets/Resources/Bga/README.md)
+- [原始文件清单](assets/Resources/Bga/manifest.json)
+- [迁移后校验](assets/Resources/Bga/verification.json)
+
+运行时通过 `Resources.Load<Texture2D>("Bga/...")` 引用无扩展名路径；抓取 / 校验脚本已同步修改，不再创建旧目录。中文字体使用 Noto Sans CJK SC，许可证随资源保存于 `assets/Resources/Fonts/OFL.txt`。
+
+## 代码入口
+
+| 目录 / 文件 | 职责 |
+| --- | --- |
+| `assets/Scripts/Rules/` | 数据、基础版卡牌与板块、合法行动、行动队列、计分 |
+| `assets/Scripts/WhiteCastleApp.cs` | 桌面、玩家、图片、触控、动效、撤销 |
+| `assets/Scripts/WhiteCastleMenus.cs` | 主页、选择、计分、排行、回放 |
+| `assets/Scripts/WhiteCastleHistory.cs` | JSON 快照、原子保存、备份与校验 |
+| `assets/Scripts/Tabletop/` | 从参考包移植的通用交互组件 |
+| `assets/Editor/WhiteCastleProject.cs` | 场景、导入设置、原生验证与构建 |
+| `tests/WhiteCastle.Rules.Tests/` | .NET 8 回归测试与 240 局完整模拟 |
+
+规则映射、存档位置、测试范围见 [实现说明](docs/IMPLEMENTATION.md)。

@@ -1,0 +1,3669 @@
+[
+  {
+    "path": "components/base/dice/black-1.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      0,
+      220,
+      110,
+      330
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "bb1c582b15b788643e35b8fec9568edde885566505cf63e3d8bbda18f54df4da",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=black][data-side=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/black-2.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      110,
+      220,
+      220,
+      330
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "acfc2618e9924455bdad41aac1b15ee1d78fb89daa660eb0cead14f5363cd25d",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=black][data-side=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/black-3.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      220,
+      220,
+      330,
+      330
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "decbf22607f4f48676ea4ca699390d7838232474da631eec6d04171570e9552e",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=black][data-side=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/black-4.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      330,
+      220,
+      440,
+      330
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "6959409d76dc9339fdfb36c1b8ccb9bc2307fd0818447cd1c9fffabbd262b830",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=black][data-side=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/black-5.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      440,
+      220,
+      550,
+      330
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "f670d7c2b395b5ab7a64b0c066d9504f7791cd4aaa344214d292892d67a8abd5",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=black][data-side=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/black-6.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      550,
+      220,
+      660,
+      330
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "dba928c76f9749c75b36e66da5d5fab1adced26339c797e0d5168f72ff666f37",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=black][data-side=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/red-1.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      0,
+      0,
+      110,
+      110
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "ab28accebd81989d904d3f5c86bf302c1369ee6b19f7f755391c62f6655a30a3",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=red][data-side=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/red-2.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      110,
+      0,
+      220,
+      110
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "e0030333ca3604bd5784128dfd2a36c2336a2f58a1669ac661401c1210874ba9",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=red][data-side=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/red-3.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      220,
+      0,
+      330,
+      110
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "312bbc6d4b2a31a737c0ab0ec17640cbc5be72a3e85fb345e33ba03d85725e4f",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=red][data-side=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/red-4.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      330,
+      0,
+      440,
+      110
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "fd86db1e64ffbd911bd9f63228c68f9251e5641d5fa1e9aa7b37009d5177b925",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=red][data-side=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/red-5.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      440,
+      0,
+      550,
+      110
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "adf974dd155a704f5236b40246723955c6677d24732cbc2b624e8e87c967c602",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=red][data-side=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/red-6.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      550,
+      0,
+      660,
+      110
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "3c3dfe97241a9468bdb3a65c50f7d3b3884df3fbcfe531685dee52f6182aeb25",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=red][data-side=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/white-1.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      0,
+      110,
+      110,
+      220
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "f24f132b325e2c4c7eacb84f74860d433d0bdc21f28ffc5533024adbdbd572e9",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=white][data-side=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/white-2.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      110,
+      110,
+      220,
+      220
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "f6f21f0691aa48e8ee8dc1a5e934ae40f9a859a9be5759f6a6eaa50feab34fc8",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=white][data-side=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/white-3.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      220,
+      110,
+      330,
+      220
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "b51ddb90715ac2a3f54cfcd0ad905be51055bda11d7c329fce4c4ba564254579",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=white][data-side=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/white-4.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      330,
+      110,
+      440,
+      220
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "35893a5b514bb635a8e8c48d1aa6e6bee0cbff4bdf7c944eb8e400dddd4335a0",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=white][data-side=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/white-5.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      440,
+      110,
+      550,
+      220
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "6e6fe9afc677d8d89cebdf9cd97bd1fd543782a9cacc7dc47c401fd75d0dcb8f",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=white][data-side=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/base/dice/white-6.png",
+    "scope": "base",
+    "family": "dice",
+    "source": "original/img/twc-dice.png",
+    "crop": [
+      550,
+      110,
+      660,
+      220
+    ],
+    "grid": [
+      6,
+      3
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "b3ea7cd5fc18cbdb920d0fc6c836c922f097255a6f0cc6c9aa90351b2e14778c",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=white][data-side=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/black.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      94,
+      0,
+      188,
+      94
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "0e2649df13dfe1d091b018487cefc2e1cc81a6018642308c93afe37ed8608b08",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=black]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/coin.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      0,
+      94,
+      94,
+      188
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "817ed875cca99c68bee714a0c0e27b5d0b311d8d2fc3c45b3e7e8f85e843450b",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=coin]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/food.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      188,
+      94,
+      282,
+      188
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "b31f3d4042ed4b0c09cd17b2a58a505d0d683b2e7206ce217ecb9391ee6cafa0",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=food]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/iron.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      376,
+      94,
+      470,
+      188
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "e07ed48dab43bd647a07637291bde498b6df851cfd8ff258b879702cdf932600",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=iron]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/pearl.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      282,
+      94,
+      376,
+      188
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "728930da081c69c593b7e1d05690c16723fee21c368e5a97d282557786e464c0",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=pearl]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/red.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      0,
+      0,
+      94,
+      94
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "3e9dfb7cda21337d741f2b37412a6d6c6c6a34da4590afdac8247ee915eb27d6",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=red]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/resource.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      94,
+      94,
+      188,
+      188
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "cbca2bad664abee7ab02b63cf41a36d5706512ee0f923fa8ad41b2bfe8acfaad",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=resource]"
+    ]
+  },
+  {
+    "path": "components/base/die-tiles/white.png",
+    "scope": "base",
+    "family": "die-tiles",
+    "source": "original/img/twc-die-tiles.png",
+    "crop": [
+      188,
+      0,
+      282,
+      94
+    ],
+    "grid": [
+      5,
+      2
+    ],
+    "width": 94,
+    "height": 94,
+    "sha256": "33dae2a14870dc6d2786341455b5a75b87601280701cc86261ab87c2086c41c7",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=white]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-any-die-tile.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      512,
+      256,
+      640,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "7cbb2e781c0f0e4e740ace267526f4684f1d81d6fd63050d21070c4735e82b2b",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-any-die-tile]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-black-die-tile.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      128,
+      256,
+      256,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "7ba064e7e11b16994bc969f9316f3506aa508d0214d79f90d768cd42e7c364b3",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-black-die-tile]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-blue-curtain-discount.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      768,
+      384,
+      1024,
+      512
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "a222f1989c0f5d2f8e0d7ba9fca0704b02a9733c35307d73e45d0887203bc3fd",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-blue-curtain-discount]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-courtier-request-audience.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      0,
+      384,
+      256,
+      512
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "09d3ca14658603a0a33aefdd23def74cdb7ec022a5ce44d86f43c4417d790b70",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-courtier-request-audience]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-courtier-social-climbing.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      256,
+      384,
+      512,
+      512
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "d3f98e3cd62c8dc53e8c49612af43f73947ba6c27f08a18f28c7b61530fd0bae",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-courtier-social-climbing]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-courtier.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      256,
+      128,
+      384,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "1517bbca1a7789a17af5f02a4a2b64fd098c73f666cc8437b943ea134686fd25",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-courtier]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-dark-background.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      896,
+      256,
+      1024,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "53abfb7d530020ef0d3bfaada5b5769902b5020036b7b957ab3d6a722a8dc1fd",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-dark-background]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-gardener.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      512,
+      128,
+      640,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "0b793a863f5e3e78a3a818b58853c6665cbc615b057a10f2bb3446cae8443ab6",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-gardener]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-geisha.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      896,
+      128,
+      1024,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "605514a0086c2e9e1ad833edf8b5ded07a4f2baecdf833d827053736c1ec876b",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-geisha]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-lantern.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      128,
+      128,
+      256,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "2059d22a43115e9e67876dbf66eb2f73eef42a2f837764d15996d50eda9ee490",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-lantern]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-light-background.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      0,
+      256,
+      128,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "caaa4ae838094a4e3162297ce10a3326383a99a8ee62e6ebafee01928fe152d5",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-light-background]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-passage-of-time.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      0,
+      128,
+      128,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "8e10bcde8a1d0fd43d86374f92b8cd36da5a1bd0eb656cc7362240f742b8ce79",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-passage-of-time]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-personal-domain.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      768,
+      128,
+      896,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "d3cb050768938978477c0c6383cb497f6ab0cdd557d06f61a529276fd716ba6c",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-personal-domain]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-red-die-tile.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      384,
+      256,
+      512,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "4b469a5bd38804158e8fb8703e44eb1410b21fca7a2629c0034bd3c89843a120",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-red-die-tile]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-warrior.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      640,
+      128,
+      768,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "fd9e5393e49aacb1e2cbfb6d80905df30ea71918ad7a56f125d95c4af6e59b3a",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-warrior]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-water-lily.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      768,
+      256,
+      896,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "02498b5dcb1ea77e6f1736772832ff27d970943083ea613f9c931727a9194c24",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-water-lily]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-well.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      384,
+      128,
+      512,
+      256
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "7fb758b5eb5cc5f01433f4209b2f9819c22711afc80511258e9743f0c26b48bd",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-well]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-white-die-tile.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      256,
+      256,
+      384,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "0077c757b8d9cb19682954a21aa4daa5b26886e3d7ca6e54ac370be4c901a4bd",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-white-die-tile]"
+    ]
+  },
+  {
+    "path": "components/base/icons/action-yellow-curtain.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      512,
+      384,
+      768,
+      512
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "1a1a811b233a0ab980c0d9f30fc12289713ace140b561d38645569729c02d2a8",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-yellow-curtain]"
+    ]
+  },
+  {
+    "path": "components/base/icons/chasen.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      640,
+      256,
+      768,
+      384
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "d794797c0b6afabc6db228a5631b16f837fd3edb66f35166174e3e105b1d47a8",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=chasen]"
+    ]
+  },
+  {
+    "path": "components/base/icons/coin.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      0,
+      0,
+      128,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "d024c450901ba7534581fd662b41479da49de32e0128a9bda5bbb344c7de3e32",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=coin]"
+    ]
+  },
+  {
+    "path": "components/base/icons/end-game-vp.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      896,
+      0,
+      1024,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "9da5e382f5f3b149b8d850b51ccc988051030d52061187af8dd8bdd9e8de60ac",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=end-game-vp]"
+    ]
+  },
+  {
+    "path": "components/base/icons/food.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      256,
+      0,
+      384,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "3c0ec24b5c292e60aa2a62e3ac0a686ed941f8d13d8658df86efbfe44363a555",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=food]"
+    ]
+  },
+  {
+    "path": "components/base/icons/iron.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      128,
+      0,
+      256,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "e46c5c63bff91ba8ab374275f80c1da574f29b6f89ddee8a80d754983a2abb9d",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=iron]"
+    ]
+  },
+  {
+    "path": "components/base/icons/pearl.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      384,
+      0,
+      512,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "b2f0e1956060a04fd54251575d4826d3a264913dd40b9e1182f778607b181cc9",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=pearl]"
+    ]
+  },
+  {
+    "path": "components/base/icons/resource.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      512,
+      0,
+      640,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "b697a60cfa5783b80d7993485836c662141568292e29dc8b7bb9bcbe4a11196a",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=resource]"
+    ]
+  },
+  {
+    "path": "components/base/icons/seal.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      640,
+      0,
+      768,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "0a3838f121958c0709f6a0027f556f5b8b129de5fae25bae82e12322c380027a",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=seal]"
+    ]
+  },
+  {
+    "path": "components/base/icons/vp.png",
+    "scope": "base",
+    "family": "icons",
+    "source": "original/img/twc-icons.png",
+    "crop": [
+      768,
+      0,
+      896,
+      128
+    ],
+    "grid": [
+      8,
+      4
+    ],
+    "width": 128,
+    "height": 128,
+    "sha256": "3bddfe02137397b37468a6a8784dcf04ec26166a61d94abdf54e39e5d2bb2172",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=vp]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/courtier-blue.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-courtiers.png",
+    "crop": [
+      95,
+      0,
+      190,
+      97
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 97,
+    "sha256": "8dfde08087597908fd3d5563ac63ebaccf388f80436eede75f12d16a1c04c375",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#5e96d0\"]",
+      ".twc-player-piece-art[data-type=courtier]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/courtier-green.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-courtiers.png",
+    "crop": [
+      285,
+      0,
+      380,
+      97
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 97,
+    "sha256": "6ead9ddb0868fc6815c27033096b51cf14c41c3c12794f224d1f20831c4850ba",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#0a9e36\"]",
+      ".twc-player-piece-art[data-type=courtier]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/courtier-red.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-courtiers.png",
+    "crop": [
+      0,
+      0,
+      95,
+      97
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 97,
+    "sha256": "de3c7580c5b502045d656a5d35dd529a792b3af1cad7fc3dbc65dac9eb6af72b",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#df2a20\"]",
+      ".twc-player-piece-art[data-type=courtier]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/courtier-yellow.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-courtiers.png",
+    "crop": [
+      190,
+      0,
+      285,
+      97
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 97,
+    "sha256": "416d588f4177b4dbae09fea9a796694ad5a23a30830ec7197bd34cc3bd4d053d",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#e4b54c\"]",
+      ".twc-player-piece-art[data-type=courtier]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/gardener-blue.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-gardeners.png",
+    "crop": [
+      110,
+      0,
+      220,
+      114
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 110,
+    "height": 114,
+    "sha256": "870424b132f43e112efa6bca3554aeea643247b50a6d7aa6765c587e6064fb90",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#5e96d0\"]",
+      ".twc-player-piece-art[data-type=gardener]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/gardener-green.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-gardeners.png",
+    "crop": [
+      330,
+      0,
+      440,
+      114
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 110,
+    "height": 114,
+    "sha256": "f42e2a442ee7dc2546a41af66a9d03abf6ac087fc67df45bbecf8f4f105c8139",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#0a9e36\"]",
+      ".twc-player-piece-art[data-type=gardener]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/gardener-red.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-gardeners.png",
+    "crop": [
+      0,
+      0,
+      110,
+      114
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 110,
+    "height": 114,
+    "sha256": "dd1b7cd60f9c19cd7e9f457f5c9e0cedf492ff001233fb0cbe1052280d28f243",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#df2a20\"]",
+      ".twc-player-piece-art[data-type=gardener]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/gardener-yellow.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-gardeners.png",
+    "crop": [
+      220,
+      0,
+      330,
+      114
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 110,
+    "height": 114,
+    "sha256": "c7821b3dcfca9a29eef8e6423a5962c7082b14667d028ab8aec93ff9a527e1e2",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#e4b54c\"]",
+      ".twc-player-piece-art[data-type=gardener]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/heron-blue.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-herons.png",
+    "crop": [
+      170,
+      0,
+      340,
+      153
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 170,
+    "height": 153,
+    "sha256": "5a93938b0babad0ec1f9a225f1a7b25e2d836b85741d18f244d4078ecf2f8bcb",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#5e96d0\"]",
+      ".twc-player-piece-art[data-type=heron]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/heron-green.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-herons.png",
+    "crop": [
+      510,
+      0,
+      680,
+      153
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 170,
+    "height": 153,
+    "sha256": "0ce45d2f2674de0c0f2f35da916f7aed2b531aa85fa7ec2bc53b15950c784460",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#0a9e36\"]",
+      ".twc-player-piece-art[data-type=heron]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/heron-red.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-herons.png",
+    "crop": [
+      0,
+      0,
+      170,
+      153
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 170,
+    "height": 153,
+    "sha256": "daa24507a0143cdfdfc2446a700d772d1a43ff41d7b2c2b3727fd276d77b9ff3",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#df2a20\"]",
+      ".twc-player-piece-art[data-type=heron]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/heron-yellow.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-herons.png",
+    "crop": [
+      340,
+      0,
+      510,
+      153
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 170,
+    "height": 153,
+    "sha256": "a662afec57fd2f94191318fc7d797f9adcdf32c7b133b2fd2a53c8d60bf59a5d",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#e4b54c\"]",
+      ".twc-player-piece-art[data-type=heron]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/influence-blue.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-influence-markers.png",
+    "crop": [
+      81,
+      0,
+      162,
+      78
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 81,
+    "height": 78,
+    "sha256": "28ae93e2948e0981cd960707f115f6911d84b3f27fa8acf0820a390da741caa7",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#5e96d0\"]",
+      ".twc-player-piece-art[data-type=influence]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/influence-green.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-influence-markers.png",
+    "crop": [
+      243,
+      0,
+      324,
+      78
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 81,
+    "height": 78,
+    "sha256": "1962705f90a6414e3de53495dfb4bc7dbc5ac887f1ddf9cb4810b910b722b8a0",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#0a9e36\"]",
+      ".twc-player-piece-art[data-type=influence]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/influence-red.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-influence-markers.png",
+    "crop": [
+      0,
+      0,
+      81,
+      78
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 81,
+    "height": 78,
+    "sha256": "3ff52065e86fabb79b0f96715fc317666cd7d4f0a03b06d82a4000b422ae9984",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#df2a20\"]",
+      ".twc-player-piece-art[data-type=influence]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/influence-yellow.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-influence-markers.png",
+    "crop": [
+      162,
+      0,
+      243,
+      78
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 81,
+    "height": 78,
+    "sha256": "22e3a9300976bfc45477baae5025e1eff722a1a4d5c3eabf91ae66575b605604",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#e4b54c\"]",
+      ".twc-player-piece-art[data-type=influence]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/warrior-blue.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-warriors.png",
+    "crop": [
+      85,
+      0,
+      170,
+      100
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 85,
+    "height": 100,
+    "sha256": "aa1966dbd7bf52ecd1c1a13e62181422bb5bf23f1d15621670edea62c51d5a29",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#5e96d0\"]",
+      ".twc-player-piece-art[data-type=warrior]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/warrior-green.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-warriors.png",
+    "crop": [
+      255,
+      0,
+      340,
+      100
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 85,
+    "height": 100,
+    "sha256": "4c9c028ab4c3998e743a8c925e0ef4c2fd7ba99715dc595b1812a339abd0fab8",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#0a9e36\"]",
+      ".twc-player-piece-art[data-type=warrior]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/warrior-red.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-warriors.png",
+    "crop": [
+      0,
+      0,
+      85,
+      100
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 85,
+    "height": 100,
+    "sha256": "162b4e9d1f6cd2dbf9804f71f4ec2e84cf2eeae8371faeca8d0cca26bef09788",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#df2a20\"]",
+      ".twc-player-piece-art[data-type=warrior]"
+    ]
+  },
+  {
+    "path": "components/base/pieces/warrior-yellow.png",
+    "scope": "base",
+    "family": "pieces",
+    "source": "original/img/twc-warriors.png",
+    "crop": [
+      170,
+      0,
+      255,
+      100
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 85,
+    "height": 100,
+    "sha256": "8b02fc95bd10ba8e4be5ec27f8a9d6fd4dc265226643b174ff245f65d496feea",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#e4b54c\"]",
+      ".twc-player-piece-art[data-type=warrior]"
+    ]
+  },
+  {
+    "path": "components/base/player-boards/blue.png",
+    "scope": "base",
+    "family": "player-boards",
+    "source": "original/img/twc-player-boards.png",
+    "crop": [
+      0,
+      0,
+      1750,
+      1145
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1145,
+    "sha256": "4cc21a3946de12072da084a6c15ada6cddb8b17789833e3ae92d57e110fcce41",
+    "selectors": []
+  },
+  {
+    "path": "components/base/player-boards/green.png",
+    "scope": "base",
+    "family": "player-boards",
+    "source": "original/img/twc-player-boards.png",
+    "crop": [
+      1750,
+      0,
+      3500,
+      1145
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1145,
+    "sha256": "9fcfcd75a9c7662d33893989e4bec1f0840aef5c3064bdfc75f2935b93f210ea",
+    "selectors": []
+  },
+  {
+    "path": "components/base/player-boards/red.png",
+    "scope": "base",
+    "family": "player-boards",
+    "source": "original/img/twc-player-boards.png",
+    "crop": [
+      1750,
+      1145,
+      3500,
+      2290
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1145,
+    "sha256": "e9bc0c6948d2410e923ae4e8823152bf0795466167ddc39a2beb681ba8d83dfb",
+    "selectors": []
+  },
+  {
+    "path": "components/base/player-boards/yellow.png",
+    "scope": "base",
+    "family": "player-boards",
+    "source": "original/img/twc-player-boards.png",
+    "crop": [
+      0,
+      1145,
+      1750,
+      2290
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1145,
+    "sha256": "82bc8f56699afc3d887e8058a5fc650eef4c3500ecb1bffcf5cd99774154ec19",
+    "selectors": []
+  },
+  {
+    "path": "components/base/yard-tiles/01-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      0,
+      310,
+      402,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "6f9f1c4129ca763724bf11f7aa4b69e262cbf02a217cab10099c9c7f1ef58f13",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/01-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      0,
+      0,
+      402,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "c60274eea79f2f25f3bd41df85241065bec73862c40a8a71518912098053eac3",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/02-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      402,
+      310,
+      804,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "44d504c42a20edd474fa9bf103eedfa98fb2eed51578a20383df4219003d5acb",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/02-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      402,
+      0,
+      804,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "6fe706b05210dfc140b0620d732fc9192cb011b1de8b0fa254213fbbb22b29a6",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/03-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      804,
+      310,
+      1206,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "4d50b21d8e23a9978045576565fe9d6cfd5eff0523431f522cbaf82beaed3ba6",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/03-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      804,
+      0,
+      1206,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "5263ad506621e18c9db1b33d39f48458bc126b9ef04b183dafa392da7e84fa92",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/04-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      1206,
+      310,
+      1608,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "5d5c9076ecc78cd06d3b9e5ac142fa93ff78ddaf4c1e2f00aaa1252d7fb161a5",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/04-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      1206,
+      0,
+      1608,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "19ca3a0af002226acfb9affdb5115f119c11fc26662419c0474dbc523a24b740",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/05-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      1608,
+      310,
+      2010,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "a8792a80c92ec6a4d4522bf472ffb5d47bde4b112095add9517afa0d216a378f",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/05-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      1608,
+      0,
+      2010,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "8399ba143355c1967f49f1510a9808fd19f7ee1c3d00c2d05aac65e1c69cac36",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/06-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      2010,
+      310,
+      2412,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "a3ac535e715ce82673167782b4c89def9993af7e8e0f010b66d498f4792326b2",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/06-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      2010,
+      0,
+      2412,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "b5ebd922cd89dbae169863883e0b2065cb5a222593db62ad9113d6c8790e2da6",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/07-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      2412,
+      310,
+      2814,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "b2fe791caed2674f81493e6d1ba9e3429421422fd9493c746418e440cf0ecca3",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/07-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      2412,
+      0,
+      2814,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "cd0706b6de38b4bea47c1e2cddefd08a5271c4e3fbcf969b4f4157b3b2b96f4e",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/08-back.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      2814,
+      310,
+      3216,
+      620
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "fb35f1b808dc931c9c29421a0dd21ec5bacc8e4c030fb0814f57839fd802f57f",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "components/base/yard-tiles/08-front.png",
+    "scope": "base",
+    "family": "yard-tiles",
+    "source": "original/img/twc-yard-tiles.png",
+    "crop": [
+      2814,
+      0,
+      3216,
+      310
+    ],
+    "grid": [
+      8,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "4df595afaf77ea59a534c9251b8e203b8f85ea03c0f053a87ad2104728038730",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/01-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      0,
+      259,
+      354,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "8f1757dcdbf2374082300ae39f104ba9582b9a519d2a6619322b4cc8f2d00406",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/01-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      0,
+      0,
+      354,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "4e0d4ccd3bd6f95d9d64249d9b38923a2289430e3d989d17d3a4ce21c8c1a31b",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/02-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      354,
+      259,
+      708,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "e29923926c41c68736894bfc8bad7c9023e215f13f6b70b54c380e17bb565e4a",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/02-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      354,
+      0,
+      708,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "8a9cde0e3b18083a82fd4515862a2e88fce398bff2543273d692d31e4c104371",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/03-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      708,
+      259,
+      1062,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "d2290a6fc77e3082e24bf114b4cfdee5f93856bd73dd7d98f07c88feea40bb0a",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/03-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      708,
+      0,
+      1062,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "4d4f7edd12e14d5650f320939d95f91e44af04d8548fd624ff9cc0d10d82fd5c",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/04-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      1062,
+      259,
+      1416,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "c3c6de45e7252d65d7a544d5b395477fb8af2aa9c3d56a0257ba3be8e2ecb18f",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/04-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      1062,
+      0,
+      1416,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "d224a8e1dd26df382e2e1aeecd35f1ab57cec14984067100ee5d702e72c51fcf",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/05-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      1416,
+      259,
+      1770,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "c029dcd08164c6ba44bd935518d248bf3bf31b1b7834fbbdcfa06e86f8aa520b",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/05-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      1416,
+      0,
+      1770,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "7139ab576464b4b53c7043471fac6b3c2f96a11e01c6de44a5761305252e98a3",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/06-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      1770,
+      259,
+      2124,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "cb003db17114bca798f97d32b80401e3138cd7649a782cb87a3327893e409240",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/06-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      1770,
+      0,
+      2124,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "44c598f90d98157c7e4a2ed63cd88e8fbca85a40c59d2b54f34f07d315ef2301",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/07-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      2124,
+      259,
+      2478,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "f1b31e50106604e54fbea2921c1aebdfe3245c6b031b6a127f46183159801088",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/07-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      2124,
+      0,
+      2478,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "dcc10aedb25332763b04ede5430b1f8ecedb8d5d7e35a25c617e90b2860126cd",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/08-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      2478,
+      259,
+      2832,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "5af1560fc3c971a50159f31b3e1afb3d86dde5876213b53d48484bc0d98ff7f3",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/08-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      2478,
+      0,
+      2832,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "9e044123246e15f04b3c0bf271ac334196d0a2a0d872d8dd7d1cf27679f6435b",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/09-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      2832,
+      259,
+      3186,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "4a2bf8a5b6ba8c7e6e3cee6c673c9f0b6a9f504e8c628ca16b5420a8ae6d6363",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/09-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      2832,
+      0,
+      3186,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "61d42d4afaf81b6578a3ec4c8503ce534c3fd322f20c694b1cccc8692df28a4c",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/10-back.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      3186,
+      259,
+      3540,
+      518
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "a367280d80157f211f797af602b8fde247ef831fe99e8c8de4db50e601160a1b",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=back]",
+      ".twc-ceremony-tile-art[data-type=\"10\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/ceremony-tiles/10-front.png",
+    "scope": "matcha",
+    "family": "ceremony-tiles",
+    "source": "original/img/matcha/twc-ceremony-tiles.png",
+    "crop": [
+      3186,
+      0,
+      3540,
+      259
+    ],
+    "grid": [
+      10,
+      2
+    ],
+    "width": 354,
+    "height": 259,
+    "sha256": "7affbf1924b7a03e37884e8bce9966306469acf263fcf484897a09953c737303",
+    "selectors": [
+      ".twc-ceremony-tile-art",
+      ".twc-ceremony-tile-art[data-side=front]",
+      ".twc-ceremony-tile-art[data-type=\"10\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/dice/green-1.png",
+    "scope": "matcha",
+    "family": "dice",
+    "source": "original/img/matcha/twc-dice.png",
+    "crop": [
+      0,
+      0,
+      110,
+      110
+    ],
+    "grid": [
+      6,
+      1
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "7b24cdeadaf6e0c68aea32cf5583e55231c543166c6c28d95f573bf8df481aef",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=green]",
+      ".twc-dice-icon[data-type=green][data-side=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/dice/green-2.png",
+    "scope": "matcha",
+    "family": "dice",
+    "source": "original/img/matcha/twc-dice.png",
+    "crop": [
+      110,
+      0,
+      220,
+      110
+    ],
+    "grid": [
+      6,
+      1
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "75734e7a624fbc21e2c2d78479795d1b06148216a3b55f9681f7fba0337a710c",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=green]",
+      ".twc-dice-icon[data-type=green][data-side=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/dice/green-3.png",
+    "scope": "matcha",
+    "family": "dice",
+    "source": "original/img/matcha/twc-dice.png",
+    "crop": [
+      220,
+      0,
+      330,
+      110
+    ],
+    "grid": [
+      6,
+      1
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "2de2849caa41ea719fd3063ffdad6c6183291a2d0957c041e03f4b9fd6a28711",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=green]",
+      ".twc-dice-icon[data-type=green][data-side=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/dice/green-4.png",
+    "scope": "matcha",
+    "family": "dice",
+    "source": "original/img/matcha/twc-dice.png",
+    "crop": [
+      330,
+      0,
+      440,
+      110
+    ],
+    "grid": [
+      6,
+      1
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "d007a64a79bf2e5eacce346edc0dcda165b588aa6b5d47787f4772de9dd3d20a",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=green]",
+      ".twc-dice-icon[data-type=green][data-side=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/dice/green-5.png",
+    "scope": "matcha",
+    "family": "dice",
+    "source": "original/img/matcha/twc-dice.png",
+    "crop": [
+      440,
+      0,
+      550,
+      110
+    ],
+    "grid": [
+      6,
+      1
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "4d0081f71afbf3d685e6d66f98ba6f35f74f134433a1d103f39d96268723547c",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=green]",
+      ".twc-dice-icon[data-type=green][data-side=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/dice/green-6.png",
+    "scope": "matcha",
+    "family": "dice",
+    "source": "original/img/matcha/twc-dice.png",
+    "crop": [
+      550,
+      0,
+      660,
+      110
+    ],
+    "grid": [
+      6,
+      1
+    ],
+    "width": 110,
+    "height": 110,
+    "sha256": "308f1a50b1467f0c06b401f30487c306f824c2ed5cdbd69f7b5a2340f4929ce6",
+    "selectors": [
+      ".twc-dice-icon",
+      ".twc-dice-icon[data-type=green]",
+      ".twc-dice-icon[data-type=green][data-side=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/icons/action-blue-curtain.png",
+    "scope": "matcha",
+    "family": "icons",
+    "source": "original/img/matcha/twc-icons.png",
+    "crop": [
+      768,
+      384,
+      1024,
+      512
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "b444b2edfa3ba5cd427ec2d87603dc31ca6d6b0c0fa1149a045b3d7b8522cd5a",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-blue-curtain]"
+    ]
+  },
+  {
+    "path": "components/matcha/icons/action-geisha-gain-entrance.png",
+    "scope": "matcha",
+    "family": "icons",
+    "source": "original/img/matcha/twc-icons.png",
+    "crop": [
+      0,
+      384,
+      256,
+      512
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "666d12d54b57ef852c0da172c317e80f0b8d03bc55e333d64a53e11982aa2377",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-geisha-gain-entrance]"
+    ]
+  },
+  {
+    "path": "components/matcha/icons/action-geisha-walk-the-path.png",
+    "scope": "matcha",
+    "family": "icons",
+    "source": "original/img/matcha/twc-icons.png",
+    "crop": [
+      256,
+      384,
+      512,
+      512
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "1e8927e133f2622820494e359d15e22962fddb9c4779a47a0663e48968d149c3",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=action-geisha-walk-the-path]"
+    ]
+  },
+  {
+    "path": "components/matcha/icons/yard-tile-back.png",
+    "scope": "matcha",
+    "family": "icons",
+    "source": "original/img/matcha/twc-icons.png",
+    "crop": [
+      0,
+      128,
+      256,
+      256
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "a4de3203710a3cd89bb65bed30d2079ec6490a35183c2c70c3490450c7609bc1",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=yard-tile-back]"
+    ]
+  },
+  {
+    "path": "components/matcha/icons/yard-tile-front.png",
+    "scope": "matcha",
+    "family": "icons",
+    "source": "original/img/matcha/twc-icons.png",
+    "crop": [
+      0,
+      256,
+      256,
+      384
+    ],
+    "grid": [
+      4,
+      4
+    ],
+    "width": 256,
+    "height": 128,
+    "sha256": "5b90da1bd8fb2149244fbf8fac0f45efd5886fdeb7c84b93bf5a8c02b8bec46f",
+    "selectors": [
+      ".twc-icon-art",
+      ".twc-icon-art[data-type=yard-tile-front]"
+    ]
+  },
+  {
+    "path": "components/matcha/pieces/geisha-blue.png",
+    "scope": "matcha",
+    "family": "pieces",
+    "source": "original/img/matcha/twc-geishas.png",
+    "crop": [
+      95,
+      0,
+      190,
+      91
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 91,
+    "sha256": "d4810ba0b7931a1d4689298a7e4d8ad2e8767b8d1d8ee8ec71f9ad19701d371e",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#5e96d0\"]",
+      ".twc-player-piece-art[data-type=geisha]"
+    ]
+  },
+  {
+    "path": "components/matcha/pieces/geisha-green.png",
+    "scope": "matcha",
+    "family": "pieces",
+    "source": "original/img/matcha/twc-geishas.png",
+    "crop": [
+      285,
+      0,
+      380,
+      91
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 91,
+    "sha256": "da2acf010614fcaf8e8db1a21e60ce30ff9f60e6b7600fa275d0d368ac0174b7",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#0a9e36\"]",
+      ".twc-player-piece-art[data-type=geisha]"
+    ]
+  },
+  {
+    "path": "components/matcha/pieces/geisha-red.png",
+    "scope": "matcha",
+    "family": "pieces",
+    "source": "original/img/matcha/twc-geishas.png",
+    "crop": [
+      0,
+      0,
+      95,
+      91
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 91,
+    "sha256": "ab86d8f0049b1042998ebaafcdf1938098655ff9801ad0d09ddf45a15079ce06",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#df2a20\"]",
+      ".twc-player-piece-art[data-type=geisha]"
+    ]
+  },
+  {
+    "path": "components/matcha/pieces/geisha-yellow.png",
+    "scope": "matcha",
+    "family": "pieces",
+    "source": "original/img/matcha/twc-geishas.png",
+    "crop": [
+      190,
+      0,
+      285,
+      91
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 95,
+    "height": 91,
+    "sha256": "e9a3c11b500c000393da6ca369b5104f208de93aaf6ecc4c154c061114d49045",
+    "selectors": [
+      ".twc-player-piece-art",
+      ".twc-player-piece-art[data-color=\"#e4b54c\"]",
+      ".twc-player-piece-art[data-type=geisha]"
+    ]
+  },
+  {
+    "path": "components/matcha/player-boards/blue.png",
+    "scope": "matcha",
+    "family": "player-boards",
+    "source": "original/img/matcha/twc-player-boards.png",
+    "crop": [
+      0,
+      0,
+      1750,
+      1319
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1319,
+    "sha256": "e1354e84087dbe9db12b2168a59aa3c7a5792ef99046e76ca5e81c0abfdbeac2",
+    "selectors": []
+  },
+  {
+    "path": "components/matcha/player-boards/green.png",
+    "scope": "matcha",
+    "family": "player-boards",
+    "source": "original/img/matcha/twc-player-boards.png",
+    "crop": [
+      1750,
+      0,
+      3500,
+      1319
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1319,
+    "sha256": "8f6a1089a099859c5900b1582f32018ef1da30ca0fb1beb2e74d7689aab1403e",
+    "selectors": []
+  },
+  {
+    "path": "components/matcha/player-boards/red.png",
+    "scope": "matcha",
+    "family": "player-boards",
+    "source": "original/img/matcha/twc-player-boards.png",
+    "crop": [
+      1750,
+      1319,
+      3500,
+      2638
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1319,
+    "sha256": "5841137909c225a37871f143038ee552e3020b0b857d12d87fb9a1c3ff380f5b",
+    "selectors": []
+  },
+  {
+    "path": "components/matcha/player-boards/yellow.png",
+    "scope": "matcha",
+    "family": "player-boards",
+    "source": "original/img/matcha/twc-player-boards.png",
+    "crop": [
+      0,
+      1319,
+      1750,
+      2638
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 1750,
+    "height": 1319,
+    "sha256": "20ce64ae20c8227bc2c1dee3884d744121226121bed24ad6350a1f4e4c489c91",
+    "selectors": []
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/01.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      0,
+      0,
+      238,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "4d042a2bd19e78025b503b295ea717a821b0605a6e93dab2affc5cb9b1b4002b",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"1\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/02.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      238,
+      0,
+      476,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "651ea8931d7ad2a2afa02c960f0c73dd95d1ebbd144293a59c93d9aaacfed446",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"2\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/03.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      476,
+      0,
+      714,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "973bd57ea774faaca684831bb782b802d43ec7bff72f86288bb6e3a273d58341",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"3\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/04.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      714,
+      0,
+      952,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "78fce191e774b7530407e245c25fcf692ef55db79bc1ee565e32567c58c79e1b",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"4\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/05.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      952,
+      0,
+      1190,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "8597eba166cd1bb01a032ef125fdc78a147518399c07979bd399e348efe5fddd",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"5\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/06.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      1190,
+      0,
+      1428,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "21580f55785da08c09973b4c2dd6aad374e84fcfeb0fb7203a9a9b2f47f6c280",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"6\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/07.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      1428,
+      0,
+      1666,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "f30a68208377298747a0eeb8cb1a11be64869f122c475af567b8ee960f17eda3",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"7\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/water-lily-tiles/08.png",
+    "scope": "matcha",
+    "family": "water-lily-tiles",
+    "source": "original/img/matcha/twc-water-lily-tiles.png",
+    "crop": [
+      1666,
+      0,
+      1904,
+      238
+    ],
+    "grid": [
+      8,
+      1
+    ],
+    "width": 238,
+    "height": 238,
+    "sha256": "d827a6e79e3bec4c428c01658075bf240a4c5bf606795a56517db798901c59ee",
+    "selectors": [
+      ".twc-water-lily-tile-art",
+      ".twc-water-lily-tile-art[data-type=\"8\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/09-back.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      0,
+      310,
+      402,
+      620
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "f67eca3b0ba115010ca1cf60428be6b2062a2775c882a89982e7762696c63682",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/09-front.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      0,
+      0,
+      402,
+      310
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "b83e1bcb44dd68d24aadd2ae112a0ce00ed2cf044bd83a05fc4454119cef4069",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"9\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/10-back.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      402,
+      310,
+      804,
+      620
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "9ad98ff037ca69720682f69b7091b10794d8a46035303bea2d398279bc106de0",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"10\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/10-front.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      402,
+      0,
+      804,
+      310
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "10783462d54919880d614ecae7d166e8d34d825b93c05a42fc5743f8b3136d42",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"10\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/11-back.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      804,
+      310,
+      1206,
+      620
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "b8e914ffeafad4ab762a1d768316274950e3d67602f4cd25abb39ae52d4431df",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"11\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/11-front.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      804,
+      0,
+      1206,
+      310
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "033963b686cbde670d9383e11e1636e6644b888008560985813751fa55cc5dae",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"11\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/12-back.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      1206,
+      310,
+      1608,
+      620
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "9f9ec773d24fb8344ce7c55f787a3cfd9d9c5af1bea2e48dfb31b401213c8b4b",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"12\"]"
+    ]
+  },
+  {
+    "path": "components/matcha/yard-tiles/12-front.png",
+    "scope": "matcha",
+    "family": "yard-tiles",
+    "source": "original/img/matcha/twc-yard-tiles.png",
+    "crop": [
+      1206,
+      0,
+      1608,
+      310
+    ],
+    "grid": [
+      4,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "971e4476e4bba86a2ef7759f54e0eacd55fbf734a33ce4f1cea702e8ea5e0eff",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"12\"]"
+    ]
+  },
+  {
+    "path": "components/promo/die-tiles/action-passage-of-time.png",
+    "scope": "promo",
+    "family": "die-tiles",
+    "source": "original/img/promo/twc-die-tiles.png",
+    "crop": [
+      0,
+      0,
+      188,
+      188
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 188,
+    "height": 188,
+    "sha256": "e4ba4d510b1ba28420eb427dd64c347bca0e240e06fd7c7aa5b1027923a19296",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=action-passage-of-time]"
+    ]
+  },
+  {
+    "path": "components/promo/die-tiles/chasen.png",
+    "scope": "promo",
+    "family": "die-tiles",
+    "source": "original/img/promo/twc-die-tiles.png",
+    "crop": [
+      564,
+      0,
+      752,
+      188
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 188,
+    "height": 188,
+    "sha256": "05407c8a68b37b91e2fda448431998ef0d6985c42ce20ff388a35fc22131c1f4",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=chasen]"
+    ]
+  },
+  {
+    "path": "components/promo/die-tiles/seal.png",
+    "scope": "promo",
+    "family": "die-tiles",
+    "source": "original/img/promo/twc-die-tiles.png",
+    "crop": [
+      376,
+      0,
+      564,
+      188
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 188,
+    "height": 188,
+    "sha256": "2c3a5a930c5acea5bcf7fe5a3e8fe2cf109a763aec104eacb95144645005f08e",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=seal]",
+      ".twc-die-tile-art[data-type=seal]"
+    ]
+  },
+  {
+    "path": "components/promo/die-tiles/vp.png",
+    "scope": "promo",
+    "family": "die-tiles",
+    "source": "original/img/promo/twc-die-tiles.png",
+    "crop": [
+      188,
+      0,
+      376,
+      188
+    ],
+    "grid": [
+      4,
+      1
+    ],
+    "width": 188,
+    "height": 188,
+    "sha256": "3e0ca72a6fbc407a13b747a3efd6faf4c5d386b282b3ad3a2ff34bb5b45a658d",
+    "selectors": [
+      ".twc-die-tile-art",
+      ".twc-die-tile-art[data-type=vp]",
+      ".twc-die-tile-art[data-type=vp]"
+    ]
+  },
+  {
+    "path": "components/promo/yard-tiles/13-back.png",
+    "scope": "promo",
+    "family": "yard-tiles",
+    "source": "original/img/promo/twc-yard-tiles.png",
+    "crop": [
+      0,
+      310,
+      402,
+      620
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "688ed8de267b6579e5ca1c2c7fd597e8ab022d4a86d116540aa169c163fb5e6d",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"13\"]"
+    ]
+  },
+  {
+    "path": "components/promo/yard-tiles/13-front.png",
+    "scope": "promo",
+    "family": "yard-tiles",
+    "source": "original/img/promo/twc-yard-tiles.png",
+    "crop": [
+      0,
+      0,
+      402,
+      310
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "7c7b27a3fbc60ead1dbc9a6c02f06cae87367ab30a5cc09f8dcd2d864f62989f",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"13\"]"
+    ]
+  },
+  {
+    "path": "components/promo/yard-tiles/14-back.png",
+    "scope": "promo",
+    "family": "yard-tiles",
+    "source": "original/img/promo/twc-yard-tiles.png",
+    "crop": [
+      402,
+      310,
+      804,
+      620
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "580e8cf0386423398aef976532b04edaccd1a0a40dcb325bdf967365f3390614",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=back]",
+      ".twc-yard-tile-art[data-type=\"14\"]"
+    ]
+  },
+  {
+    "path": "components/promo/yard-tiles/14-front.png",
+    "scope": "promo",
+    "family": "yard-tiles",
+    "source": "original/img/promo/twc-yard-tiles.png",
+    "crop": [
+      402,
+      0,
+      804,
+      310
+    ],
+    "grid": [
+      2,
+      2
+    ],
+    "width": 402,
+    "height": 310,
+    "sha256": "d7b5287a1d1137776a2c49f7234b4d604f247c301363b80ae67f43cf38708269",
+    "selectors": [
+      ".twc-yard-tile-art",
+      ".twc-yard-tile-art[data-side=front]",
+      ".twc-yard-tile-art[data-type=\"14\"]"
+    ]
+  }
+]
