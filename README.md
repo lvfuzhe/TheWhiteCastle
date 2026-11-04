@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 - 个人撤销 / 确认、左下角设置、恢复布局、分项计分、排行榜、存档继续、只读回放与跳步。
 - 独立确定性规则层、深拷贝快照、合法命令校验、JSON 原子写入与备份恢复。
 - 默认按 **65 寸、16:9** 换算实体毫米尺寸：先按 1:1 排入全部版图和工具区，只有放不下时才整桌统一等比缩小；更大屏幕不自动放大。
-- 桌面右下角“校准”或设置菜单可修改屏幕有效对角线、主 / 玩家版图毫米尺寸，提供不受整桌缩小影响的 100 mm 标尺。默认版图尺寸明确标为推算值，说明见 [物理布局](docs/PHYSICAL_LAYOUT.md)。
+- 桌面右下角“尺寸”或“设置 → 尺寸缩放”，仅提供公共缩放条和恢复默认尺寸。主版图、个人版图、卡牌等保持固定比例，围绕当前位置缩放；放大上限由区域碰撞和屏幕边界决定。说明见 [尺寸缩放](docs/PHYSICAL_LAYOUT.md)。
 
 ## 素材迁移
 
@@ -51,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 | `assets/Scripts/WhiteCastleApp.cs` | 桌面、玩家、图片、触控、动效、撤销 |
 | `assets/Scripts/WhiteCastleMenus.cs` | 主页、选择、计分、排行、回放 |
 | `assets/Scripts/WhiteCastleHistory.cs` | JSON 快照、原子保存、备份与校验 |
-| `assets/Scripts/WhiteCastlePhysicalLayout.cs` | 65 寸毫米配置、校准、统一缩小及原生几何验证 |
+| `assets/Scripts/WhiteCastlePhysicalLayout.cs` | 65 寸默认尺寸、统一缩放滑块、碰撞上限、恢复与持久化 |
 | `assets/Scripts/Tabletop/` | 从参考包移植的通用交互组件 |
 | `assets/Editor/WhiteCastleProject.cs` | 场景、导入设置、原生验证与构建 |
 | `tests/WhiteCastle.Rules.Tests/` | .NET 8 回归测试与 240 局完整模拟 |

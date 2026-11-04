@@ -47,7 +47,7 @@ namespace WhiteCastle
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke"))
                 History.OverrideDirectory=System.IO.Path.Combine(ValidationPath(),"History");
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
-            LoadDisplayProfile();
+            LoadSizeSettings();
             Screen.orientation=ScreenOrientation.LandscapeLeft;
             if(!Application.isEditor && Application.platform==RuntimePlatform.WindowsPlayer) Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);
             font=Resources.Load<Font>("Fonts/ChineseUI");
@@ -72,6 +72,7 @@ namespace WhiteCastle
         }
         void Update()
         {
+            if(sizeSaveAt>=0 && Time.unscaledTime>=sizeSaveAt) SaveSizeSettings();
             if(IsReplay && replayPlaying && Time.unscaledTime>=replayAt)
             {
                 replayAt=Time.unscaledTime+.9f;
@@ -83,6 +84,7 @@ namespace WhiteCastle
         void OnApplicationQuit() { SaveProgress(); }
         void SaveProgress()
         {
+            SaveSizeSettings();
             if(Recording!=null && !IsReplay) History.Save(Recording);
         }
         Sprite Sprite(string path)
@@ -160,15 +162,15 @@ namespace WhiteCastle
         {
             home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
             int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
-            board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,displayProfile.mainHeightMm*BoardUnitsPerMm),Color.white);
+            board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,MainHeightMm*BoardUnitsPerMm),Color.white);
             PlacePhysical(board,physicalLayout.placements[0]);
             var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure(false);gestures.Add(boardGesture);
             actions=Box(table,"Actions",Vector2.zero,new Vector2(560,584),panel);PlacePhysical(actions,physicalLayout.placements[1]);
             var actionGesture=actions.gameObject.AddComponent<TabletopBoardGesture>();actionGesture.Configure(false);gestures.Add(actionGesture);
             for(int p=0;p<n;p++)
             {
-                var seat=Box(table,"Player_"+p,Vector2.zero,PlayerSizeMm(displayProfile.playerWidthMm+2*PlayerSideMm,
-                    displayProfile.playerHeightMm+PlayerHeaderMm+PlayerFooterMm),panel);
+                var seat=Box(table,"Player_"+p,Vector2.zero,PlayerSizeMm(PlayerWidthMm+2*PlayerSideMm,
+                    PlayerHeightMm+PlayerHeaderMm+PlayerFooterMm),panel);
                 PlacePhysical(seat,physicalLayout.placements[p+2]);seats[p]=seat;
                 var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure(true,(float)physicalLayout.placements[p+2].rotation);gestures.Add(gesture);
                 var outline=seat.gameObject.AddComponent<Outline>();outline.effectColor=clanColors[p];outline.effectDistance=new Vector2(3,-3);
@@ -177,10 +179,11 @@ namespace WhiteCastle
             var chrome=Rect(table,"TableChrome",Vector2.zero,new Vector2(1920,1080));chrome.localScale=Vector3.one*2;
             var settingsButton=Button(chrome,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
             var rulesButton=Button(chrome,"规则",new Vector2(905,505),new Vector2(90,54),ShowRules);
-            var calibrationButton=Button(chrome,"校准",new Vector2(905,-505),new Vector2(90,54),ShowPhysicalCalibration);
+            var sizeButton=Button(chrome,"尺寸",new Vector2(905,-505),new Vector2(90,54),ShowSizeScaling);
             layoutStatus=Label(chrome,PhysicalLayoutDescription(),new Vector2(0,-514),new Vector2(1500,22),15,muted);
-            var chromeBounds=new[]{(RectTransform)settingsButton.transform,(RectTransform)rulesButton.transform,(RectTransform)calibrationButton.transform,layoutStatus.rectTransform};
+            var chromeBounds=new[]{(RectTransform)settingsButton.transform,(RectTransform)rulesButton.transform,(RectTransform)sizeButton.transform,layoutStatus.rectTransform};
             foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform).Concat(chromeBounds));
+            InitializeSizeRegions();
         }
         Vector2 BoardPoint(float x,float y)
         { var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return new Vector2((x/1500f-.5f)*art.x,(.5f-y/767f)*art.y); }
@@ -277,9 +280,9 @@ namespace WhiteCastle
             var seat=seats[index];Clear(seat);var s=Game.State;var p=s.players[index];
             Image(seat,"DomainArt","Bga/components/base/player-boards/"+Catalog.PlayerColors[index],new Vector2(0,PlayerArtOffset),new Vector2(1750,PlayerArtHeight));
             var heading=new Vector2(0,PlayerArtOffset+PlayerArtHeight/2+PlayerHeaderMm*PlayerUnitsPerMm/2);
-            Box(seat,"Header",heading,PlayerSizeMm(displayProfile.playerWidthMm+8,PlayerHeaderMm),panel);
+            Box(seat,"Header",heading,PlayerSizeMm(PlayerWidthMm+8,PlayerHeaderMm),panel);
             Label(seat,p.name+" · "+p.Get(Resource.Point)+" 分 · 影响力 "+p.Get(Resource.Influence),heading,
-                PlayerSizeMm(displayProfile.playerWidthMm+4,PlayerHeaderMm),Mathf.RoundToInt(8*PlayerUnitsPerMm),clanColors[index]);
+                PlayerSizeMm(PlayerWidthMm+4,PlayerHeaderMm),Mathf.RoundToInt(8*PlayerUnitsPerMm),clanColors[index]);
             Color[] cubeColors={new Color(.91f,.72f,.26f),new Color(.42f,.51f,.56f),new Color(.93f,.91f,.78f)};
             for(int r=0;r<3;r++)
             {
@@ -384,7 +387,7 @@ namespace WhiteCastle
             RectTransform anchor=null;
             if(source!=null)
             {
-                float units=(float)(physicalLayout.unitsPerMillimetre*physicalLayout.fitScale);
+                float units=PhysicalUnits;
                 anchor=Rect(flightLayer,"FlightSource",flightLayer.InverseTransformPoint(source.position),new Vector2(DieSideMm,DieSideMm)*units);
                 anchor.rotation=source.rotation;
             }

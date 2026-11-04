@@ -8,7 +8,7 @@
 2. 使用 [按需求编号生成的源码索引](FEATURE_INDEX.md) 查找功能文件与入口方法。
 3. 阅读 [移植说明与需求差异](docs/TABLETOP_SOURCE_REFERENCE.md)，按目标桌游调整规则、数据、界面和资源。
 4. 回放功能优先阅读 `SplendorMatchHistory.cs` 与 `SplendorHistoryUi.cs`。
-5. 新项目必须遵循 [65 寸原生 4K 与实体尺寸规范](docs/PHYSICAL_SCALE_4K.md)：先按实体毫米尺寸 1:1 布置，放不下时才整桌统一等比缩小。通用计算模块为 `TabletopPhysicalLayout.cs`。
+5. 新项目必须遵循 [65 寸原生 4K 与尺寸缩放规范](docs/PHYSICAL_SCALE_4K.md)：默认先按实体尺寸布置，放不下才统一缩小；尺寸操作只保留公共缩放条和恢复默认尺寸。各区域固定尺寸比例、围绕当前位置缩放，放大受区域碰撞及边界限制。通用计算模块为 `TabletopPhysicalLayout.cs`。
 
 ## 包含内容
 

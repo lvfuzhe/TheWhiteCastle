@@ -95,6 +95,7 @@ namespace WhiteCastle
         }
         void CloseOverlay()
         {
+            SaveSizeSettings();
             Clear(overlay);foreach(var g in gestures) g.SetInputSuspended(IsReplay);
             if(Game!=null && table.gameObject.activeSelf) Refresh();
         }
@@ -113,8 +114,8 @@ namespace WhiteCastle
             var box=Modal(IsReplay?"回放设置":"游戏设置",new Vector2(660,650));
             Button(box,"返回游戏",new Vector2(0,165),new Vector2(460,62),CloseOverlay);
             Button(box,"撤回上一步",new Vector2(0,80),new Vector2(460,62),()=>{CloseOverlay();Undo();},!IsReplay && Recording!=null && Recording.frames.Count>1);
-            Button(box,"恢复桌面布局",new Vector2(0,-5),new Vector2(460,62),()=>{foreach(var g in gestures)g.ResetLayout();CloseOverlay();});
-            Button(box,"屏幕 / 实体尺寸校准",new Vector2(0,-85),new Vector2(460,62),ShowPhysicalCalibration);
+            Button(box,"恢复桌面布局",new Vector2(0,-5),new Vector2(460,62),()=>{ResetTableLayout();CloseOverlay();});
+            Button(box,"尺寸缩放",new Vector2(0,-85),new Vector2(460,62),ShowSizeScaling);
             Button(box,"返回主页",new Vector2(0,-165),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
             Button(box,"保存并退出",new Vector2(0,-245),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
         }
@@ -225,22 +226,53 @@ namespace WhiteCastle
                 if(gestures.Any(g=>!g.IsPlacementValid())) throw new Exception("Smoke: default blocks overlap");
                 Refresh();ValidatePhysicalGeometry();yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
             }
-            var originalProfile=displayProfile;
-            displayProfile=new WhiteCastleDisplayProfile {mainWidthMm=1300,mainHeightMm=1300f*1150/2250,customDimensions=true};
-            BuildTable();Refresh();ValidatePhysicalGeometry();
-            if(physicalLayout.fitScale>=1) throw new Exception("Smoke: oversized board was not uniformly reduced");
-            yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"table-4-shrunk.png"));yield return new WaitForSeconds(.2f);
-            ShowPhysicalCalibration();ValidatePhysicalRuler();CloseOverlay();
-            displayProfile=originalProfile;BuildTable();Refresh();ShowPhysicalCalibration();
-            ValidatePhysicalRuler();yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"physical-calibration.png"));yield return new WaitForSeconds(.2f);
-            string beforeCalibration=JsonUtility.ToJson(Game.State);int beforeFrames=Recording.frames.Count;
-            var errorLabel=Label(overlay,"",Vector2.zero,new Vector2(500,50));
-            ApplyDisplayProfile(new WhiteCastleDisplayProfile{diagonalInches=75,customDimensions=true},errorLabel);
-            if(displayProfile.diagonalInches!=75 || JsonUtility.ToJson(Game.State)!=beforeCalibration || Recording.frames.Count!=beforeFrames)
-                throw new Exception("Calibration changed gameplay or failed to apply");
-            var savedProfile=JsonUtility.FromJson<WhiteCastleDisplayProfile>(File.ReadAllText(DisplayProfilePath()));
-            if(savedProfile.diagonalInches!=75) throw new Exception("Calibration settings did not persist");
-            displayProfile=originalProfile;BuildTable();Refresh();
+            string beforeScaling=JsonUtility.ToJson(Game.State);int beforeFrames=Recording.frames.Count;
+            var positions=sizeRegions.Select(r=>r.anchoredPosition).ToArray();
+            var rotations=sizeRegions.Select(r=>r.localRotation).ToArray();
+            ShowSizeScaling();
+            if(overlay.GetComponentsInChildren<Slider>().Length!=1 || overlay.GetComponentsInChildren<InputField>().Length!=0 ||
+                overlay.GetComponentsInChildren<Button>().Length!=2)
+                throw new Exception("Smoke: size panel must contain only a slider, reset and close");
+            var sizeSlider=overlay.GetComponentInChildren<Slider>();sizeSlider.value=.75f;
+            if(Mathf.Abs(sizeScale-.75f)>.00001f) throw new Exception("Smoke: size slider failed to apply live");
+            for(int i=0;i<sizeRegions.Count;i++)
+                if(sizeRegions[i].anchoredPosition!=positions[i] || sizeRegions[i].localRotation!=rotations[i])
+                    throw new Exception("Smoke: resizing moved or rotated a region");
+            ValidatePhysicalGeometry();
+            yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"size-scaling.png"));yield return new WaitForSeconds(.2f);
+            CloseOverlay();
+            var savedSize=JsonUtility.FromJson<WhiteCastleSizeSettings>(File.ReadAllText(SizeSettingsPath()));
+            if(savedSize.scale!=.75f) throw new Exception("Smoke: size settings did not persist");
+            yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"table-4-scaled.png"));yield return new WaitForSeconds(.2f);
+            ShowSizeScaling();sizeSlider=overlay.GetComponentInChildren<Slider>();
+            float defaultMaximum=sizeSlider.maxValue;sizeSlider.value=defaultMaximum;
+            ApplySizeScale(defaultMaximum+.1f);ValidatePhysicalGeometry();
+            if(sizeScale<=1 || Mathf.Abs(sizeScale-defaultMaximum)>.00001f || CanPlaceSizeScale(defaultMaximum+.001f))
+                throw new Exception("Smoke: enlargement must stop at the actual collision, not 100% or an arbitrary cap");
+            ApplySizeScale(.75f);actions.anchoredPosition+=new Vector2(-80,0);
+            if(!CanPlaceSizeScale(sizeScale) || MaximumSizeScale()>=defaultMaximum-.01f)
+                throw new Exception("Smoke: moving regions closer did not reduce the collision limit");
+            CloseOverlay();ShowSizeScaling();
+            if(overlay.GetComponentInChildren<Slider>().maxValue>=defaultMaximum-.01f)
+                throw new Exception("Smoke: reopening did not recalculate the slider limit");
+            actions.anchoredPosition=positions[1]+new Vector2(80,0);
+            if(MaximumSizeScale()<=defaultMaximum+.005f)
+                throw new Exception("Smoke: moving regions apart did not increase the collision limit");
+            actions.anchoredPosition=positions[1]+new Vector2(-80,0);
+            overlay.GetComponentsInChildren<Button>().First(b=>b.name=="Button_恢复默认尺寸").onClick.Invoke();
+            if(Mathf.Abs(sizeScale-1)>.00001f || actions.anchoredPosition!=positions[1])
+                throw new Exception("Smoke: restoring default size must resolve collisions");
+            ApplySizeScale(.6f);seats[0].localRotation=Quaternion.Euler(0,0,30);
+            if(!CanPlaceSizeScale(sizeScale) || MaximumSizeScale()>=defaultMaximum-.01f)
+                throw new Exception("Smoke: rotated regions did not constrain the collision limit");
+            RestoreDefaultSize();ApplySizeScale(.75f);
+            actions.anchoredPosition=new Vector2(table.rect.xMax-actions.rect.width*defaultRegionScales[1].x*.75f/2-5,0);
+            float edgeMaximum=MaximumSizeScale();ApplySizeScale(10);
+            if(edgeMaximum>=.8f || !CanPlaceSizeScale(sizeScale) || CanPlaceSizeScale(edgeMaximum+.001f))
+                throw new Exception("Smoke: screen edge did not stop enlargement");
+            RestoreDefaultSize();CloseOverlay();ValidatePhysicalGeometry();
+            if(JsonUtility.ToJson(Game.State)!=beforeScaling || Recording.frames.Count!=beforeFrames)
+                throw new Exception("Smoke: size scaling changed gameplay or history");
             // Synthetic pointer events exercise the actual gesture component without a physical touch table.
             var gesture=seats[0].GetComponent<TabletopBoardGesture>();float angle=seats[0].localEulerAngles.z;
             var center=RectTransformUtility.WorldToScreenPoint(null,seats[0].position);
@@ -252,6 +284,7 @@ namespace WhiteCastle
             finger1.position=center+new Vector2(20000,20000);gesture.OnDrag(finger1);gesture.OnEndDrag(finger1);
             if(!gesture.IsPlacementValid()) throw new Exception("Smoke: drag collision escaped bounds");gesture.ResetLayout();
             // Exercise the real UI command boundary, including animation, undo and confirmation.
+            ApplySizeScale(.75f);ValidatePhysicalGeometry();
             var placement=Game.Choices().First(x=>x.id.StartsWith("place:"));var parts=placement.id.Split(':');
             dieRects[int.Parse(parts[1])].GetComponent<Button>().onClick.Invoke();
             if(selectedDie!=int.Parse(parts[1])) throw new Exception("Smoke: die UI selection failed");
@@ -260,6 +293,7 @@ namespace WhiteCastle
             yield return new WaitForSeconds(.7f);Undo();
             if(Game.State.placed) throw new Exception("Smoke: undo failed");
             Choose(placement.id);yield return new WaitForSeconds(.7f);
+            RestoreDefaultSize();
             var random=new System.Random(2026);
             for(int step=0;Game.State.phase!=Phase.Finished && step<1800;step++)
             {

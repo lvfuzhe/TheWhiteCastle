@@ -53,6 +53,28 @@ namespace TabletopReference
     /// </summary>
     public static class TabletopPhysicalLayout
     {
+        /// <summary>
+        /// Largest shared size factor at fixed region centres/angles. The caller tests all
+        /// oriented regions, fixed controls and viewport bounds, then restores probe transforms.
+        /// Shrinking must preserve validity; upperBound comes from viewport geometry, not a UI cap.
+        /// </summary>
+        public static double CollisionLimitedScale(Func<double,bool> canPlace,double minimum,double upperBound)
+        {
+            if(canPlace==null) throw new ArgumentNullException("canPlace");
+            if(double.IsNaN(minimum) || double.IsInfinity(minimum) || minimum<=0 ||
+                double.IsNaN(upperBound) || double.IsInfinity(upperBound) || upperBound<minimum)
+                throw new ArgumentOutOfRangeException("scale");
+            if(!canPlace(minimum)) throw new InvalidOperationException("The minimum scale must have a valid layout.");
+            if(canPlace(upperBound)) return upperBound;
+            double low=minimum,high=upperBound;
+            for(int i=0;i<40;i++)
+            {
+                double middle=(low+high)*.5;
+                if(canPlace(middle)) low=middle;else high=middle;
+            }
+            return low;
+        }
+
         public static double UniformFit(PhysicalSize available,PhysicalSize required)
         {
             available.Validate();required.Validate();

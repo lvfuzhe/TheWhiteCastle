@@ -10,6 +10,23 @@ Check(Math.Abs(Math.Sqrt(screen.width*screen.width+screen.height*screen.height)-
 Check(Math.Abs(screen.width*display.UnitsPerMillimetre-3840)<1e-7 && Math.Abs(screen.height*display.UnitsPerMillimetre-2160)<1e-7,"isotropic mm to canvas units");
 Check(TabletopPhysicalLayout.UniformFit(new PhysicalSize(1000,1000),new PhysicalSize(200,300))==1,"never enlarge a real-size table to fill the screen");
 Check(TabletopPhysicalLayout.UniformFit(new PhysicalSize(100,300),new PhysicalSize(200,100))==.5,"one common width-constrained shrink factor");
+// Two fixed-centre regions, with a six-unit collision clearance. Moving them
+// apart changes the attainable size; zoom must not move their centres apart.
+double RegionLimit(double distance,double viewportWidth,double angle=0)
+{
+    double projected=Math.Abs(Math.Cos(angle))*200+Math.Abs(Math.Sin(angle))*100;
+    return TabletopPhysicalLayout.CollisionLimitedScale(s=>projected*s+6<=distance &&
+        distance+projected*s<=viewportWidth,.5,viewportWidth/projected);
+}
+Check(Math.Abs(RegionLimit(246,1000)-1.2)<1e-8,"collision permits manual enlargement beyond 100 percent");
+Check(RegionLimit(206,1000)<RegionLimit(246,1000),"moving regions closer reduces the scale limit");
+Check(RegionLimit(286,1000)>RegionLimit(246,1000),"moving regions apart increases the scale limit");
+Check(Math.Abs(RegionLimit(246,446)-1)<1e-8,"viewport bounds stop growth before neighbour collision");
+Check(RegionLimit(246,1000,Math.PI/6)<RegionLimit(246,1000),"rotated region footprint constrains shared scale");
+Check(TabletopPhysicalLayout.CollisionLimitedScale(s=>s<=.5,.5,3)==.5,"only the minimum can fit");
+Check(TabletopPhysicalLayout.CollisionLimitedScale(s=>true,.5,1.8)==1.8,"valid geometry upper bound is reachable");
+try {TabletopPhysicalLayout.CollisionLimitedScale(s=>false,.5,3);throw new Exception("invalid layout accepted");}
+catch(InvalidOperationException) {Check(true,"invalid minimum layout rejected");}
 foreach(int count in new[]{2,3,4}) Check(TabletopPhysicalLayout.Arrange(display,count,new PhysicalSize(660,660d*1150/2250),
     new PhysicalSize(222,191.4),new PhysicalSize(280,280d*584/560),12,32).fitScale==1,"65-inch layout fits 1:1 while reserving the status bar");
 foreach(int count in new[]{2,3,4}) foreach(double inches in new[]{40d,65d,75d}) foreach(double boardWidth in new[]{660d,1300d})

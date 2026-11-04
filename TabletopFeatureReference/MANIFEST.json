@@ -3,8 +3,8 @@
   "package": "TabletopFeatureReference",
   "purpose": "Existing-source reference plus 65-inch native 4K physical-scale layout extension",
   "snapshot": "working_tree",
-  "created_at": "2026-11-03T13:24:45+08:00",
-  "git_head": "913bd3b14ef3f8101152af5cdbda2252a55b6f8f",
+  "created_at": "2026-11-04T13:04:16+08:00",
+  "git_head": "8b69e18da51d0a21d2ad71228ffd9027d0514363",
   "engine_version": "m_EditorVersion: 2022.3.61t14\nm_EditorVersionWithRevision: 2022.3.61t14 (3a70663b70e0)\nm_TuanjieEditorVersion: 1.6.13",
   "requirement_groups": 15,
   "source_counts": {
@@ -22,7 +22,7 @@
       ],
       "default_diagonal_inches": 65,
       "source": "assets/Scripts/TabletopPhysicalLayout.cs",
-      "policy": "real size first; shared shrink-only fit"
+      "policy": "real-size default fit; one fixed-ratio size slider and reset; fixed centres; collision-limited enlargement"
     }
   ],
   "verification_scope": "Archive integrity, manifest, payload hashes, feature declarations and documentation links only",
@@ -42,8 +42,8 @@
       "path": "FEATURE_INDEX.md",
       "source": null,
       "kind": "generated_documentation",
-      "size_bytes": 9595,
-      "sha256": "bb96630744a3884028aedbe33bf22154d60b4c46a39b76e93a65c8242cd7637e"
+      "size_bytes": 9705,
+      "sha256": "ab072d84baa5e427de5b3bf4abcf3391e26a5237acb63c475d316213b37789cf"
     },
     {
       "path": "Packages/manifest.json",
@@ -63,8 +63,8 @@
       "path": "README.md",
       "source": null,
       "kind": "generated_documentation",
-      "size_bytes": 2749,
-      "sha256": "cc78f19ab474da90f537013d0569110f61e52c81ba6f58237e2c6a46c3b67d9d"
+      "size_bytes": 2885,
+      "sha256": "1fc6765dd11ae43d02de77f86f0e6da6d240ae608a8edc2a651eba603d7d9e7a"
     },
     {
       "path": "assets/Editor/SplendorAppIcons.cs",
@@ -196,8 +196,8 @@
       "path": "assets/Scripts/TabletopPhysicalLayout.cs",
       "source": "assets/Scripts/TabletopPhysicalLayout.cs",
       "kind": "runtime_source",
-      "size_bytes": 4543,
-      "sha256": "7f3ce5e44ab6ec766e9836c768457cc3b3b4bf85d2157073d29a6464687731dd"
+      "size_bytes": 5753,
+      "sha256": "6e054e0e9727105f23a8ac580abe032b988b74ce33787d0ee45c54bd79afdfc1"
     },
     {
       "path": "assets/Scripts/TabletopRoundedRectGraphic.cs",
@@ -224,15 +224,15 @@
       "path": "docs/LOCAL_MULTIPLAYER_TOUCH_REQUIREMENTS.md",
       "source": "docs/LOCAL_MULTIPLAYER_TOUCH_REQUIREMENTS.md",
       "kind": "documentation",
-      "size_bytes": 3901,
-      "sha256": "3f52f1e4c0d3eafffb641a69b060803341b66bc6421b1172a8155608c55ced15"
+      "size_bytes": 4727,
+      "sha256": "853eb36a29273438db573478b75605757ec9ecfa53bd2facd7556c91033d0e52"
     },
     {
       "path": "docs/PHYSICAL_SCALE_4K.md",
       "source": "docs/PHYSICAL_SCALE_4K.md",
       "kind": "documentation",
-      "size_bytes": 3704,
-      "sha256": "7fd90e8b41d68c0af9d377c25d3760f7dc4b7ac2366c7ffa1e29a8fcd2f8d35b"
+      "size_bytes": 4986,
+      "sha256": "0f310f78382cf73e14052b05b24717445f534b43218f62ee74d92c96b807c474"
     },
     {
       "path": "docs/SPLENDOR_HISTORY.md",
@@ -252,15 +252,15 @@
       "path": "docs/TABLETOP_SOURCE_REFERENCE.md",
       "source": "docs/TABLETOP_SOURCE_REFERENCE.md",
       "kind": "documentation",
-      "size_bytes": 11660,
-      "sha256": "c7f663c44a1c8e6c08887faf83bfcfd16103868b1f3762aae09cfc98d48b4b1f"
+      "size_bytes": 11741,
+      "sha256": "0b8f98900bdf19da857b9c7941f52b6523afe82afd816ca198b54f785acad7ee"
     },
     {
       "path": "scripts/package_tabletop_reference.py",
       "source": "scripts/package_tabletop_reference.py",
       "kind": "packager",
-      "size_bytes": 19819,
-      "sha256": "7ecb6fb9283f59d6a73cc484385f970f03c1fe7e9c6f5f094aef93e4bfdbb937"
+      "size_bytes": 20126,
+      "sha256": "3843ffd10041d4becfdb7cd4ef4d539be68a3893836629ef87edba40db1641b5"
     }
   ]
 }

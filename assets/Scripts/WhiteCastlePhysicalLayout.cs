@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -9,67 +10,129 @@ using UnityEngine.UI;
 namespace WhiteCastle
 {
     [Serializable]
-    public sealed class WhiteCastleDisplayProfile
+    public sealed class WhiteCastleSizeSettings
     {
         public int version=1;
-        public float diagonalInches=65;
-        // Estimated board dimensions, explicitly exposed for real-world calibration.
-        // Main board: calibrated against the 44 x 68 mm card slots; art is 2250 x 1150.
-        public float mainWidthMm=660,mainHeightMm=660f*1150f/2250f;
-        public float playerWidthMm=210,playerHeightMm=210f*1145f/1750f;
-        public bool customDimensions;
-        public void Validate()
-        {
-            if(version!=1 || !Valid(diagonalInches,30,120) || !Valid(mainWidthMm,100,1800) || !Valid(mainHeightMm,80,1200)
-                || !Valid(playerWidthMm,80,650) || !Valid(playerHeightMm,60,650)) throw new ArgumentException("屏幕或版图毫米尺寸无效");
-            if(Math.Abs(mainWidthMm/mainHeightMm/(2250f/1150f)-1)>.03f || Math.Abs(playerWidthMm/playerHeightMm/(1750f/1145f)-1)>.03f)
-                throw new ArgumentException("版图宽高比例与原图差异超过 3%，请核对毫米单位和实体边缘尺寸。");
-        }
-        static bool Valid(float v,float min,float max) {return !float.IsNaN(v) && !float.IsInfinity(v) && v>=min && v<=max;}
+        public float scale=1;
     }
 
     public sealed partial class WhiteCastleApp
     {
+        const float DisplayDiagonalInches=65;
+        // Fixed estimates from the source art and 44 x 68 mm cards. User resizing
+        // never changes individual dimensions or the ratios between components.
+        const float MainWidthMm=660,MainHeightMm=660f*1150f/2250f;
+        const float PlayerWidthMm=210,PlayerHeightMm=210f*1145f/1750f;
         const float PlayerHeaderMm=14,PlayerFooterMm=40,PlayerSideMm=6;
         const float CardWidthMm=44,CardHeightMm=68,DieSideMm=16;
-        WhiteCastleDisplayProfile displayProfile;
+        const float MinimumSizeScale=.5f;
         PhysicalLayoutResult physicalLayout;
         Text layoutStatus;
+        float sizeScale=1,sizeSaveAt=-1;
+        readonly List<RectTransform> sizeRegions=new List<RectTransform>();
+        readonly List<Vector3> defaultRegionScales=new List<Vector3>();
         readonly RectTransform[] lanternAnchors=new RectTransform[4];
-        float BoardUnitsPerMm { get { return 1140f/displayProfile.mainWidthMm; } }
-        float PlayerUnitsPerMm { get { return 1750f/displayProfile.playerWidthMm; } }
-        float PlayerArtHeight { get { return displayProfile.playerHeightMm*PlayerUnitsPerMm; } }
+        float BoardUnitsPerMm { get { return 1140f/MainWidthMm; } }
+        float PlayerUnitsPerMm { get { return 1750f/PlayerWidthMm; } }
+        float PlayerArtHeight { get { return PlayerHeightMm*PlayerUnitsPerMm; } }
         float PlayerArtOffset { get { return (PlayerFooterMm-PlayerHeaderMm)*.5f*PlayerUnitsPerMm; } }
+        float PhysicalUnits { get { return (float)(physicalLayout.unitsPerMillimetre*physicalLayout.fitScale)*sizeScale; } }
 
-        void LoadDisplayProfile()
+        void LoadSizeSettings()
         {
-            displayProfile=new WhiteCastleDisplayProfile();
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) return;
-            var path=DisplayProfilePath();
+            var path=SizeSettingsPath();
             if(!File.Exists(path)) return;
-            try {var loaded=JsonUtility.FromJson<WhiteCastleDisplayProfile>(File.ReadAllText(path));loaded.Validate();displayProfile=loaded;}
-            catch(Exception e) {Debug.LogWarning("使用默认 65 寸物理布局："+e.Message);}
+            try
+            {
+                var saved=JsonUtility.FromJson<WhiteCastleSizeSettings>(File.ReadAllText(path));
+                if(saved==null || saved.version!=1 || float.IsNaN(saved.scale) || float.IsInfinity(saved.scale) || saved.scale<MinimumSizeScale)
+                    throw new ArgumentException("Invalid size scale");
+                sizeScale=saved.scale;
+            }
+            catch(Exception e) {Debug.LogWarning("使用默认尺寸："+e.Message);}
         }
-
+        static string SizeSettingsPath()
+        {return Path.Combine(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")?ValidationPath():Application.persistentDataPath,"WhiteCastleSize.json");}
+        void SaveSizeSettings()
+        {
+            if(sizeSaveAt<0) return;
+            try
+            {
+                File.WriteAllText(SizeSettingsPath(),JsonUtility.ToJson(new WhiteCastleSizeSettings{scale=sizeScale},true));
+                sizeSaveAt=-1;
+            }
+            catch(Exception e) {sizeSaveAt=Time.unscaledTime+2;Debug.LogWarning("尺寸设置保存失败："+e.Message);}
+        }
         PhysicalLayoutResult CalculatePhysicalLayout(int players)
         {
-            displayProfile.Validate();
-            var display=new PhysicalDisplay {diagonalInches=displayProfile.diagonalInches};
-            // Reserve the fixed 4K status/utility strip in millimetres before fitting.
+            var display=new PhysicalDisplay {diagonalInches=DisplayDiagonalInches};
             double edge=Math.Max(12,84/display.UnitsPerMillimetre);
             return TabletopPhysicalLayout.Arrange(display,players,
-                new PhysicalSize(displayProfile.mainWidthMm,displayProfile.mainHeightMm),
-                new PhysicalSize(displayProfile.playerWidthMm+2*PlayerSideMm,displayProfile.playerHeightMm+PlayerHeaderMm+PlayerFooterMm),
+                new PhysicalSize(MainWidthMm,MainHeightMm),
+                new PhysicalSize(PlayerWidthMm+2*PlayerSideMm,PlayerHeightMm+PlayerHeaderMm+PlayerFooterMm),
                 new PhysicalSize(280,280d*584/560),gapMm:12,edgeMm:edge);
         }
-        static string DisplayProfilePath()
-        {return Path.Combine(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")?ValidationPath():Application.persistentDataPath,"WhiteCastleDisplay.json");}
         void PlacePhysical(RectTransform rect,PhysicalPlacement placement)
         {
             float units=(float)(physicalLayout.unitsPerMillimetre*physicalLayout.fitScale);
             rect.anchoredPosition=new Vector2((float)placement.x*units,(float)placement.y*units);
             rect.localScale=Vector3.one*((float)placement.millimetres.width*units/rect.sizeDelta.x);
             rect.localRotation=Quaternion.Euler(0,0,(float)placement.rotation);
+        }
+        void InitializeSizeRegions()
+        {
+            sizeRegions.Clear();defaultRegionScales.Clear();
+            foreach(var gesture in gestures)
+            {
+                var region=(RectTransform)gesture.transform;
+                sizeRegions.Add(region);defaultRegionScales.Add(region.localScale);
+            }
+            float saved=sizeScale;sizeScale=1;
+            ApplySizeScale(saved);
+        }
+        void SetRegionScale(float scale)
+        {
+            for(int i=0;i<sizeRegions.Count;i++) sizeRegions[i].localScale=defaultRegionScales[i]*scale;
+        }
+        bool CanPlaceSizeScale(double scale)
+        {
+            if(double.IsNaN(scale) || double.IsInfinity(scale) || scale<MinimumSizeScale) return false;
+            try {SetRegionScale((float)scale);return gestures.All(g=>g.IsPlacementValid());}
+            finally {SetRegionScale(sizeScale);}
+        }
+        float MaximumSizeScale()
+        {
+            // Oriented AABBs give a finite viewport-derived upper bound. Actual SAT
+            // tests also include neighbouring regions and fixed utility controls.
+            double upper=double.MaxValue;var corners=new Vector3[4];
+            foreach(var region in sizeRegions)
+            {
+                region.GetWorldCorners(corners);
+                var points=corners.Select(p=>table.InverseTransformPoint(p)).ToArray();
+                double width=(points.Max(p=>p.x)-points.Min(p=>p.x))/sizeScale;
+                double height=(points.Max(p=>p.y)-points.Min(p=>p.y))/sizeScale;
+                upper=Math.Min(upper,Math.Min(table.rect.width/width,table.rect.height/height));
+            }
+            return (float)TabletopPhysicalLayout.CollisionLimitedScale(CanPlaceSizeScale,MinimumSizeScale,Math.Max(MinimumSizeScale,upper));
+        }
+        void ApplySizeScale(float requested)
+        {
+            if(float.IsNaN(requested) || float.IsInfinity(requested)) return;
+            float next=Mathf.Clamp(requested,MinimumSizeScale,MaximumSizeScale());
+            SetRegionScale(next);sizeScale=next;sizeSaveAt=Time.unscaledTime+.35f;
+            if(layoutStatus!=null) layoutStatus.text=PhysicalLayoutDescription();
+        }
+        void RestoreDefaultSize()
+        {
+            // Keep positions when possible; restore layout only if 100% would collide.
+            if(!CanPlaceSizeScale(1)) foreach(var gesture in gestures) gesture.ResetLayout();
+            ApplySizeScale(1);SaveSizeSettings();
+        }
+        void ResetTableLayout()
+        {
+            foreach(var gesture in gestures) gesture.ResetLayout();
+            ApplySizeScale(sizeScale);
         }
         Vector2 BoardSizeMm(float width,float height) {return new Vector2(width,height)*BoardUnitsPerMm;}
         Vector2 PlayerSizeMm(float width,float height) {return new Vector2(width,height)*PlayerUnitsPerMm;}
@@ -84,89 +147,65 @@ namespace WhiteCastle
         {return new Vector2(xMm*PlayerUnitsPerMm,PlayerArtOffset-PlayerArtHeight*.5f-downMm*PlayerUnitsPerMm);}
         Vector2 PhysicalTargetSize(RectTransform target,float widthMm,float heightMm)
         {
-            float physicalUnits=(float)(physicalLayout.unitsPerMillimetre*physicalLayout.fitScale);
             float x=flightLayer.InverseTransformVector(target.TransformVector(Vector3.right)).magnitude;
             float y=flightLayer.InverseTransformVector(target.TransformVector(Vector3.up)).magnitude;
-            return new Vector2(widthMm*physicalUnits/x,heightMm*physicalUnits/y);
+            return new Vector2(widthMm*PhysicalUnits/x,heightMm*PhysicalUnits/y);
         }
         string PhysicalLayoutDescription()
         {
-            return displayProfile.diagonalInches.ToString("0.#",CultureInfo.InvariantCulture)+" 寸 · 3840×2160 · "+
-                (physicalLayout.fitScale>=.999999?"实体 1:1":"整桌等比 "+(physicalLayout.fitScale*100).ToString("0.0",CultureInfo.InvariantCulture)+"%")+
-                (displayProfile.customDimensions?" · 自定义尺寸":" · 版图尺寸为推算值，可校准");
+            return "65 寸 · 3840×2160 · 尺寸 "+(sizeScale*100).ToString("0.0",CultureInfo.InvariantCulture)+"% · 固定比例"+
+                (physicalLayout.fitScale<.999999?" · 默认适配 "+(physicalLayout.fitScale*100).ToString("0.0",CultureInfo.InvariantCulture)+"%":" · 默认按实体推算");
         }
-
-        void ShowPhysicalCalibration()
+        void ShowSizeScaling()
         {
-            var box=Modal("65 寸 / 4K · 实体尺寸校准",new Vector2(1080,920));
-            Label(box,"按屏幕有效对角线及实体版图的毫米尺寸计算；放不下时整桌统一等比缩小。",new Vector2(0,342),new Vector2(1000,70),21);
-            string[] captions={"屏幕有效对角线（英寸）","主版图宽（毫米）","主版图高（毫米）","玩家版图宽（毫米）","玩家版图高（毫米）"};
-            float[] values={displayProfile.diagonalInches,displayProfile.mainWidthMm,displayProfile.mainHeightMm,displayProfile.playerWidthMm,displayProfile.playerHeightMm};
-            var fields=new InputField[5];
-            for(int i=0;i<fields.Length;i++)
+            var box=Modal("尺寸缩放",new Vector2(1000,580));
+            Label(box,"主版图、个人版图、卡牌与棋子按固定比例同步缩放。",new Vector2(0,150),new Vector2(900,60),24);
+            Label(box,"放大到区域接近相碰或屏幕边缘时停止。移动区域后，可重新打开此面板调整。",new Vector2(0,90),new Vector2(890,65),21,muted);
+            var value=Label(box,"",new Vector2(0,15),new Vector2(900,50),28,accent);
+            var track=Rect(box,"SizeSlider",new Vector2(0,-60),new Vector2(800,64));
+            Box(track,"Track",Vector2.zero,new Vector2(800,12),new Color(.18f,.28f,.29f));
+            var fillArea=Rect(track,"FillArea",Vector2.zero,new Vector2(800,12));
+            var fill=Box(fillArea,"Fill",Vector2.zero,Vector2.zero,accent);
+            var handles=Rect(track,"HandleArea",Vector2.zero,new Vector2(772,64));
+            var handle=Box(handles,"Handle",Vector2.zero,new Vector2(28,60),paper);
+            var slider=track.gameObject.AddComponent<Slider>();
+            slider.fillRect=fill;slider.handleRect=handle;slider.targetGraphic=handle.GetComponent<Graphic>();
+            slider.direction=Slider.Direction.LeftToRight;slider.minValue=MinimumSizeScale;slider.maxValue=MaximumSizeScale();
+            slider.SetValueWithoutNotify(sizeScale);
+            Action updateValue=()=>value.text=(sizeScale*100).ToString("0.0",CultureInfo.InvariantCulture)+"%   /   当前上限 "+
+                (slider.maxValue*100).ToString("0.0",CultureInfo.InvariantCulture)+"%";
+            slider.onValueChanged.AddListener(x=>{ApplySizeScale(x);slider.SetValueWithoutNotify(sizeScale);updateValue();});
+            Button(box,"恢复默认尺寸",new Vector2(0,-185),new Vector2(380,64),()=>
             {
-                float y=255-i*62;
-                Label(box,captions[i],new Vector2(-165,y),new Vector2(500,50),23,null,TextAnchor.MiddleLeft);
-                var rect=Box(box,"MillimetreInput",new Vector2(300,y),new Vector2(235,48),new Color(.16f,.26f,.27f));
-                var input=rect.gameObject.AddComponent<InputField>();var text=Label(rect,"",Vector2.zero,new Vector2(215,44),24);
-                input.textComponent=text;input.contentType=InputField.ContentType.DecimalNumber;input.characterLimit=9;
-                input.text=values[i].ToString("0.###",CultureInfo.InvariantCulture);fields[i]=input;
-            }
-            Label(box,"默认主版图 660×337.33 mm、玩家版图 210×137.4 mm 为推算值；卡牌按 44×68 mm。\n更换实测值后，原图保持比例，卡牌与棋子共用同一物理尺度。",new Vector2(0,-105),new Vector2(990,96),20,muted);
-            // The ruler always represents 100 physical millimetres, without applying the table-fit shrink.
-            float rulerWidth=(float)new PhysicalDisplay{diagonalInches=displayProfile.diagonalInches}.UnitsPerMillimetre*100/2;
-            Box(box,"100mmRuler",new Vector2(0,-205),new Vector2(rulerWidth,3),accent);
-            for(int i=0;i<=10;i++) Box(box,"RulerTick",new Vector2(-rulerWidth/2+i*rulerWidth/10,-205),new Vector2(1,i%5==0?16:8),accent);
-            Label(box,"100 mm 校准尺（不含整桌缩小系数）",new Vector2(0,-250),new Vector2(850,44),21,accent);
-            var error=Label(box,"",new Vector2(0,-300),new Vector2(980,44),18,accent);
-            Button(box,"恢复推算默认值",new Vector2(-255,-380),new Vector2(380,62),()=>ApplyDisplayProfile(new WhiteCastleDisplayProfile(),error));
-            Button(box,"保存并应用",new Vector2(255,-380),new Vector2(380,62),()=>
-            {
-                var parsed=new float[5];
-                for(int i=0;i<5;i++) if(!float.TryParse(fields[i].text,NumberStyles.Float,CultureInfo.InvariantCulture,out parsed[i])) {error.text="请输入有效数字。";return;}
-                ApplyDisplayProfile(new WhiteCastleDisplayProfile {diagonalInches=parsed[0],mainWidthMm=parsed[1],mainHeightMm=parsed[2],
-                    playerWidthMm=parsed[3],playerHeightMm=parsed[4],customDimensions=true},error);
+                RestoreDefaultSize();slider.maxValue=MaximumSizeScale();slider.SetValueWithoutNotify(sizeScale);updateValue();
             });
-        }
-        void ApplyDisplayProfile(WhiteCastleDisplayProfile profile,Text error)
-        {
-            try
-            {
-                profile.Validate();
-                File.WriteAllText(DisplayProfilePath(),JsonUtility.ToJson(profile,true));
-                displayProfile=profile;motion.DiscardImmediately();BuildTable();Refresh();
-            }
-            catch(Exception e) {error.text=e.Message;}
-        }
-        void ValidatePhysicalRuler()
-        {
-            var ruler=overlay.GetComponentsInChildren<RectTransform>().First(x=>x.name=="100mmRuler");var corners=new Vector3[4];ruler.GetWorldCorners(corners);
-            double actual=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
-            double expected=new PhysicalDisplay{diagonalInches=displayProfile.diagonalInches}.UnitsPerMillimetre*100;
-            if(Math.Abs(actual-expected)>.1) throw new Exception("Calibration ruler was changed by the table shrink factor");
+            updateValue();
         }
         void ValidatePhysicalGeometry()
         {
             var scaler=root.GetComponent<CanvasScaler>();
             if(scaler.referenceResolution!=new Vector2(3840,2160)) throw new Exception("Physical layout requires a native 4K canvas");
             if(gestures.Any(g=>!g.IsPlacementValid())) throw new Exception("Physical blocks overlap or escape the canvas");
+            for(int i=0;i<sizeRegions.Count;i++)
+                if(Vector3.Distance(sizeRegions[i].localScale,defaultRegionScales[i]*sizeScale)>.0001f)
+                    throw new Exception("Region ratios changed during resizing");
             var corners=new Vector3[4];board.GetWorldCorners(corners);
             float width=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
-            double expected=displayProfile.mainWidthMm*physicalLayout.unitsPerMillimetre*physicalLayout.fitScale;
-            if(Math.Abs(width-expected)>.1) throw new Exception("Main board physical width mismatch");
+            if(Math.Abs(width-MainWidthMm*PhysicalUnits)>.1) throw new Exception("Main board physical width mismatch");
             foreach(var card in cardRects)
             {
                 if(card.Key>=5 && card.Key<10) continue;
                 card.Value.GetWorldCorners(corners);
                 float actual=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
-                double expectedCard=CardWidthMm*physicalLayout.unitsPerMillimetre*physicalLayout.fitScale;
-                if(Math.Abs(actual-expectedCard)>.1) throw new Exception("Cards do not share the physical table scale");
+                if(Math.Abs(actual-CardWidthMm*PhysicalUnits)>.1) throw new Exception("Cards do not share the physical table scale");
             }
-            var screen=new PhysicalDisplay{diagonalInches=displayProfile.diagonalInches}.Millimetres;
-            var report="{\"canvas\":[3840,2160],\"diagonalInches\":"+displayProfile.diagonalInches.ToString(CultureInfo.InvariantCulture)+
+            var screen=new PhysicalDisplay{diagonalInches=DisplayDiagonalInches}.Millimetres;
+            var report="{\"canvas\":[3840,2160],\"diagonalInches\":65"+
                 ",\"screenWidthMm\":"+screen.width.ToString("0.###",CultureInfo.InvariantCulture)+",\"screenHeightMm\":"+screen.height.ToString("0.###",CultureInfo.InvariantCulture)+
-                ",\"fitScale\":"+physicalLayout.fitScale.ToString("0.######",CultureInfo.InvariantCulture)+",\"mainBoardWidthMm\":"+displayProfile.mainWidthMm.ToString(CultureInfo.InvariantCulture)+"}";
-            File.WriteAllText(Path.Combine(ValidationPath(),"physical-layout-"+Game.State.players.Length+(physicalLayout.fitScale<1?"-shrunk":"")+".json"),report);
+                ",\"fitScale\":"+physicalLayout.fitScale.ToString("0.######",CultureInfo.InvariantCulture)+
+                ",\"sizeScale\":"+sizeScale.ToString("0.######",CultureInfo.InvariantCulture)+
+                ",\"collisionMaximum\":"+MaximumSizeScale().ToString("0.######",CultureInfo.InvariantCulture)+",\"mainBoardWidthMm\":660}";
+            File.WriteAllText(Path.Combine(ValidationPath(),"physical-layout-"+Game.State.players.Length+(Math.Abs(sizeScale-1)>.00001f?"-scaled":"")+".json"),report);
         }
     }
 }

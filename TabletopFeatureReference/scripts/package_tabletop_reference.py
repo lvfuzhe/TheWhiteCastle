@@ -28,9 +28,9 @@ FEATURES = [
         (GAME, ["private void Awake(", "private void BuildInterface("]),
         ("assets/Editor/SplendorBuild.cs", ["private static void Configure(", "public static void BuildWindows(", "public static void BuildAndroid("]),
     ], "Windows 4K 全屏、Android 横屏、多点触控、逻辑画布及构建设置；硬件适配需目标项目验证。"),
-    ("1.a", "65 寸原生 4K 画布与实体尺寸", [
-        ("assets/Scripts/TabletopPhysicalLayout.cs", ["public static double UniformFit(", "public static PhysicalLayoutResult Arrange("]),
-    ], "新增模块：3840×2160 参考画布、毫米尺寸先按 1:1 布置，仅放不下时整桌统一等比缩小；含校准和自动几何验收规范。"),
+    ("1.a", "65 寸原生 4K 画布与尺寸缩放", [
+        ("assets/Scripts/TabletopPhysicalLayout.cs", ["public static double UniformFit(", "public static PhysicalLayoutResult Arrange(", "public static double CollisionLimitedScale("]),
+    ], "3840×2160、65 寸默认实体尺寸；仅保留统一缩放条及恢复默认尺寸，固定所有区域尺寸比例，以当前位置的旋转矩形碰撞和屏幕边界限制放大。"),
     ("2.a", "2/3/4 人默认布局与顶部朝向", [
         (GAME, ["private void BuildPlayerSeats(", "private void LayoutPlayerRows(", "private int GetPlayerAtSeat(", "private void ResetTableLayout("]),
     ], "上下两排按人数居中，顶部默认 180°；保留玩家身份和座位的对应关系。"),
@@ -142,7 +142,7 @@ def package_readme(runtime: int, editor: int, shaders: int) -> bytes:
 2. 使用 [按需求编号生成的源码索引](FEATURE_INDEX.md) 查找功能文件与入口方法。
 3. 阅读 [移植说明与需求差异]({GUIDE})，按目标桌游调整规则、数据、界面和资源。
 4. 回放功能优先阅读 `SplendorMatchHistory.cs` 与 `SplendorHistoryUi.cs`。
-5. 新项目必须遵循 [65 寸原生 4K 与实体尺寸规范](docs/PHYSICAL_SCALE_4K.md)：先按实体毫米尺寸 1:1 布置，放不下时才整桌统一等比缩小。通用计算模块为 `TabletopPhysicalLayout.cs`。
+5. 新项目必须遵循 [65 寸原生 4K 与尺寸缩放规范](docs/PHYSICAL_SCALE_4K.md)：默认先按实体尺寸布置，放不下才统一缩小；尺寸操作只保留公共缩放条和恢复默认尺寸。各区域固定尺寸比例、围绕当前位置缩放，放大受区域碰撞及边界限制。通用计算模块为 `TabletopPhysicalLayout.cs`。
 
 ## 包含内容
 
@@ -242,7 +242,8 @@ def collect_payloads() -> tuple[dict[str, bytes], dict]:
         "source_counts": counts,
         "source_files_preserved_verbatim": True,
         "extensions": [{"id": "physical_scale_4k", "canvas": [3840, 2160], "default_diagonal_inches": 65,
-                        "source": "assets/Scripts/TabletopPhysicalLayout.cs", "policy": "real size first; shared shrink-only fit"}],
+                        "source": "assets/Scripts/TabletopPhysicalLayout.cs",
+                        "policy": "real-size default fit; one fixed-ratio size slider and reset; fixed centres; collision-limited enlargement"}],
         "verification_scope": "Archive integrity, manifest, payload hashes, feature declarations and documentation links only",
         "exclusions": ["scenes", "prefabs", "material assets", "fonts", "game catalogue data", "images",
                        "user match records", "binaries", "Unity meta files"],
