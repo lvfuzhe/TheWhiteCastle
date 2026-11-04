@@ -30,7 +30,7 @@ FEATURES = [
     ], "Windows 4K 全屏、Android 横屏、多点触控、逻辑画布及构建设置；硬件适配需目标项目验证。"),
     ("1.a", "65 寸原生 4K 画布与尺寸缩放", [
         ("assets/Scripts/TabletopPhysicalLayout.cs", ["public static double UniformFit(", "public static PhysicalLayoutResult Arrange(", "public static double CollisionLimitedScale("]),
-    ], "3840×2160、65 寸默认实体尺寸；仅保留统一缩放条及恢复默认尺寸，固定所有区域尺寸比例，以当前位置的旋转矩形碰撞和屏幕边界限制放大。"),
+    ], "3840×2160、65 寸屏上的真实卡牌和版图大小为默认 100%；主版图、个人版图、卡牌等尺寸比例固定，以当前位置的区域碰撞和屏幕边界限制放大。"),
     ("2.a", "2/3/4 人默认布局与顶部朝向", [
         (GAME, ["private void BuildPlayerSeats(", "private void LayoutPlayerRows(", "private int GetPlayerAtSeat(", "private void ResetTableLayout("]),
     ], "上下两排按人数居中，顶部默认 180°；保留玩家身份和座位的对应关系。"),
@@ -62,9 +62,10 @@ FEATURES = [
         (GAME, ["private void BuildStartScreen(", "private void ConfigurePlayerCount(", "private void NewGame(", "private void QuitGame("]),
         (HISTORY, ["private void OpenRankings(", "private void RefreshRankings("]),
     ], "主页菜单和排行榜入口，源项目支持 2/3/4 人筛选。"),
-    ("4.b", "左下角设置与菜单", [
+    ("4.b", "左下角设置、尺寸缩放与恢复默认", [
         (GAME, ["private void BuildSettings(", "private void ToggleSettings(", "private void CloseSettings(", "private void CancelOrUndo(", "private void ShowStartScreen("]),
-    ], "左下设置、返回、撤销上一步、返回主页和输入暂停；文案与撤回规则按目标项目调整。"),
+        ("assets/Scripts/TabletopPhysicalLayout.cs", ["public static double CollisionLimitedScale("]),
+    ], "设置菜单须增加“尺寸缩放”按钮，面板仅保留公共缩放条与恢复默认尺寸；默认 65 寸 4K 实体大小，所有区域固定比例，放大止于碰撞。原菜单结构与碰撞求解供接入参考，详见尺寸缩放规范。"),
     ("4.c", "个人撤销与确认", [
         (GAME, ["private void BuildPlayerSeats(", "private GameSnapshot CaptureState(", "private void RestoreState(", "private void ConfirmPending(", "private void CancelCurrentAction("]),
     ], "状态副本、普通预览撤销和暗抽锁定边界，保留原规则以便阅读。"),
@@ -125,7 +126,7 @@ def feature_index(payloads: dict[str, bytes]) -> bytes:
         f"- [移植说明与需求差异]({GUIDE})",
         "- [历史记录和回放说明](docs/SPLENDOR_HISTORY.md)",
         "- [原布局和交互细节](docs/SPLENDOR_TABLETOP_LAYOUT.md)",
-        "- [新增 65 寸 4K 与实体尺寸规范](docs/PHYSICAL_SCALE_4K.md)",
+        "- [65 寸 4K 默认尺寸、设置入口与尺寸缩放规范](docs/PHYSICAL_SCALE_4K.md)",
         "- [回放验证源码](assets/Editor/SplendorHistoryValidation.cs)",
         "- [整局行为验证源码](assets/Editor/SplendorPlayCheck.cs)", ""])
     return "\n".join(lines).encode("utf-8")
@@ -142,7 +143,7 @@ def package_readme(runtime: int, editor: int, shaders: int) -> bytes:
 2. 使用 [按需求编号生成的源码索引](FEATURE_INDEX.md) 查找功能文件与入口方法。
 3. 阅读 [移植说明与需求差异]({GUIDE})，按目标桌游调整规则、数据、界面和资源。
 4. 回放功能优先阅读 `SplendorMatchHistory.cs` 与 `SplendorHistoryUi.cs`。
-5. 新项目必须遵循 [65 寸原生 4K 与尺寸缩放规范](docs/PHYSICAL_SCALE_4K.md)：默认先按实体尺寸布置，放不下才统一缩小；尺寸操作只保留公共缩放条和恢复默认尺寸。各区域固定尺寸比例、围绕当前位置缩放，放大受区域碰撞及边界限制。通用计算模块为 `TabletopPhysicalLayout.cs`。
+5. 遵循 [65 寸原生 4K 与尺寸缩放规范](docs/PHYSICAL_SCALE_4K.md)：在 **设置**菜单添加 **尺寸缩放**按钮，面板仅保留一个缩放条与 **恢复默认尺寸**。默认 100% 对应 65 寸、3840×2160 屏上的真实卡牌和版图大小，放不下才统一适配。主版图、个人版图、卡牌等区域比例固定，围绕当前位置同步缩放，放大止于区域碰撞或屏幕边界。通用计算模块为 `TabletopPhysicalLayout.cs`。
 
 ## 包含内容
 
@@ -154,7 +155,7 @@ def package_readme(runtime: int, editor: int, shaders: int) -> bytes:
 
 ## 使用范围
 
-历史源文件保持原始字节，保留 `Splendor` 类名、partial 类和原游戏规则；另新增独立的 `TabletopPhysicalLayout.cs`，不重构历史游戏规则。原 Splendor 的 1920×1080 作者坐标属于历史实现，新项目的实际参考 Canvas 应为 3840×2160。
+保留 `Splendor` 类名、partial 类和原游戏规则作为功能参考；独立的 `TabletopPhysicalLayout.cs` 提供默认毫米布局及碰撞限制的公共缩放计算。实际参考 Canvas 统一为 **3840×2160**，默认采用 **65 寸**屏上的实体组件大小。设置入口、缩放条和恢复默认尺寸按统一规范接入。
 
 本包不含场景、Prefab、材质资产、字体、卡牌数据和图片，也不包含用户记录或游戏安装包。应按功能参考和修改，完整运行原游戏仍需原工程的资源与场景。
 
@@ -175,7 +176,7 @@ def package_readme(runtime: int, editor: int, shaders: int) -> bytes:
 
 
 def check_links(payloads: dict[str, bytes]) -> None:
-    for name in ("README.md", "FEATURE_INDEX.md", GUIDE, "docs/PHYSICAL_SCALE_4K.md"):
+    for name in sorted(path for path in payloads if path.endswith(".md")):
         text = payloads[name].decode("utf-8")
         for target in re.findall(r"\]\(([^)]+)\)", text):
             if target.startswith(("https://", "http://", "#")):
@@ -243,6 +244,9 @@ def collect_payloads() -> tuple[dict[str, bytes], dict]:
         "source_files_preserved_verbatim": True,
         "extensions": [{"id": "physical_scale_4k", "canvas": [3840, 2160], "default_diagonal_inches": 65,
                         "source": "assets/Scripts/TabletopPhysicalLayout.cs",
+                        "settings_entry": "设置 → 尺寸缩放",
+                        "size_controls": ["一个公共缩放条", "恢复默认尺寸"],
+                        "default_size": "Physical card and board dimensions on a 65-inch 4K screen; shared fit only when required",
                         "policy": "real-size default fit; one fixed-ratio size slider and reset; fixed centres; collision-limited enlargement"}],
         "verification_scope": "Archive integrity, manifest, payload hashes, feature declarations and documentation links only",
         "exclusions": ["scenes", "prefabs", "material assets", "fonts", "game catalogue data", "images",

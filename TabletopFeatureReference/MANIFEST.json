@@ -3,8 +3,8 @@
   "package": "TabletopFeatureReference",
   "purpose": "Existing-source reference plus 65-inch native 4K physical-scale layout extension",
   "snapshot": "working_tree",
-  "created_at": "2026-11-04T13:04:16+08:00",
-  "git_head": "8b69e18da51d0a21d2ad71228ffd9027d0514363",
+  "created_at": "2026-11-04T14:10:15+08:00",
+  "git_head": "7b6fa111087c00168f2754f216ed97bf1ebecaaa",
   "engine_version": "m_EditorVersion: 2022.3.61t14\nm_EditorVersionWithRevision: 2022.3.61t14 (3a70663b70e0)\nm_TuanjieEditorVersion: 1.6.13",
   "requirement_groups": 15,
   "source_counts": {
@@ -22,6 +22,12 @@
       ],
       "default_diagonal_inches": 65,
       "source": "assets/Scripts/TabletopPhysicalLayout.cs",
+      "settings_entry": "设置 → 尺寸缩放",
+      "size_controls": [
+        "一个公共缩放条",
+        "恢复默认尺寸"
+      ],
+      "default_size": "Physical card and board dimensions on a 65-inch 4K screen; shared fit only when required",
       "policy": "real-size default fit; one fixed-ratio size slider and reset; fixed centres; collision-limited enlargement"
     }
   ],
@@ -42,8 +48,8 @@
       "path": "FEATURE_INDEX.md",
       "source": null,
       "kind": "generated_documentation",
-      "size_bytes": 9705,
-      "sha256": "ab072d84baa5e427de5b3bf4abcf3391e26a5237acb63c475d316213b37789cf"
+      "size_bytes": 10182,
+      "sha256": "14a062067b52b5713326f54c2f311fa37d4ac06b4acc17613c23ad2cdb6365cd"
     },
     {
       "path": "Packages/manifest.json",
@@ -63,8 +69,8 @@
       "path": "README.md",
       "source": null,
       "kind": "generated_documentation",
-      "size_bytes": 2885,
-      "sha256": "1fc6765dd11ae43d02de77f86f0e6da6d240ae608a8edc2a651eba603d7d9e7a"
+      "size_bytes": 3062,
+      "sha256": "020acbe5bd16db84339add0608c26121950c29ecae8774f307e1defe0730e4dc"
     },
     {
       "path": "assets/Editor/SplendorAppIcons.cs",
@@ -112,8 +118,8 @@
       "path": "assets/Scripts/SplendorGame.cs",
       "source": "assets/Scripts/SplendorGame.cs",
       "kind": "runtime_source",
-      "size_bytes": 105281,
-      "sha256": "3e870b2788a73469a36bb21ae1c8b8d89f6563014d7990d99a0ea3616d9fe0b1"
+      "size_bytes": 105117,
+      "sha256": "54b1b20b15725ec77acc0bbd6c7d779a3642148be9621d034876f64ddbf6fdfc"
     },
     {
       "path": "assets/Scripts/SplendorHistoryUi.cs",
@@ -224,43 +230,43 @@
       "path": "docs/LOCAL_MULTIPLAYER_TOUCH_REQUIREMENTS.md",
       "source": "docs/LOCAL_MULTIPLAYER_TOUCH_REQUIREMENTS.md",
       "kind": "documentation",
-      "size_bytes": 4727,
-      "sha256": "853eb36a29273438db573478b75605757ec9ecfa53bd2facd7556c91033d0e52"
+      "size_bytes": 5963,
+      "sha256": "aac3fc6ac24bb6f47953a51e2fda8ddc5076f67f923bc1f6093802bce99c180b"
     },
     {
       "path": "docs/PHYSICAL_SCALE_4K.md",
       "source": "docs/PHYSICAL_SCALE_4K.md",
       "kind": "documentation",
-      "size_bytes": 4986,
-      "sha256": "0f310f78382cf73e14052b05b24717445f534b43218f62ee74d92c96b807c474"
+      "size_bytes": 6946,
+      "sha256": "14e640724e7bae89217dcb89ffb184102924254e6d5b85676829dc9a2767f206"
     },
     {
       "path": "docs/SPLENDOR_HISTORY.md",
       "source": "docs/SPLENDOR_HISTORY.md",
       "kind": "documentation",
-      "size_bytes": 4696,
-      "sha256": "b85d751ef59ae55487c687bf911e8dede04b680ec756c25b409798087a42c8a9"
+      "size_bytes": 4755,
+      "sha256": "c5ed89a1351cee783f05d07602c22a854bf3a8f90f02255368d67d38ea3c8338"
     },
     {
       "path": "docs/SPLENDOR_TABLETOP_LAYOUT.md",
       "source": "docs/SPLENDOR_TABLETOP_LAYOUT.md",
       "kind": "documentation",
-      "size_bytes": 12893,
-      "sha256": "7e01a86bf3209d9cd6106a85e6490491561b1d7009a3c2a0dec834497f7e1be4"
+      "size_bytes": 12944,
+      "sha256": "fa2e9292cd065f57e9a9a562e857b1532ee724f3776611794b3275acfe6ecf64"
     },
     {
       "path": "docs/TABLETOP_SOURCE_REFERENCE.md",
       "source": "docs/TABLETOP_SOURCE_REFERENCE.md",
       "kind": "documentation",
-      "size_bytes": 11741,
-      "sha256": "0b8f98900bdf19da857b9c7941f52b6523afe82afd816ca198b54f785acad7ee"
+      "size_bytes": 12991,
+      "sha256": "2dfd31454f43b6560632725896eea858e45da497467b69d9afc500307c9a4b25"
     },
     {
       "path": "scripts/package_tabletop_reference.py",
       "source": "scripts/package_tabletop_reference.py",
       "kind": "packager",
-      "size_bytes": 20126,
-      "sha256": "3843ffd10041d4becfdb7cd4ef4d539be68a3893836629ef87edba40db1641b5"
+      "size_bytes": 20868,
+      "sha256": "5b3d9e157f6f0d8253579bfba44a427ee13a691c3af932644a2eaf5262394316"
     }
   ]
 }

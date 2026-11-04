@@ -251,8 +251,6 @@ public partial class SplendorGame : MonoBehaviour
         var scaler = canvasObject.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
-        // Keep TableSurface at 1920x1080 logical units even when the editor or
-        // an Android device has a different aspect ratio; font sizes stay valid.
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
         var canvasRoot = canvasObject.GetComponent<RectTransform>();
         var background = CreateAssetImage("Background", canvasRoot, "Splendor/original/img/bg2");
