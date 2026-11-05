@@ -27,7 +27,6 @@ namespace WhiteCastle
         const float CardWidthMm=44,CardHeightMm=68,DieSideMm=16;
         const float MinimumSizeScale=.5f;
         PhysicalLayoutResult physicalLayout;
-        Text layoutStatus;
         float sizeScale=1,sizeSaveAt=-1;
         readonly List<RectTransform> sizeRegions=new List<RectTransform>();
         readonly List<Vector3> defaultRegionScales=new List<Vector3>();
@@ -121,7 +120,6 @@ namespace WhiteCastle
             if(float.IsNaN(requested) || float.IsInfinity(requested)) return;
             float next=Mathf.Clamp(requested,MinimumSizeScale,MaximumSizeScale());
             SetRegionScale(next);sizeScale=next;sizeSaveAt=Time.unscaledTime+.35f;
-            if(layoutStatus!=null) layoutStatus.text=PhysicalLayoutDescription();
         }
         void RestoreDefaultSize()
         {
@@ -150,11 +148,6 @@ namespace WhiteCastle
             float x=flightLayer.InverseTransformVector(target.TransformVector(Vector3.right)).magnitude;
             float y=flightLayer.InverseTransformVector(target.TransformVector(Vector3.up)).magnitude;
             return new Vector2(widthMm*PhysicalUnits/x,heightMm*PhysicalUnits/y);
-        }
-        string PhysicalLayoutDescription()
-        {
-            return "65 寸 · 3840×2160 · 尺寸 "+(sizeScale*100).ToString("0.0",CultureInfo.InvariantCulture)+"% · 固定比例"+
-                (physicalLayout.fitScale<.999999?" · 默认适配 "+(physicalLayout.fitScale*100).ToString("0.0",CultureInfo.InvariantCulture)+"%":" · 默认按实体推算");
         }
         void ShowSizeScaling()
         {

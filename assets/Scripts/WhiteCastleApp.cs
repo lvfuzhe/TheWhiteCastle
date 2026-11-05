@@ -144,9 +144,7 @@ namespace WhiteCastle
             var saved=History.Autosave();
             if(saved!=null && !saved.complete) Button(home,"继续上次对局",new Vector2(0,-205),new Vector2(440,56),()=>Resume(saved));
             Button(home,"排行榜 / 历史回放",new Vector2(0,-285),new Vector2(440,56),ShowHistory);
-            Button(home,"规则速览",new Vector2(-118,-365),new Vector2(204,52),ShowRules);
-            Button(home,"退出游戏",new Vector2(118,-365),new Vector2(204,52),()=>Application.Quit());
-            Label(home,"三轮 · 每轮三次落骰 · 九回合经营你的家族",new Vector2(0,-470),new Vector2(900,44),22,muted);
+            Button(home,"退出游戏",new Vector2(0,-365),new Vector2(440,52),()=>Application.Quit());
             if(!string.IsNullOrEmpty(notice)) Label(home,notice,new Vector2(0,-510),new Vector2(1500,44),18,accent);
         }
         public void StartGame(int count,int? seed=null)
@@ -178,10 +176,7 @@ namespace WhiteCastle
             }
             var chrome=Rect(table,"TableChrome",Vector2.zero,new Vector2(1920,1080));chrome.localScale=Vector3.one*2;
             var settingsButton=Button(chrome,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
-            var rulesButton=Button(chrome,"规则",new Vector2(905,505),new Vector2(90,54),ShowRules);
-            var sizeButton=Button(chrome,"尺寸",new Vector2(905,-505),new Vector2(90,54),ShowSizeScaling);
-            layoutStatus=Label(chrome,PhysicalLayoutDescription(),new Vector2(0,-514),new Vector2(1500,22),15,muted);
-            var chromeBounds=new[]{(RectTransform)settingsButton.transform,(RectTransform)rulesButton.transform,(RectTransform)sizeButton.transform,layoutStatus.rectTransform};
+            var chromeBounds=new[]{(RectTransform)settingsButton.transform};
             foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform).Concat(chromeBounds));
             InitializeSizeRegions();
         }

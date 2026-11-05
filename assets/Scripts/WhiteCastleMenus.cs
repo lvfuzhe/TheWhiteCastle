@@ -119,18 +119,6 @@ namespace WhiteCastle
             Button(box,"返回主页",new Vector2(0,-165),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
             Button(box,"保存并退出",new Vector2(0,-245),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
         }
-        void ShowRules()
-        {
-            var box=Modal("姬路城 · 基础版速览");
-            var text="每局三轮，每轮每人三次落骰。每轮结束按影响力重排顺序。\n\n"+
-                "① 选桥梁最左或最右的骰子。左端另触发灯笼收益。\n② 按骰子与位置（叠放时上颗骰子）的点差支付 / 获得钱币。水井始终为 1 点。\n③ 结算落骰行动及其连锁收益，再按个人版图的确认。\n\n"+
-                "园丁：支付粮食，放到没有本家园丁的花园。前两轮轮末，对应桥仍有骰子则再次获得收益。\n家臣：可各做一次觐见和晋升，顺序自选。2 钱币进门；2 / 5 珍珠晋升 1 / 2 层。入一、二层换取行动牌，旧牌背面加入灯笼。\n武士：支付 1 / 3 / 5 铁进入训练场，结算板块收益；5 铁场的终局乘数翻倍。\n\n"+
-                "大名印：随时用 1 印换 1 钱币，2 印换 1 粮食 / 铁 / 珍珠。资源上限 7，印上限 5。\n影响力：越过三个季节关口可选择支付 1 / 2 / 3 印，也可放弃余下步数。\n\n"+
-                "终局：游戏中得分 + 剩余资源 + 影响力 + 家臣 + 园丁 + 武士。城门 / 一层 / 二层 / 大名家臣分别 1 / 3 / 6 / 10 分。武士乘以城内家臣数（城门不算）。同分按最终行动顺序。\n\n"+
-                "操作：长按卡牌放大；拖动背景或按钮移动区块；双指旋转玩家版图。撤销逐步恢复局面；历史回放只读。Matcha / Promo / 单人模式尚未启用。";
-            var content=Scroll(box,new Vector2(0,-35),new Vector2(1070,650),1080);
-            var description=Label(content,text,new Vector2(0,-540),new Vector2(1010,1060),23,null,TextAnchor.UpperLeft);Top(description.rectTransform,-540);
-        }
         void ShowScores()
         {
             var box=Modal("终局计分 · "+Game.State.players[Game.Scores()[0].player].name+" 获胜");
