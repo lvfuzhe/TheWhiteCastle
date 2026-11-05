@@ -6,13 +6,13 @@
 
 | 检查 | 结果 |
 | --- | --- |
-| 独立 .NET 8 规则与物理布局回归 | PASS：42,801 项断言 |
-| 完整规则模拟 | PASS：80 种子 × 2 / 3 / 4 人，共 240 局、37,432 次命令 |
+| 独立 .NET 8 规则与物理布局回归 | PASS：74,200 项断言 |
+| 完整规则模拟 | PASS：80 种子 × 2 / 3 / 4 人，共 240 局、37,795 次命令；非确定命令不能切换玩家、阶段、轮次或回合 |
 | 设置随机性回归 | PASS：额外 300 种子，检查菱形槽、房间至少两色及颜色数量 |
 | 迁移素材 | PASS：76 个原文件、73 张原图、142 张卡面、157 张组件、299 次像素裁切比对、372 个浏览页链接 |
 | 团结引擎原生工程验证 | `WHITE_CASTLE_VALIDATION_OK` |
 | Windows 64 位构建 | `WHITE_CASTLE_BUILD_OK` |
-| Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，216 帧记录 |
+| Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，220 帧记录 |
 | Android ARM64 IL2CPP 构建 | `WHITE_CASTLE_ANDROID_BUILD_OK`，独立 APK |
 | APK 完整性 / 清单 / 签名 | `WHITE_CASTLE_APK_VERIFIED`：ZIP CRC、包名、版本、minSdk 23、targetSdk 35、ARM64 IL2CPP 和 apksigner 验证通过 |
 | 原生交互 | 默认区块无重叠、双指轻点转向、大幅拖动的边界 / 碰撞、实际选骰 / 落骰按钮、撤销均通过 |
@@ -23,12 +23,14 @@
 | 正常显示与可选提示 | 桥梁骰子关闭状态调色，不可选按钮保留正常颜色 / 透明度，合法骰子及辅助操作通过闪烁边框标记 |
 | 顶部玩家收益按钮 | 以 stencil Mask 替换旋转区域的 RectMask2D；2 / 3 / 4 人起始选择中核对顶部收益按钮未裁掉，实际射线命中检查通过 |
 | 起始选牌浮层 | 44×68 mm 卡牌在当前玩家区域正上方、按同一朝向弹出；显隐不改局面或帧数；旋转 / 移动 / 缩放跟随及卡面真实点击命中通过 |
+| 显式确定后交接 | 起始选牌、普通回合、轮末园丁收益均须确定；收益未完不可确定，待确定时可兑换，重新加载快照保持等待；仍为每人九次落骰 |
+| 栏内自由兑换 | 四种 trade 命令通过个人操作栏按钮真实射线命中并执行，检查资源扣增、未打开弹窗、未换玩家，撤销恢复原局面和帧数 |
 | 参考框架扩展 | 15 组功能、16 个运行时源码；参考 ZIP、索引、清单、哈希验证通过 |
 | 原生持久化与回放 | 完整四人局、JSON 保存 / 读回、终局计分、跳步、只读保护通过 |
 
 构建和运行的最终日志未发现 C# 编译错误、缺失图片或运行异常。
 
-连续通过确认按钮保存时发现 Mono 在 Windows 上替换已有备份可能失败，已改为刷盘后重命名并保留 / 恢复前一份存档；实际按钮推进整局验证中未再出现保存失败。另模拟重命名中断、只剩备份文件，历史列表仍能发现并读回完整 216 帧。引擎对递归 `Effect.children` 类型仍有序列化深度提示，规则快照、保存读回和回放检查通过。
+连续通过确定按钮保存时发现 Mono 在 Windows 上替换已有备份可能失败，已改为刷盘后重命名并保留 / 恢复前一份存档；实际按钮推进整局验证中未再出现保存失败。另模拟重命名中断、只剩备份文件，历史列表仍能发现并读回完整 220 帧。引擎对递归 `Effect.children` 类型仍有序列化深度提示，规则快照、保存读回和回放检查通过。
 
 ## 产物
 
@@ -42,6 +44,7 @@
 - `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：已人工查看代表截图并修正列表、字体和布局。
 - `Builds/Validation/table-4-scaled.png`、`size-scaling.png`、`physical-layout-*.json`：尺寸缩放截图 / 几何结果。
 - `Builds/Validation/draft-top.png`、`draft-top-rewards.png`：顶部玩家起始选牌浮层及收益按钮显示检查。
+- `Builds/Validation/inline-exchanges-top.png`：顶部玩家在个人操作栏内兑换并等待确定。
 - `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。
 - `Builds/Validation/History/`：隔离测试存档，不使用正式玩家存档。
 

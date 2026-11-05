@@ -30,7 +30,7 @@ namespace WhiteCastle
         void RefreshActions(List<Choice> choices)
         {
             var s=Game.State;
-            string prompt=s.phase==Phase.Finished?"对局结束":s.tasks.Count>0?Catalog.Describe(s.tasks[0]):s.phase==Phase.Draft?"选择个人版图上方的起始组合":s.placed?"行动完成，可自由兑换或确认回合":selectedDie<0?"点击桥梁两端的骰子":"点击版图上高亮的落骰位置";
+            string prompt=s.phase==Phase.Finished?"对局结束":s.tasks.Count>0?Catalog.Describe(s.tasks[0]):s.phase==Phase.Draft?(s.placed?"起始收益已结算，点击确定继续":"选择个人版图上方的起始组合"):s.phase==Phase.RoundEnd?"轮末收益已结算，点击确定继续":s.placed?"行动完成，可自由兑换，点击确定结束回合":selectedDie<0?"点击桥梁两端的骰子":"点击版图上高亮的落骰位置";
             if(s.tasks.Count>0)
             {
                 switch(s.tasks[0].kind)
@@ -59,8 +59,16 @@ namespace WhiteCastle
             var scroll=viewport.gameObject.AddComponent<ScrollRect>();scroll.vertical=false;scroll.horizontal=true;scroll.movementType=ScrollRect.MovementType.Clamped;
             var items=new List<Tuple<string,string,Action>>();
             if(choices.Any(x=>x.id.StartsWith("draft:"))) items.Add(Tuple.Create("draft-toggle",draftShown?"隐藏起始选牌":"显示起始选牌",(Action)(()=>{draftShown=!draftShown;Refresh();})));
-            foreach(var choice in auxiliary) {var option=choice;items.Add(Tuple.Create(option.id,option.label,(Action)(()=>Choose(option.id))));}
-            if(choices.Any(x=>x.id.StartsWith("trade:"))) items.Add(Tuple.Create("trade-ui","自由行动",(Action)ShowTrades));
+            foreach(var choice in auxiliary)
+            {
+                var option=choice;string label=option.label;
+                if(option.id.StartsWith("trade:"))
+                {
+                    int resource=int.Parse(option.id.Split(':')[1]);
+                    label=resource==3?"1印换1钱":"2印换1"+new[]{"粮","铁","珠"}[resource];
+                }
+                items.Add(Tuple.Create(option.id,label,(Action)(()=>Choose(option.id))));
+            }
             if(selectedDie>=0 && !s.placed && s.tasks.Count==0) items.Add(Tuple.Create("cancel-die","取消选骰",(Action)(()=>{selectedDie=-1;Refresh();})));
             if(selectedCourtier>=0) items.Add(Tuple.Create("cancel-courtier","重选家臣",(Action)(()=>{selectedCourtier=-1;Refresh();})));
             if(s.phase==Phase.Finished) items.Add(Tuple.Create("scores","终局计分",(Action)ShowScores));
@@ -83,7 +91,7 @@ namespace WhiteCastle
         {
             bool active=!IsReplay && Game.State.active==player;
             var undo=Button(controls,"撤销",new Vector2(318,-32),new Vector2(118,52),Undo,active && Recording.frames.Count>1);
-            var confirm=Button(controls,"确认",new Vector2(448,-32),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
+            var confirm=Button(controls,"确定",new Vector2(448,-32),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
             Glow((RectTransform)undo.transform,undo.interactable);Glow((RectTransform)confirm.transform,confirm.interactable);
         }
         RectTransform Modal(string title,Vector2? size=null)
@@ -103,15 +111,6 @@ namespace WhiteCastle
             SaveSizeSettings();
             Clear(overlay);foreach(var g in gestures) g.SetInputSuspended(IsReplay);
             if(Game!=null && table.gameObject.activeSelf) Refresh();
-        }
-        void ShowTrades()
-        {
-            if(IsReplay) return;var box=Modal("自由兑换 · 大名印",new Vector2(720,570));
-            var trades=Game.Choices().Where(x=>x.id.StartsWith("trade:")).ToArray();
-            for(int i=0;i<trades.Length;i++)
-            {
-                var trade=trades[i];Button(box,trade.label,new Vector2(0,135-i*78),new Vector2(570,62),()=>{CloseOverlay();Choose(trade.id);if(Game.Choices().Any(x=>x.id.StartsWith("trade:")))ShowTrades();});
-            }
         }
         void ShowSettings()
         {
@@ -222,9 +221,9 @@ namespace WhiteCastle
                 var buttons=seat.GetComponentsInChildren<Button>();
                 if(buttons.Any(b=>b.name.StartsWith("Button_灯笼 ×")) || seat.GetComponentsInChildren<Text>().Any(t=>t.transform.parent==seat && (t.text.Contains("影响力") || t.text.StartsWith("家臣 "))))
                     throw new Exception("Smoke: removed player footer or influence display remains");
-                foreach(var button in buttons.Where(b=>b.name=="Button_撤销" || b.name=="Button_确认"))
+                foreach(var button in buttons.Where(b=>b.name=="Button_撤销" || b.name=="Button_确定"))
                     if(button.transform.parent!=controls) throw new Exception("Smoke: undo/confirm must live inside the control panel");
-                if(!IsReplay && controls.GetComponentsInChildren<Button>().Count(b=>b.name=="Button_撤销" || b.name=="Button_确认")!=2)
+                if(!IsReplay && controls.GetComponentsInChildren<Button>().Count(b=>b.name=="Button_撤销" || b.name=="Button_确定")!=2)
                     throw new Exception("Smoke: embedded undo/confirm buttons are missing");
                 var coin=seat.Find("CoinCounter");
                 if(coin==null || coin.GetComponentInChildren<Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString())
@@ -241,6 +240,7 @@ namespace WhiteCastle
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
             bool topRewardsVerified=false;
+            var inlineTradesVerified=new HashSet<string>();
             for(int count=2;count<=4;count++)
             {
                 StartGame(count,2026+count);yield return new WaitForEndOfFrame();
@@ -269,13 +269,46 @@ namespace WhiteCastle
                         topRewardsVerified=true;
                     }
                     else if(top && c.id.StartsWith("draft:")) {CaptureValidation(Path.Combine(output,"draft-top.png"));yield return null;}
+                    if(c.id=="confirm")
+                    {
+                        int waitingPlayer=Game.State.active,waitingFrames=Recording.frames.Count;
+                        yield return new WaitForSeconds(.15f);
+                        if(Game.State.active!=waitingPlayer || Recording.frames.Count!=waitingFrames)
+                            throw new Exception("Smoke: initial selection advanced without confirmation");
+                        foreach(var trade in Game.Choices().Where(x=>x.id.StartsWith("trade:")).ToArray())
+                        {
+                            if(inlineTradesVerified.Contains(trade.id)) continue;
+                            yield return new WaitForEndOfFrame();
+                            var button=auxiliaryChoiceButtons[trade.id];ValidateButtonRaycast(button);
+                            if(!button.transform.IsChildOf(actions) || overlay.childCount!=0)
+                                throw new Exception("Smoke: exchange requires a popup instead of a personal-bar button");
+                            string beforeTrade=JsonUtility.ToJson(Game.State);int oldFrames=Recording.frames.Count;
+                            int resource=int.Parse(trade.id.Split(':')[1]),beforeSeal=Game.Current.Get(Resource.Seal),beforeResource=Game.Current.resources[resource];
+                            InvokeTableChoice(trade);
+                            if(overlay.childCount!=0 || Game.State.active!=waitingPlayer || Game.Current.resources[resource]!=beforeResource+1 ||
+                                Game.Current.Get(Resource.Seal)!=beforeSeal-(resource==3?1:2) || Recording.frames.Count!=oldFrames+1 || !Game.Choices().Any(x=>x.id=="confirm"))
+                                throw new Exception("Smoke: inline exchange changed the turn or failed to apply");
+                            actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_撤销").onClick.Invoke();
+                            if(JsonUtility.ToJson(Game.State)!=beforeTrade || Recording.frames.Count!=oldFrames)
+                                throw new Exception("Smoke: inline exchange undo failed");
+                            inlineTradesVerified.Add(trade.id);
+                        }
+                        if(top)
+                        {
+                            yield return new WaitForEndOfFrame();ValidateButtonRaycast(actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_确定"));
+                            CaptureValidation(Path.Combine(output,"inline-exchanges-top.png"));yield return null;
+                        }
+                    }
+                    int previousPlayer=Game.State.active;
                     InvokeTableChoice(c);
+                    if(c.id!="confirm" && Game.State.active!=previousPlayer) throw new Exception("Smoke: starting rewards advanced the player without confirmation");
                     while(motion.IsBusy) yield return null;
                 }
                 if(gestures.Any(g=>!g.IsPlacementValid())) throw new Exception("Smoke: default blocks overlap");
                 Refresh();ValidatePhysicalGeometry();ValidateEmbeddedActions();yield return new WaitForSeconds(.3f);ValidateNormalDice();CaptureValidation(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
             }
             if(!topRewardsVerified) throw new Exception("Smoke: top-player draft rewards were not exercised");
+            if(inlineTradesVerified.Count!=4) throw new Exception("Smoke: not all four inline exchange types were exercised");
             string beforeScaling=JsonUtility.ToJson(Game.State);int beforeFrames=Recording.frames.Count;
             var positions=sizeRegions.Select(r=>r.anchoredPosition).ToArray();
             var rotations=sizeRegions.Select(r=>r.localRotation).ToArray();
@@ -351,9 +384,10 @@ namespace WhiteCastle
             {
                 var choices=Game.Choices().Where(x=>!x.id.StartsWith("trade:")).ToArray();
                 var next=choices.FirstOrDefault(x=>x.id=="confirm")??choices[random.Next(choices.Length)];
-                Refresh();ValidateEmbeddedActions();int previousFrames=Recording.frames.Count;
+                Refresh();ValidateEmbeddedActions();int previousFrames=Recording.frames.Count,previousPlayer=Game.State.active;
                 InvokeTableChoice(next);
                 if(Recording.frames.Count!=previousFrames+1) throw new Exception("Smoke: table control failed to execute "+next.id);
+                if(next.id!="confirm" && Game.State.active!=previousPlayer) throw new Exception("Smoke: action advanced the player before confirmation");
                 while(motion.IsBusy) yield return null;
                 if(History.Error!=null) throw new Exception("Smoke: confirmation failed to save: "+History.Error);
                 ValidateEmbeddedActions();

@@ -19,7 +19,7 @@ namespace WhiteCastle
         bool IsAuxiliaryChoice(Choice choice)
         {
             string id=choice.id;
-            if(id=="skip" || id=="stop" || id=="pay" || id=="cross" || id.StartsWith("resource:")) return true;
+            if(id=="skip" || id=="stop" || id=="pay" || id=="cross" || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
             return id.StartsWith("effect:") && !IsBoardEffect(Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
         }
         Button BoardAction(Choice choice,RectTransform parent,Vector2 position,Vector2 size,string text="")
@@ -50,7 +50,7 @@ namespace WhiteCastle
             Button button;
             if(boardChoiceButtons.TryGetValue(choice.id,out button) || auxiliaryChoiceButtons.TryGetValue(choice.id,out button))
             {button.onClick.Invoke();return;}
-            if(choice.id=="confirm") {actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_确认").onClick.Invoke();return;}
+            if(choice.id=="confirm") {actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_确定").onClick.Invoke();return;}
             throw new Exception("No table or auxiliary control for legal choice: "+choice.id);
         }
         static string ActionFamily(Effect effect)

@@ -64,7 +64,7 @@ namespace WhiteCastle.Editor
                 for(int step=0;rules.State.phase!=Phase.Finished && step<2000;step++)
                 {
                     var choices=rules.Choices();var c=choices.FirstOrDefault(x=>x.id=="confirm")??choices.FirstOrDefault(x=>x.id=="skip"||x.id=="stop")??choices.First(x=>!x.id.StartsWith("trade:"));
-                    if(c.id=="confirm") turns++;rules.Apply(c.id);
+                    if(c.id=="confirm" && rules.State.phase==Phase.Playing) turns++;rules.Apply(c.id);
                 }
                 if(rules.State.phase!=Phase.Finished || turns!=count*9) throw new Exception("Match validation failed: "+count);
             }

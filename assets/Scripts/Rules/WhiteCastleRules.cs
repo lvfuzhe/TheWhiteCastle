@@ -115,7 +115,8 @@ namespace WhiteCastle
             if(s.tasks.Count>0) AddTaskChoices(options,s.tasks[0]);
             else if(s.phase==Phase.Draft)
             {
-                for(int i=0;i<s.draftResources.Length;i++) if(s.draftResources[i]!=0)
+                if(s.placed) options.Add(new Choice("confirm","确定起始选择"));
+                else for(int i=0;i<s.draftResources.Length;i++) if(s.draftResources[i]!=0)
                     options.Add(new Choice("draft:"+i,"组合 "+(i+1)+" · 起始资源 #"+s.draftResources[i]+" / "+Catalog.Describe(Catalog.Cards[s.draftActions[i]].rows[0]),
                         "Bga/cards/base/starting-resources/"+s.draftResources[i].ToString("00")+"-front"));
             }
@@ -131,8 +132,9 @@ namespace WhiteCastle
                             "Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,space.id));
                     }
                 }
-                else options.Add(new Choice("confirm","确认本回合"));
+                else options.Add(new Choice("confirm","确定本回合"));
             }
+            else if(s.phase==Phase.RoundEnd && s.placed) options.Add(new Choice("confirm","确定轮末收益"));
             // Free exchanges are legal before placement, between chained choices and before confirmation.
             if(p.Get(Resource.Seal)>=1) options.Add(new Choice("trade:3","1 大名印 → 1 钱币"));
             if(p.Get(Resource.Seal)>=2) for(int i=0;i<3;i++) if(p.resources[i]<7)
@@ -262,7 +264,18 @@ namespace WhiteCastle
                 else effects.Add(DomainReward(die.color));
                 PushSequence(effects);return;
             }
-            if(id=="confirm") { EndTurn();return; }
+            if(id=="confirm")
+            {
+                if(s.phase==Phase.Draft)
+                {
+                    s.draftIndex++;s.placed=false;
+                    if(s.draftIndex==s.players.Length) {s.phase=Phase.Playing;s.active=s.order[0];}
+                    else s.active=s.order[s.players.Length-1-s.draftIndex];
+                }
+                else if(s.phase==Phase.RoundEnd) {s.placed=false;NextGardener();}
+                else EndTurn();
+                return;
+            }
             var task=s.tasks[0];s.tasks.RemoveAt(0);
             if(id=="skip" || id=="stop") return;
             switch(a[0])
@@ -347,13 +360,7 @@ namespace WhiteCastle
             {
                 if(State.tasks.Count==0)
                 {
-                    if(State.phase==Phase.Draft && State.placed)
-                    {
-                        State.draftIndex++;State.placed=false;
-                        if(State.draftIndex==State.players.Length) { State.phase=Phase.Playing;State.active=State.order[0]; }
-                        else State.active=State.order[State.players.Length-1-State.draftIndex];
-                    }
-                    if(State.phase==Phase.RoundEnd) { NextGardener();continue; }
+                    if(State.phase==Phase.RoundEnd && !State.placed) { NextGardener();continue; }
                     return;
                 }
                 var task=State.tasks[0];bool forced=true;
@@ -408,6 +415,7 @@ namespace WhiteCastle
             var s=State;s.domainMask=0;
             if(s.roundGardeners.Count>0)
             {
+                s.placed=true;
                 s.active=s.roundGardeners[0]/5;var pending=s.roundGardeners.Where(x=>x/5==s.active).ToArray();
                 s.roundGardeners.RemoveAll(x=>x/5==s.active);
                 Push(Catalog.All(pending.Select(x=>new Effect("garden-repeat",1,s.players[s.active].gardeners[x%5])).ToArray()));

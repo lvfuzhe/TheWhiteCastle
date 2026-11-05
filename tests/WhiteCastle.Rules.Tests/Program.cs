@@ -63,9 +63,45 @@ Rules Ready(int count=2,int seed=42)
     for(int i=0;r.State.phase==Phase.Draft && i<200;i++)
     {
         if(r.State.tasks.Count>0) Drain(r);
-        else r.Apply(r.Choices().First(x=>x.id.StartsWith("draft:")).id);
+        else r.Apply(r.Choices().First(x=>x.id=="confirm" || x.id.StartsWith("draft:")).id);
     }
     Check(r.State.phase==Phase.Playing,"draft finishes");return r;
+}
+
+foreach(int count in new[]{2,3,4})
+{
+    var r=Rules.NewGame(count,301+count);
+    for(int pick=0;pick<count;pick++)
+    {
+        int player=r.State.active,index=r.State.draftIndex;
+        Check(!r.Choices().Any(c=>c.id=="confirm"),"draft cannot be confirmed before selecting a pair");
+        r.Apply(r.Choices().First(c=>c.id.StartsWith("draft:")).id);
+        Check(!r.Choices().Any(c=>c.id.StartsWith("draft:")),"chosen draft pair locks further selection until confirmation");
+        if(r.State.tasks.Count>0) Check(!r.Choices().Any(c=>c.id=="confirm"),"draft confirmation waits for pending rewards");
+        Drain(r);
+        Check(r.State.active==player && r.State.draftIndex==index && r.State.phase==Phase.Draft,"draft rewards never advance the player automatically");
+        r.Current.resources[(int)Resource.Seal]=2;
+        r.Apply("trade:3");
+        Check(r.State.active==player && r.State.draftIndex==index,"free exchange preserves the pending draft confirmation");
+        var restored=new Rules(r.State);
+        Check(restored.Choices().Any(c=>c.id=="confirm"),"draft awaiting confirmation survives a snapshot restore");
+        r.Apply("confirm");
+        Check(r.State.draftIndex==index+1,"only confirm advances the draft");
+    }
+    Check(r.State.phase==Phase.Playing && r.State.turn==0,"draft confirmations do not consume playing turns");
+}
+{
+    var r=Ready();var s=r.State;int player=s.active,other=(player+1)%2;
+    s.phase=Phase.RoundEnd;s.placed=true;s.tasks.Add(new Effect("gain",1,(int)Resource.Any));
+    s.roundGardeners.Add(other*5);s.players[other].gardeners[0]=0;
+    r.Current.resources[0]=0;r.Apply("resource:0");
+    Check(s.active==player && s.phase==Phase.RoundEnd,"round-end reward selection waits for player confirmation");
+    Check(r.Choices().Any(c=>c.id=="confirm"),"settled round-end batch exposes confirmation");
+    r.Apply("confirm");Drain(r);
+    Check(s.active==other && s.phase==Phase.RoundEnd,"confirm hands round-end rewards to the next gardener owner");
+    Check(r.Choices().Any(c=>c.id=="confirm"),"final gardener owner must confirm before the next round");
+    r.Apply("confirm");
+    Check(s.phase==Phase.Playing && s.round==2 && s.turn==0,"final round-end confirmation starts the new round");
 }
 
 foreach(int count in new[]{2,3,4})
@@ -174,10 +210,13 @@ foreach(int count in new[]{2,3,4}) for(int seed=1;seed<=80;seed++)
         var confirm=choices.FirstOrDefault(x=>x.id=="confirm");
         var actionable=choices.Where(x=>!x.id.StartsWith("trade") && x.id!="skip" && x.id!="stop").ToArray();
         Choice chosen;
-        if(confirm!=null) {chosen=confirm;confirmed++;}
+        if(confirm!=null) {chosen=confirm;if(r.State.phase==Phase.Playing) confirmed++;}
         else if(rng.Next(5)==0 && choices.Any(x=>x.id=="skip" || x.id=="stop")) chosen=choices.First(x=>x.id=="skip" || x.id=="stop");
         else chosen=actionable.Length>0?actionable[rng.Next(actionable.Length)]:choices[0];
+        int previousPlayer=r.State.active,previousRound=r.State.round,previousTurn=r.State.turn;var previousPhase=r.State.phase;
         r.Apply(chosen.id);commands++;
+        if(chosen.id!="confirm") Check(r.State.active==previousPlayer && r.State.round==previousRound && r.State.turn==previousTurn && r.State.phase==previousPhase,
+            "only explicit confirmation can change player, phase, round or turn");
     }
     Check(r.State.phase==Phase.Finished,"seeded match finishes");
     Check(confirmed==count*9,"exactly nine turns per player");
