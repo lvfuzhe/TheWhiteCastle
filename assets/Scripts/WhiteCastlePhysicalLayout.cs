@@ -23,18 +23,22 @@ namespace WhiteCastle
         // never changes individual dimensions or the ratios between components.
         const float MainWidthMm=660,MainHeightMm=660f*1150f/2250f;
         const float PlayerWidthMm=210,PlayerHeightMm=210f*1145f/1750f;
-        const float PlayerHeaderMm=14,PlayerFooterMm=40,PlayerSideMm=6;
+        const float PlayerHeaderMm=4,PlayerFooterMm=4,PlayerSideMm=6;
+        const float PlayerControlsWidthMm=210,PlayerControlsHeightMm=34,PlayerControlsGapMm=3;
         const float CardWidthMm=44,CardHeightMm=68,DieSideMm=16;
         const float MinimumSizeScale=.5f;
         PhysicalLayoutResult physicalLayout;
         float sizeScale=1,sizeSaveAt=-1;
         readonly List<RectTransform> sizeRegions=new List<RectTransform>();
         readonly List<Vector3> defaultRegionScales=new List<Vector3>();
-        readonly RectTransform[] lanternAnchors=new RectTransform[4];
         float BoardUnitsPerMm { get { return 1140f/MainWidthMm; } }
         float PlayerUnitsPerMm { get { return 1750f/PlayerWidthMm; } }
         float PlayerArtHeight { get { return PlayerHeightMm*PlayerUnitsPerMm; } }
-        float PlayerArtOffset { get { return (PlayerFooterMm-PlayerHeaderMm)*.5f*PlayerUnitsPerMm; } }
+        float PlayerArtOffset { get { return (PlayerFooterMm-PlayerHeaderMm-PlayerControlsHeightMm-PlayerControlsGapMm)*.5f*PlayerUnitsPerMm; } }
+        float PlayerBlockWidthMm { get { return PlayerWidthMm+2*PlayerSideMm; } }
+        float PlayerBlockHeightMm { get { return PlayerHeightMm+PlayerControlsHeightMm+PlayerControlsGapMm+PlayerHeaderMm+PlayerFooterMm; } }
+        Vector2 PlayerArtCenter { get { return new Vector2(0,PlayerArtOffset); } }
+        Vector2 PlayerControlsCenter { get { return PlayerArtCenter+new Vector2(0,(PlayerHeightMm*.5f+PlayerControlsGapMm+PlayerControlsHeightMm*.5f)*PlayerUnitsPerMm); } }
         float PhysicalUnits { get { return (float)(physicalLayout.unitsPerMillimetre*physicalLayout.fitScale)*sizeScale; } }
 
         void LoadSizeSettings()
@@ -67,10 +71,25 @@ namespace WhiteCastle
         {
             var display=new PhysicalDisplay {diagonalInches=DisplayDiagonalInches};
             double edge=Math.Max(12,84/display.UnitsPerMillimetre);
-            return TabletopPhysicalLayout.Arrange(display,players,
-                new PhysicalSize(MainWidthMm,MainHeightMm),
-                new PhysicalSize(PlayerWidthMm+2*PlayerSideMm,PlayerHeightMm+PlayerHeaderMm+PlayerFooterMm),
-                new PhysicalSize(280,280d*584/560),gapMm:12,edgeMm:edge);
+            const double gap=12;
+            int bottomCount=(players+1)/2,topCount=players/2;
+            var footprint=new PhysicalSize(Math.Max(MainWidthMm,bottomCount*PlayerBlockWidthMm+(bottomCount-1)*gap),
+                MainHeightMm+2*gap+2*PlayerBlockHeightMm);
+            var screen=display.Millimetres;
+            double fit=TabletopPhysicalLayout.UniformFit(new PhysicalSize(screen.width-2*edge,screen.height-2*edge),footprint);
+            var placements=new PhysicalPlacement[players+1];
+            placements[0]=new PhysicalPlacement{id="main",millimetres=new PhysicalSize(MainWidthMm,MainHeightMm)};
+            for(int p=0;p<players;p++)
+            {
+                bool top=p>0 && p<=topCount;
+                int count=top?topCount:bottomCount,column=top?p-1:p==0?0:p-topCount;
+                placements[p+1]=new PhysicalPlacement{id="player-"+p,
+                    x=(column-(count-1)*.5)*(PlayerBlockWidthMm+gap),
+                    y=(top?1:-1)*(MainHeightMm*.5+gap+PlayerBlockHeightMm*.5),rotation=top?180:0,
+                    millimetres=new PhysicalSize(PlayerBlockWidthMm,PlayerBlockHeightMm)};
+            }
+            return new PhysicalLayoutResult{fitScale=fit,unitsPerMillimetre=display.UnitsPerMillimetre,
+                unscaledFootprint=footprint,placements=placements};
         }
         void PlacePhysical(RectTransform rect,PhysicalPlacement placement)
         {
@@ -137,12 +156,10 @@ namespace WhiteCastle
         Vector2 PlayerPoint(float x,float y)
         {
             var art=FitArtwork(new Vector2(1750,PlayerArtHeight),new Vector2(1750,1145));
-            return new Vector2((x/1750f-.5f)*art.x,(.5f-y/1145f)*art.y+PlayerArtOffset);
+            return new Vector2((x/1750f-.5f)*art.x,(.5f-y/1145f)*art.y)+PlayerArtCenter;
         }
         static Vector2 FitArtwork(Vector2 bounds,Vector2 original)
         {return original*Mathf.Min(bounds.x/original.x,bounds.y/original.y);}
-        Vector2 PlayerFooterPoint(float xMm,float downMm)
-        {return new Vector2(xMm*PlayerUnitsPerMm,PlayerArtOffset-PlayerArtHeight*.5f-downMm*PlayerUnitsPerMm);}
         Vector2 PhysicalTargetSize(RectTransform target,float widthMm,float heightMm)
         {
             float x=flightLayer.InverseTransformVector(target.TransformVector(Vector3.right)).magnitude;

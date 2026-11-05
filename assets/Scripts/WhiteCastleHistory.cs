@@ -33,7 +33,16 @@ namespace WhiteCastle
                 var temp=path+".tmp";byte[] bytes=Encoding.UTF8.GetBytes(JsonUtility.ToJson(match));
                 using(var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
                 { stream.Write(bytes,0,bytes.Length);stream.Flush(true); }
-                if(File.Exists(path)) File.Replace(temp,path,path+".bak");else File.Move(temp,path);
+                // Mono on Windows can fail to replace an existing backup during rapid saves.
+                // Rename fully flushed files and retain/restore the previous valid snapshot.
+                var backup=path+".bak";
+                if(File.Exists(path))
+                {
+                    if(File.Exists(backup)) File.Delete(backup);
+                    File.Move(path,backup);
+                }
+                try {File.Move(temp,path);}
+                catch {if(!File.Exists(path) && File.Exists(backup)) File.Move(backup,path);throw;}
                 Error=null;return true;
             }
             catch(Exception e) { Error="保存失败："+e.Message;Debug.LogWarning(Error);return false; }
@@ -56,7 +65,9 @@ namespace WhiteCastle
         public static List<Match> All()
         {
             if(!Directory.Exists(DirectoryPath)) return new List<Match>();
-            return Directory.GetFiles(DirectoryPath,"*.json").Where(x=>Path.GetFileName(x)!="autosave.json")
+            return Directory.GetFiles(DirectoryPath,"*.json")
+                .Concat(Directory.GetFiles(DirectoryPath,"*.json.bak").Select(x=>x.Substring(0,x.Length-4)))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Where(x=>Path.GetFileName(x)!="autosave.json")
                 .Select(Load).Where(x=>x!=null && x.complete).OrderByDescending(x=>x.createdUtc).ToList();
         }
         public static void Check(Match match)

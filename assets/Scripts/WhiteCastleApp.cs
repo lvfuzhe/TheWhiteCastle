@@ -30,7 +30,7 @@ namespace WhiteCastle
         Match resume;
         bool replayPlaying,finishedSaved;
         float replayAt;
-        int selectedDie=-1,playerCount=2,historyFilter;
+        int selectedDie=-1,selectedCourtier=-1,playerCount=2,historyFilter;
         string notice="";
         readonly string[] names={"玩家 1","玩家 2","玩家 3","玩家 4"};
         readonly Color paper=new Color(.94f,.90f,.79f,1),ink=new Color(.10f,.16f,.17f,1),panel=new Color(.06f,.13f,.15f,.97f);
@@ -150,11 +150,11 @@ namespace WhiteCastle
         public void StartGame(int count,int? seed=null)
         {
             Game=Rules.NewGame(count,seed??Environment.TickCount,names);Recording=new Match();History.Append(Recording,Game.State,"开局");
-            replay=null;finishedSaved=false;selectedDie=-1;BuildTable();Refresh();SaveProgress();
+            replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();SaveProgress();
         }
         void Resume(Match saved)
         {
-            Recording=saved;Game=new Rules(saved.frames[saved.frames.Count-1].state);replay=null;finishedSaved=false;selectedDie=-1;BuildTable();Refresh();
+            Recording=saved;Game=new Rules(saved.frames[saved.frames.Count-1].state);replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();
         }
         void BuildTable()
         {
@@ -163,14 +163,12 @@ namespace WhiteCastle
             board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,MainHeightMm*BoardUnitsPerMm),Color.white);
             PlacePhysical(board,physicalLayout.placements[0]);
             var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure(false);gestures.Add(boardGesture);
-            actions=Box(table,"Actions",Vector2.zero,new Vector2(560,584),panel);PlacePhysical(actions,physicalLayout.placements[1]);
-            var actionGesture=actions.gameObject.AddComponent<TabletopBoardGesture>();actionGesture.Configure(false);gestures.Add(actionGesture);
+            actions=null;
             for(int p=0;p<n;p++)
             {
-                var seat=Box(table,"Player_"+p,Vector2.zero,PlayerSizeMm(PlayerWidthMm+2*PlayerSideMm,
-                    PlayerHeightMm+PlayerHeaderMm+PlayerFooterMm),panel);
-                PlacePhysical(seat,physicalLayout.placements[p+2]);seats[p]=seat;
-                var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure(true,(float)physicalLayout.placements[p+2].rotation);gestures.Add(gesture);
+                var seat=Box(table,"Player_"+p,Vector2.zero,PlayerSizeMm(PlayerBlockWidthMm,PlayerBlockHeightMm),panel);
+                PlacePhysical(seat,physicalLayout.placements[p+1]);seats[p]=seat;
+                var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure(true,(float)physicalLayout.placements[p+1].rotation);gestures.Add(gesture);
                 var outline=seat.gameObject.AddComponent<Outline>();outline.effectColor=clanColors[p];outline.effectDistance=new Vector2(3,-3);
                 var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(outline);seatPulses.Add(pulse);
             }
@@ -186,7 +184,7 @@ namespace WhiteCastle
         static readonly Vector2[] slotPoints={new Vector2(549,549),new Vector2(877,549),new Vector2(1207,549),new Vector2(609,396),new Vector2(940,396),new Vector2(1240,722),new Vector2(1382,722),new Vector2(420,710)};
         void Refresh()
         {
-            Clear(board);Clear(actions);Clear(inspectLayer);dieRects.Clear();spaceRects.Clear();cardRects.Clear();
+            Clear(board);Clear(inspectLayer);actions=null;dieRects.Clear();spaceRects.Clear();cardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
             var s=Game.State;var choices=IsReplay?new List<Choice>():Game.Choices();
             Image(board,"BoardArt","Bga/original/img/twc-main-board",Vector2.zero,board.sizeDelta);
             for(int i=0;i<2;i++)
@@ -267,17 +265,18 @@ namespace WhiteCastle
                     Label(board,""+player.warriors.Count(x=>x==yard),pos+new Vector2(p*16,-40),new Vector2(22,20),13,ink);
                 }
             }
-            RefreshActions(choices);
+            RefreshBoardActions(choices);
             foreach(var g in gestures) g.SetInputSuspended(IsReplay || overlay.childCount>0);
         }
         void RefreshSeat(int index,List<Choice> choices)
         {
             var seat=seats[index];Clear(seat);var s=Game.State;var p=s.players[index];
-            Image(seat,"DomainArt","Bga/components/base/player-boards/"+Catalog.PlayerColors[index],new Vector2(0,PlayerArtOffset),new Vector2(1750,PlayerArtHeight));
-            var heading=new Vector2(0,PlayerArtOffset+PlayerArtHeight/2+PlayerHeaderMm*PlayerUnitsPerMm/2);
-            Box(seat,"Header",heading,PlayerSizeMm(PlayerWidthMm+8,PlayerHeaderMm),panel);
-            Label(seat,p.name+" · "+p.Get(Resource.Point)+" 分 · 影响力 "+p.Get(Resource.Influence),heading,
-                PlayerSizeMm(PlayerWidthMm+4,PlayerHeaderMm),Mathf.RoundToInt(8*PlayerUnitsPerMm),clanColors[index]);
+            Image(seat,"DomainArt","Bga/components/base/player-boards/"+Catalog.PlayerColors[index],PlayerArtCenter,new Vector2(1750,PlayerArtHeight));
+            // BGA name wrapper: right/top 15 px, white 70% background on a 700 px board.
+            float nameWidth=Mathf.Clamp(p.name.Length*35+75,225,475),nameHeight=85;
+            var nameplate=Box(seat,"PlayerName",PlayerPoint(1750-37.5f-nameWidth*.5f,37.5f+nameHeight*.5f),new Vector2(nameWidth,nameHeight),new Color(1,1,1,.7f));
+            var nameText=Label(nameplate,p.name,Vector2.zero,new Vector2(nameWidth-40,nameHeight-15),35,Color.Lerp(clanColors[index],ink,.65f));
+            nameText.fontStyle=FontStyle.Bold;nameText.resizeTextForBestFit=true;nameText.resizeTextMinSize=20;nameText.resizeTextMaxSize=35;
             Color[] cubeColors={new Color(.91f,.72f,.26f),new Color(.42f,.51f,.56f),new Color(.93f,.91f,.78f)};
             for(int r=0;r<3;r++)
             {
@@ -288,14 +287,9 @@ namespace WhiteCastle
             for(int family=0;family<3;family++) for(int piece=deployed[family];piece<5;piece++)
                 Image(seat,"Reserve_"+kinds[family]+"_"+piece,"Bga/components/base/pieces/"+kinds[family]+"-"+Catalog.PlayerColors[index],
                     PlayerPoint(905+88*piece,285+190*family),PlayerSizeMm(11,16));
-            for(int r=0;r<2;r++)
-            {
-                float x=-78+r*48;
-                var counter=Box(seat,"Counter",PlayerFooterPoint(x,10),PlayerSizeMm(44,14),new Color(.16f,.26f,.27f));
-                Image(counter,"Resource","Bga/components/base/icons/"+(r==0?"coin":"seal"),PlayerSizeMm(-12,0),PlayerSizeMm(9,9));
-                Label(counter,p.resources[3+r]+(r==1?"/5":""),PlayerSizeMm(8,0),PlayerSizeMm(24,13),Mathf.RoundToInt(8*PlayerUnitsPerMm));
-            }
-            Label(seat,"家臣 "+deployed[0]+"  园丁 "+deployed[1]+"  武士 "+deployed[2],PlayerFooterPoint(49,10),PlayerSizeMm(108,14),Mathf.RoundToInt(6.5f*PlayerUnitsPerMm));
+            // BGA: coin stock left=368, top=14, side=50 on a 700-wide board.
+            PlayerIconCounter(seat,"CoinCounter","coin",p.Get(Resource.Coin),new Vector2(982.5f,97.5f));
+            PlayerIconCounter(seat,"PointCounter","vp",p.Get(Resource.Point),new Vector2(1115,97.5f));
             var actionCard=p.actionCard==0?null:Catalog.Cards[p.actionCard];
             if(actionCard!=null)
             {
@@ -311,18 +305,22 @@ namespace WhiteCastle
                 if(space.dice.Count>0)
                 {var die=space.dice.Last();Image(button.transform,"DomainDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,PlayerSizeMm(DieSideMm,DieSideMm));}
             }
-            var lantern=SeatButton(seat,"灯笼 ×"+p.lantern.Count+"（长按）",PlayerFooterPoint(-60,30),PlayerSizeMm(90,15),()=>ShowLantern(index));
-            lanternAnchors[index]=(RectTransform)lantern.transform;
-            var hold=lantern.gameObject.AddComponent<TabletopLongPress>();hold.IsAvailable=true;hold.Configure(()=>ShowLantern(index),()=>Clear(inspectLayer));
-            SeatButton(seat,"撤销",PlayerFooterPoint(15,30),PlayerSizeMm(50,15),Undo,!IsReplay && Recording.frames.Count>1 && s.active==index);
-            SeatButton(seat,"确认",PlayerFooterPoint(75,30),PlayerSizeMm(50,15),()=>Choose("confirm"),choices.Any(x=>x.id=="confirm") && s.active==index);
+            var controls=Box(seat,"PlayerActions_"+index,PlayerControlsCenter,new Vector2(1050,170),new Color(.04f,.10f,.12f,.98f));
+            controls.localScale=Vector3.one*(PlayerControlsWidthMm*PlayerUnitsPerMm/1050);
+            if(s.active==index) {actions=controls;RefreshActions(choices);}
+            else
+            {
+                Label(controls,s.phase==Phase.Finished?"对局结束":"等待其他玩家行动",new Vector2(0,48),new Vector2(1000,44),24,muted);
+                RefreshActionButtons(controls,index,choices);
+            }
             seatPulses[index].SetActive(!IsReplay && s.active==index && s.phase!=Phase.Finished && overlay.childCount==0);
             foreach(var button in seat.GetComponentsInChildren<Button>()) Relay((RectTransform)button.transform,seat);
         }
-        Button SeatButton(RectTransform seat,string text,Vector2 position,Vector2 size,Action action,bool enabled=true)
+        void PlayerIconCounter(RectTransform seat,string name,string icon,int value,Vector2 point)
         {
-            var button=Button(seat,text,position,size,action,enabled);
-            button.GetComponentInChildren<Text>().fontSize=Mathf.RoundToInt(8*PlayerUnitsPerMm);return button;
+            var image=Image(seat,name,"Bga/components/base/icons/"+icon,PlayerPoint(point.x,point.y),PlayerSizeMm(15,15));
+            var text=Label(image.transform,""+value,Vector2.zero,PlayerSizeMm(15,15),Mathf.RoundToInt(7.2f*PlayerUnitsPerMm),Color.white);
+            text.fontStyle=FontStyle.Bold;var outline=text.gameObject.AddComponent<Outline>();outline.effectColor=ink;outline.effectDistance=new Vector2(4,-4);
         }
         void Relay(RectTransform child,RectTransform owner)
         {
@@ -366,14 +364,6 @@ namespace WhiteCastle
             if(floating==null) {Clear(inspectLayer);return;}
             floating.RetractTo(inspectionSource==null?Vector2.zero:(Vector2)inspectLayer.InverseTransformPoint(inspectionSource.position),()=>{});
         }
-        void ShowLantern(int index)
-        {
-            Clear(inspectLayer);var p=Game.State.players[index];
-            var box=Box(inspectLayer,"LanternDetails",Vector2.zero,new Vector2(700,500),panel);
-            Label(box,p.name+" · 每次灯笼收益",new Vector2(0,210),new Vector2(650,60),28,accent);
-            Label(box,string.Join("\n",p.lantern.Select(Catalog.Describe).ToArray()),new Vector2(0,30),new Vector2(650,300),25);
-            Button(box,"关闭",new Vector2(0,-200),new Vector2(220,50),()=>Clear(inspectLayer));
-        }
         public void Choose(string id)
         {
             if(IsReplay || motion.IsBusy) return;
@@ -388,7 +378,7 @@ namespace WhiteCastle
             }
             try
             {
-                Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=-1;notice="";
+                Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
                 Refresh();
                 if(anchor!=null)
                 {
@@ -416,7 +406,7 @@ namespace WhiteCastle
                 if(previous!=0)
                 {
                     var oldCard=Catalog.Cards[previous];
-                    var lantern=Rect(seats[player],"LanternFlightTarget",lanternAnchors[player].anchoredPosition,PlayerSizeMm(CardWidthMm,CardHeightMm));
+                    var lantern=Rect(seats[player],"LanternFlightTarget",PlayerPoint(670,835),PlayerSizeMm(CardWidthMm,CardHeightMm));
                     motion.Fly(Sprite("Bga/cards/base/"+oldCard.family+"/shared-back"),target,lantern,lantern.sizeDelta,flip:true,
                         back:Sprite(oldCard.Asset),landed:()=>{if(lantern!=null)Destroy(lantern.gameObject);});
                 }
@@ -456,7 +446,7 @@ namespace WhiteCastle
             if(IsReplay || Recording==null || Recording.frames.Count<2) return;
             bool wasComplete=Recording.complete;
             motion.DiscardImmediately();Recording.frames.RemoveAt(Recording.frames.Count-1);
-            Game=new Rules(Recording.frames.Last().state);Recording.complete=false;selectedDie=-1;finishedSaved=false;Refresh();SaveProgress();
+            Game=new Rules(Recording.frames.Last().state);Recording.complete=false;selectedDie=selectedCourtier=-1;finishedSaved=false;Refresh();SaveProgress();
             if(wasComplete) History.Save(Recording,false);
         }
     }

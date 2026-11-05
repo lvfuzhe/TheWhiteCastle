@@ -27,8 +27,9 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 - 三轮九回合、起始组合逆序选择、双人牌库、桥梁两端取骰、灯笼、点差钱币、叠骰和颜色限制。
 - 家臣、园丁、武士、行动牌交换、个人领地、水井、自由兑换、跨季自选支付和轮末结算；连锁行动及收益顺序可选。
 - 合法行动及当前玩家闪烁，区块拖拽和旋转矩形碰撞，双指旋转 / 双指轻点转向，长按卡牌，骰子 / 棋子 / 抽牌 / 翻面动效。
-- 个人撤销 / 确认、左下角设置、恢复布局、分项计分、排行榜、存档继续、只读回放与跳步。
-- 独立确定性规则层、深拷贝快照、合法命令校验、JSON 原子写入与备份恢复。
+- 个人面板顶部使用 BGA 式横向操作栏，包含当前提示、自由行动、收益选择和撤销 / 确认，随玩家区整体移动、旋转和缩放；取骰、落骰及执行动作通过版图上的高亮位置操作。
+- 钱币与红扇子分数按 BGA 坐标并排显示在大名印图标右侧，姓名显示在右上角旗帜区域；个人区移除灯笼弹窗、成员数量、大名印计数及顶部影响力文字。
+- 独立确定性规则层、深拷贝快照、合法命令校验、JSON 刷盘写入与备份恢复。
 - 默认按 **65 寸、16:9** 换算实体毫米尺寸：先按 1:1 排入全部版图和工具区，只有放不下时才整桌统一等比缩小；更大屏幕不自动放大。
 - “设置 → 尺寸缩放”提供公共缩放条和恢复默认尺寸。主版图、个人版图、卡牌等保持固定比例，围绕当前位置缩放；放大上限由区域碰撞和屏幕边界决定。说明见 [尺寸缩放](docs/PHYSICAL_LAYOUT.md)。
 
@@ -50,7 +51,8 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 | `assets/Scripts/Rules/` | 数据、基础版卡牌与板块、合法行动、行动队列、计分 |
 | `assets/Scripts/WhiteCastleApp.cs` | 桌面、玩家、图片、触控、动效、撤销 |
 | `assets/Scripts/WhiteCastleMenus.cs` | 主页、选择、计分、排行、回放 |
-| `assets/Scripts/WhiteCastleHistory.cs` | JSON 快照、原子保存、备份与校验 |
+| `assets/Scripts/WhiteCastleBoardActions.cs` | 版图高亮、行动热点、家臣选择、辅助操作分类 |
+| `assets/Scripts/WhiteCastleHistory.cs` | JSON 快照、刷盘保存、备份与校验 |
 | `assets/Scripts/WhiteCastlePhysicalLayout.cs` | 65 寸默认尺寸、统一缩放滑块、碰撞上限、恢复与持久化 |
 | `assets/Scripts/Tabletop/` | 从参考包移植的通用交互组件 |
 | `assets/Editor/WhiteCastleProject.cs` | 场景、导入设置、原生验证与构建 |
