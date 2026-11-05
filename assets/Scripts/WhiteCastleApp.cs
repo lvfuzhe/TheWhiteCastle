@@ -14,7 +14,7 @@ namespace WhiteCastle
         public Match Recording { get; private set; }
         public bool IsReplay { get { return replay!=null; } }
         public int ReplayIndex { get; private set; }
-        RectTransform root,home,table,board,actions,overlay,flightLayer,inspectLayer;
+        RectTransform root,home,table,board,actions,overlay,flightLayer,inspectLayer,draftLayer;
         RectTransform[] seats=new RectTransform[4];
         readonly Dictionary<string,Sprite> sprites=new Dictionary<string,Sprite>();
         readonly Dictionary<int,RectTransform> dieRects=new Dictionary<int,RectTransform>();
@@ -62,6 +62,7 @@ namespace WhiteCastle
             // Menus retain their authoring coordinates; the actual canvas and game table are native 4K.
             home=Rect(root,"Home",Vector2.zero,new Vector2(1920,1080));home.localScale=Vector3.one*2;
             table=Rect(root,"Table",Vector2.zero,new Vector2(3840,2160));
+            draftLayer=Rect(root,"StartingCardsLayer",Vector2.zero,new Vector2(3840,2160));
             flightLayer=Rect(root,"Flights",Vector2.zero,new Vector2(3840,2160));motion=flightLayer.gameObject.AddComponent<TabletopMotion>();motion.Configure(null);
             inspectLayer=Rect(root,"LongPressDetails",Vector2.zero,new Vector2(1920,1080));
             inspectLayer.localScale=Vector3.one*2;
@@ -80,6 +81,7 @@ namespace WhiteCastle
             }
             if(Input.GetKeyDown(KeyCode.Escape)) { if(overlay.childCount>0) CloseOverlay();else if(table.gameObject.activeSelf) ShowSettings(); }
         }
+        void LateUpdate() {UpdateDraftPopupPose();}
         void OnApplicationPause(bool paused) { if(paused) SaveProgress(); }
         void OnApplicationQuit() { SaveProgress(); }
         void SaveProgress()
@@ -118,9 +120,9 @@ namespace WhiteCastle
         {
             var rect=Box(parent,"Button_"+text,position,size,color??new Color(.16f,.26f,.27f));
             var button=rect.gameObject.AddComponent<Button>();button.interactable=enabled;
-            var colors=button.colors;colors.highlightedColor=new Color(1,.87f,.60f);colors.pressedColor=new Color(.7f,.85f,.83f);colors.disabledColor=new Color(.3f,.35f,.35f,.55f);button.colors=colors;
-            var label=Label(rect,text,Vector2.zero,size-new Vector2(12,6),Mathf.Min(20,Mathf.FloorToInt((size.y-6)*.63f)));label.color=enabled?paper:muted;
-            button.onClick.AddListener(()=>{if(!motion.IsBusy) action();});return button;
+            var colors=button.colors;colors.highlightedColor=new Color(1,.87f,.60f);colors.pressedColor=new Color(.7f,.85f,.83f);colors.disabledColor=colors.normalColor;button.colors=colors;
+            Label(rect,text,Vector2.zero,size-new Vector2(12,6),Mathf.Min(20,Mathf.FloorToInt((size.y-6)*.63f)));
+            button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy) action();});return button;
         }
         void Clear(Transform transform)
         {
@@ -128,7 +130,7 @@ namespace WhiteCastle
         }
         void ShowHome()
         {
-            motion.DiscardImmediately();replayPlaying=false;replay=null;Clear(table);Clear(overlay);Clear(inspectLayer);Clear(home);
+            motion.DiscardImmediately();replayPlaying=false;replay=null;Clear(table);Clear(overlay);Clear(inspectLayer);Clear(home);ClearDraftPopup();
             gestures.Clear();seatPulses.Clear();home.gameObject.SetActive(true);table.gameObject.SetActive(false);
             Image(home,"Logo","Bga/original/img/twc-logo",new Vector2(0,340),new Vector2(640,210));
             Label(home,"姬路城",new Vector2(0,205),new Vector2(700,80),48,accent);
@@ -158,6 +160,7 @@ namespace WhiteCastle
         }
         void BuildTable()
         {
+            draftOwner=-1;draftShown=true;ClearDraftPopup();
             home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
             int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
             board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,MainHeightMm*BoardUnitsPerMm),Color.white);
@@ -184,8 +187,9 @@ namespace WhiteCastle
         static readonly Vector2[] slotPoints={new Vector2(549,549),new Vector2(877,549),new Vector2(1207,549),new Vector2(609,396),new Vector2(940,396),new Vector2(1240,722),new Vector2(1382,722),new Vector2(420,710)};
         void Refresh()
         {
-            Clear(board);Clear(inspectLayer);actions=null;dieRects.Clear();spaceRects.Clear();cardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
+            Clear(board);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();cardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
             var s=Game.State;var choices=IsReplay?new List<Choice>():Game.Choices();
+            if(s.phase==Phase.Draft && draftOwner!=s.active) {draftOwner=s.active;draftShown=true;}
             Image(board,"BoardArt","Bga/original/img/twc-main-board",Vector2.zero,board.sizeDelta);
             for(int i=0;i<2;i++)
             {
@@ -204,9 +208,9 @@ namespace WhiteCastle
                     var sprite=Image(board,"BridgeDie_"+die.id,"Bga/components/base/dice/"+Catalog.Colors[c]+"-"+die.value,pos,BoardSizeMm(DieSideMm,DieSideMm));
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
-                    var button=sprite.gameObject.AddComponent<Button>();button.interactable=enabled;
-                    button.onClick.AddListener(()=>{if(!motion.IsBusy){selectedDie=die.id;Refresh();}});
-                    Glow(sprite.rectTransform,enabled && (selectedDie<0 || selectedDie==die.id));Relay(sprite.rectTransform,board);
+                    var button=sprite.gameObject.AddComponent<Button>();button.transition=Selectable.Transition.None;button.interactable=enabled;
+                    button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy){selectedDie=die.id;Refresh();}});
+                    Glow(sprite.rectTransform,enabled);Relay(sprite.rectTransform,board);
                 }
                 for(int side=0;side<2;side++)
                 {
@@ -238,7 +242,7 @@ namespace WhiteCastle
             {
                 int target=i;var point=BoardPoint(slotPoints[i].x,slotPoints[i].y);
                 var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
-                var slot=Button(board,"",point,new Vector2(42,42),()=>Choose(option.id),option!=null,new Color(.10f,.18f,.17f,.40f));
+                var slot=Button(board,"",point,new Vector2(42,42),()=>Choose(option.id),option!=null,Color.clear);
                 spaceRects[i]=(RectTransform)slot.transform;Glow((RectTransform)slot.transform,option!=null);Relay((RectTransform)slot.transform,board);
                 var space=s.spaces[i];
                 if(space.dice.Count>0)
@@ -300,7 +304,7 @@ namespace WhiteCastle
             {
                 int target=8+index*3+c;var space=s.spaces[target];
                 var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
-                var button=Button(seat,"",PlayerPoint(675,285+c*190),PlayerSizeMm(20,20),()=>Choose(option.id),option!=null,new Color(1,1,1,.04f));
+                var button=Button(seat,"",PlayerPoint(675,285+c*190),PlayerSizeMm(20,20),()=>Choose(option.id),option!=null,Color.clear);
                 spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null);
                 if(space.dice.Count>0)
                 {var die=space.dice.Last();Image(button.transform,"DomainDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,PlayerSizeMm(DieSideMm,DieSideMm));}

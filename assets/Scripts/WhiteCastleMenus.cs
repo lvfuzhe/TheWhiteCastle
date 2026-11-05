@@ -30,7 +30,7 @@ namespace WhiteCastle
         void RefreshActions(List<Choice> choices)
         {
             var s=Game.State;
-            string prompt=s.phase==Phase.Finished?"对局结束":s.tasks.Count>0?Catalog.Describe(s.tasks[0]):s.phase==Phase.Draft?"在主版图选择起始组合":s.placed?"行动完成，可自由兑换或确认回合":selectedDie<0?"点击桥梁两端的骰子":"点击版图上高亮的落骰位置";
+            string prompt=s.phase==Phase.Finished?"对局结束":s.tasks.Count>0?Catalog.Describe(s.tasks[0]):s.phase==Phase.Draft?"选择个人版图上方的起始组合":s.placed?"行动完成，可自由兑换或确认回合":selectedDie<0?"点击桥梁两端的骰子":"点击版图上高亮的落骰位置";
             if(s.tasks.Count>0)
             {
                 switch(s.tasks[0].kind)
@@ -53,10 +53,12 @@ namespace WhiteCastle
             Label(actions,message,new Vector2(0,48),new Vector2(1010,44),24,accent);
             RefreshActionButtons(actions,s.active,choices);
             var auxiliary=choices.Where(IsAuxiliaryChoice).ToList();
-            var viewport=Box(actions,"AuxiliaryActions",new Vector2(-140,-32),new Vector2(730,60),Color.clear);
-            viewport.gameObject.AddComponent<RectMask2D>();
+            var viewport=Box(actions,"AuxiliaryActions",new Vector2(-140,-32),new Vector2(730,60),Color.white);
+            // Stencil clipping follows the panel transform, including top seats at 180 degrees.
+            viewport.gameObject.AddComponent<Mask>().showMaskGraphic=false;
             var scroll=viewport.gameObject.AddComponent<ScrollRect>();scroll.vertical=false;scroll.horizontal=true;scroll.movementType=ScrollRect.MovementType.Clamped;
             var items=new List<Tuple<string,string,Action>>();
+            if(choices.Any(x=>x.id.StartsWith("draft:"))) items.Add(Tuple.Create("draft-toggle",draftShown?"隐藏起始选牌":"显示起始选牌",(Action)(()=>{draftShown=!draftShown;Refresh();})));
             foreach(var choice in auxiliary) {var option=choice;items.Add(Tuple.Create(option.id,option.label,(Action)(()=>Choose(option.id))));}
             if(choices.Any(x=>x.id.StartsWith("trade:"))) items.Add(Tuple.Create("trade-ui","自由行动",(Action)ShowTrades));
             if(selectedDie>=0 && !s.placed && s.tasks.Count==0) items.Add(Tuple.Create("cancel-die","取消选骰",(Action)(()=>{selectedDie=-1;Refresh();})));
@@ -71,7 +73,8 @@ namespace WhiteCastle
                 float w=Mathf.Clamp(item.Item2.Length*24+24,128,330);
                 var button=Button(content,item.Item2,new Vector2(x+w*.5f,0),new Vector2(w,48),item.Item3);
                 auxiliaryChoiceButtons[item.Item1]=button;
-                var rect=(RectTransform)button.transform;rect.anchorMin=rect.anchorMax=new Vector2(0,.5f);x+=w+8;
+                var rect=(RectTransform)button.transform;rect.anchorMin=rect.anchorMax=new Vector2(0,.5f);rect.anchoredPosition=new Vector2(x+w*.5f,0);x+=w+8;
+                Glow(rect,true);
             }
             if(!string.IsNullOrEmpty(notice) || !string.IsNullOrEmpty(History.Error))
                 Label(actions,string.IsNullOrEmpty(notice)?History.Error:notice,new Vector2(0,8),new Vector2(1000,27),16,accent);
@@ -79,8 +82,9 @@ namespace WhiteCastle
         void RefreshActionButtons(RectTransform controls,int player,List<Choice> choices)
         {
             bool active=!IsReplay && Game.State.active==player;
-            Button(controls,"撤销",new Vector2(318,-32),new Vector2(118,52),Undo,active && Recording.frames.Count>1);
-            Button(controls,"确认",new Vector2(448,-32),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
+            var undo=Button(controls,"撤销",new Vector2(318,-32),new Vector2(118,52),Undo,active && Recording.frames.Count>1);
+            var confirm=Button(controls,"确认",new Vector2(448,-32),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
+            Glow((RectTransform)undo.transform,undo.interactable);Glow((RectTransform)confirm.transform,confirm.interactable);
         }
         RectTransform Modal(string title,Vector2? size=null)
         {
@@ -236,18 +240,42 @@ namespace WhiteCastle
             string output=ValidationPath();Directory.CreateDirectory(output);
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
+            bool topRewardsVerified=false;
             for(int count=2;count<=4;count++)
             {
-                StartGame(count,2026+count);yield return null;
+                StartGame(count,2026+count);yield return new WaitForEndOfFrame();
+                ValidateDraftPopup();ValidateNormalDice();
+                string beforeToggle=JsonUtility.ToJson(Game.State);int toggleFrames=Recording.frames.Count;
+                auxiliaryChoiceButtons["draft-toggle"].onClick.Invoke();
+                if(draftPopup!=null || boardChoiceButtons.Keys.Any(k=>k.StartsWith("draft:"))) throw new Exception("Smoke: hiding starting cards left active card targets");
+                auxiliaryChoiceButtons["draft-toggle"].onClick.Invoke();yield return new WaitForEndOfFrame();ValidateDraftPopup();
+                if(beforeToggle!=JsonUtility.ToJson(Game.State) || toggleFrames!=Recording.frames.Count) throw new Exception("Smoke: popup visibility changed game state");
+                if(count==4)
+                {
+                    ApplySizeScale(.75f);seats[Game.State.active].localRotation*=Quaternion.Euler(0,0,15);
+                    seats[Game.State.active].anchoredPosition+=new Vector2(20,10);ValidateDraftPopup();
+                    ResetTableLayout();RestoreDefaultSize();ValidateDraftPopup();
+                }
                 CaptureValidation(Path.Combine(output,"draft-"+count+".png"));yield return new WaitForSeconds(.2f);
                 while(Game.State.phase==Phase.Draft)
                 {
-                    var c=Game.Choices().First(x=>!x.id.StartsWith("trade:"));InvokeTableChoice(c);
+                    var c=Game.Choices().First(x=>!x.id.StartsWith("trade:"));
+                    if(c.id.StartsWith("draft:")) {yield return new WaitForEndOfFrame();ValidateDraftPopup();}
+                    bool top=Mathf.Abs(Mathf.DeltaAngle(0,seats[Game.State.active].localEulerAngles.z))>170;
+                    if(top && IsAuxiliaryChoice(c))
+                    {
+                        yield return new WaitForEndOfFrame();ValidateButtonRaycast(auxiliaryChoiceButtons[c.id]);
+                        if(!topRewardsVerified) {CaptureValidation(Path.Combine(output,"draft-top-rewards.png"));yield return null;}
+                        topRewardsVerified=true;
+                    }
+                    else if(top && c.id.StartsWith("draft:")) {CaptureValidation(Path.Combine(output,"draft-top.png"));yield return null;}
+                    InvokeTableChoice(c);
                     while(motion.IsBusy) yield return null;
                 }
                 if(gestures.Any(g=>!g.IsPlacementValid())) throw new Exception("Smoke: default blocks overlap");
-                Refresh();ValidatePhysicalGeometry();ValidateEmbeddedActions();yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
+                Refresh();ValidatePhysicalGeometry();ValidateEmbeddedActions();yield return new WaitForSeconds(.3f);ValidateNormalDice();CaptureValidation(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
             }
+            if(!topRewardsVerified) throw new Exception("Smoke: top-player draft rewards were not exercised");
             string beforeScaling=JsonUtility.ToJson(Game.State);int beforeFrames=Recording.frames.Count;
             var positions=sizeRegions.Select(r=>r.anchoredPosition).ToArray();
             var rotations=sizeRegions.Select(r=>r.localRotation).ToArray();

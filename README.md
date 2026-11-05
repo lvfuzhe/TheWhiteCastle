@@ -27,6 +27,7 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 - 三轮九回合、起始组合逆序选择、双人牌库、桥梁两端取骰、灯笼、点差钱币、叠骰和颜色限制。
 - 家臣、园丁、武士、行动牌交换、个人领地、水井、自由兑换、跨季自选支付和轮末结算；连锁行动及收益顺序可选。
 - 合法行动及当前玩家闪烁，区块拖拽和旋转矩形碰撞，双指旋转 / 双指轻点转向，长按卡牌，骰子 / 棋子 / 抽牌 / 翻面动效。
+- 骰子和不可选行动保持原样显示，以闪烁边框标记可选项。起始选牌从当前玩家个人版图正上方弹出，卡牌保持 44×68 mm，与玩家同向并随其移动 / 旋转 / 缩放；操作栏提供显示 / 隐藏入口。
 - 个人面板顶部使用 BGA 式横向操作栏，包含当前提示、自由行动、收益选择和撤销 / 确认，随玩家区整体移动、旋转和缩放；取骰、落骰及执行动作通过版图上的高亮位置操作。
 - 钱币与红扇子分数按 BGA 坐标并排显示在大名印图标右侧，姓名显示在右上角旗帜区域；个人区移除灯笼弹窗、成员数量、大名印计数及顶部影响力文字。
 - 独立确定性规则层、深拷贝快照、合法命令校验、JSON 刷盘写入与备份恢复。
@@ -52,6 +53,7 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 | `assets/Scripts/WhiteCastleApp.cs` | 桌面、玩家、图片、触控、动效、撤销 |
 | `assets/Scripts/WhiteCastleMenus.cs` | 主页、选择、计分、排行、回放 |
 | `assets/Scripts/WhiteCastleBoardActions.cs` | 版图高亮、行动热点、家臣选择、辅助操作分类 |
+| `assets/Scripts/WhiteCastleDraftPopup.cs` | 起始选牌浮层、同尺寸与朝向、跟随定位、显隐 |
 | `assets/Scripts/WhiteCastleHistory.cs` | JSON 快照、刷盘保存、备份与校验 |
 | `assets/Scripts/WhiteCastlePhysicalLayout.cs` | 65 寸默认尺寸、统一缩放滑块、碰撞上限、恢复与持久化 |
 | `assets/Scripts/Tabletop/` | 从参考包移植的通用交互组件 |

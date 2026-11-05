@@ -20,6 +20,9 @@
 | 65 寸原生 4K 物理布局 | 2 / 3 / 4 人默认保持 1:1；尺寸滑块控制所有区域，主版图 / 卡牌共用比例，中心和旋转不变 |
 | 尺寸缩放 | 单一滑块与恢复默认；超过 100% 的放大受区域碰撞限制；移近 / 移远 / 旋转改变上限；边界停止、恢复、保存及规则状态不变 |
 | BGA 式个人面板 | 顶部横向辅助栏、版图取骰 / 落骰 / 执行动作、栏内收益选择与撤销 / 确认通过完整四人局实际按钮验证；钱币 / 红扇子分数位于大名印右侧，姓名位于右上角旗帜区域 |
+| 正常显示与可选提示 | 桥梁骰子关闭状态调色，不可选按钮保留正常颜色 / 透明度，合法骰子及辅助操作通过闪烁边框标记 |
+| 顶部玩家收益按钮 | 以 stencil Mask 替换旋转区域的 RectMask2D；2 / 3 / 4 人起始选择中核对顶部收益按钮未裁掉，实际射线命中检查通过 |
+| 起始选牌浮层 | 44×68 mm 卡牌在当前玩家区域正上方、按同一朝向弹出；显隐不改局面或帧数；旋转 / 移动 / 缩放跟随及卡面真实点击命中通过 |
 | 参考框架扩展 | 15 组功能、16 个运行时源码；参考 ZIP、索引、清单、哈希验证通过 |
 | 原生持久化与回放 | 完整四人局、JSON 保存 / 读回、终局计分、跳步、只读保护通过 |
 
@@ -38,6 +41,7 @@
 - `Builds/Validation/smoke-result.txt`：运行检查结果。
 - `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：已人工查看代表截图并修正列表、字体和布局。
 - `Builds/Validation/table-4-scaled.png`、`size-scaling.png`、`physical-layout-*.json`：尺寸缩放截图 / 几何结果。
+- `Builds/Validation/draft-top.png`、`draft-top-rewards.png`：顶部玩家起始选牌浮层及收益按钮显示检查。
 - `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。
 - `Builds/Validation/History/`：隔离测试存档，不使用正式玩家存档。
 

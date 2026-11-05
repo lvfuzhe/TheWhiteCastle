@@ -24,7 +24,7 @@ namespace WhiteCastle
         }
         Button BoardAction(Choice choice,RectTransform parent,Vector2 position,Vector2 size,string text="")
         {
-            var button=Button(parent,text,position,size,()=>Choose(choice.id),true,new Color(.95f,.76f,.25f,.12f));
+            var button=Button(parent,text,position,size,()=>Choose(choice.id),true,Color.clear);
             button.name="BoardAction_"+choice.id;boardChoiceButtons[choice.id]=button;
             Glow((RectTransform)button.transform,true);
             var owner=gestures.First(g=>parent==g.transform || parent.IsChildOf(g.transform));
@@ -64,21 +64,8 @@ namespace WhiteCastle
         {
             if(IsReplay) return;
             var s=Game.State;int player=s.active;
-            // The initial resource/action pairs are selected directly on the main board.
             var drafts=choices.Where(c=>c.id.StartsWith("draft:")).ToArray();
-            if(drafts.Length>0)
-            {
-                var tray=Box(board,"StartingCombinations",Vector2.zero,board.sizeDelta*new Vector2(.94f,.84f),panel);
-                Label(tray,"选择起始资源与行动牌",new Vector2(0,tray.rect.height*.5f-22),new Vector2(700,38),24,accent);
-                float w=(tray.rect.width-24)/drafts.Length;
-                for(int i=0;i<drafts.Length;i++)
-                {
-                    int index=int.Parse(drafts[i].id.Split(':')[1]);
-                    var pair=BoardAction(drafts[i],tray,new Vector2((i-(drafts.Length-1)*.5f)*w,-8),new Vector2(w-8,tray.rect.height-66));
-                    Image(pair.transform,"Resources",drafts[i].asset,new Vector2(0,70),BoardSizeMm(CardWidthMm,CardHeightMm));
-                    Image(pair.transform,"StartingAction",Catalog.Cards[s.draftActions[index]].Asset,new Vector2(0,-70),BoardSizeMm(CardWidthMm,CardHeightMm));
-                }
-            }
+            if(drafts.Length>0 && draftShown) BuildDraftPopup(drafts);
             foreach(var choice in choices)
             {
                 var parts=choice.id.Split(':');int index;
