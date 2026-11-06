@@ -21,6 +21,7 @@ namespace WhiteCastle
         readonly Dictionary<int,RectTransform> dieRects=new Dictionary<int,RectTransform>();
         readonly Dictionary<int,RectTransform> spaceRects=new Dictionary<int,RectTransform>();
         readonly Dictionary<int,RectTransform> cardRects=new Dictionary<int,RectTransform>();
+        readonly Dictionary<int,List<RectTransform>> lanternCardRects=new Dictionary<int,List<RectTransform>>();
         readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
         readonly List<TabletopBoardPulse> seatPulses=new List<TabletopBoardPulse>();
         TMP_FontAsset font;
@@ -209,7 +210,7 @@ namespace WhiteCastle
         static readonly Vector2[] slotPoints={new Vector2(549,549),new Vector2(877,549),new Vector2(1207,549),new Vector2(609,396),new Vector2(940,396),new Vector2(1240,722),new Vector2(1382,722),new Vector2(420,710)};
         void Refresh()
         {
-            Clear(board);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();cardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
+            Clear(board);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();cardRects.Clear();lanternCardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
             var s=Game.State;var choices=IsReplay?new List<Choice>():Game.Choices();
             if(s.phase==Phase.Draft && draftOwner!=s.active) {draftOwner=s.active;draftShown=true;}
             Image(board,"BoardArt","Bga/original/img/twc-main-board",Vector2.zero,board.sizeDelta);
@@ -322,6 +323,17 @@ namespace WhiteCastle
                 var card=Image(seat,"ActionCard",actionCard.Asset,PlayerPoint(1535,475),PlayerSizeMm(CardWidthMm,CardHeightMm));cardRects[10+index]=card.rectTransform;
                 HoldCard(card.rectTransform,actionCard.Asset,"个人领地行动牌");
             }
+            var lanternAssets=new List<string>();
+            if(p.startingResource>0)
+                lanternAssets.Add("Bga/cards/base/starting-resources/"+p.startingResource.ToString("00")+"-front");
+            lanternAssets.AddRange(p.lanternCards.Where(id=>Catalog.Cards.ContainsKey(id)).Select(id=>Catalog.Cards[id].Asset));
+            var lanternRects=new List<RectTransform>();lanternCardRects[index]=lanternRects;
+            for(int cardIndex=0;cardIndex<lanternAssets.Count;cardIndex++)
+            {
+                float x=670+(cardIndex-(lanternAssets.Count-1)*.5f)*28;
+                var lanternCard=Image(seat,"LanternCard_"+cardIndex,lanternAssets[cardIndex],PlayerPoint(x,835),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                lanternRects.Add(lanternCard.rectTransform);HoldCard(lanternCard.rectTransform,lanternAssets[cardIndex],"灯笼收益卡牌 "+(cardIndex+1));
+            }
             for(int c=0;c<3;c++)
             {
                 int target=8+index*3+c;var space=s.spaces[target];
@@ -395,12 +407,28 @@ namespace WhiteCastle
             if(IsReplay || motion.IsBusy) return;
             var old=Game.State.Copy();RectTransform source=null;
             if(id.StartsWith("place:")) dieRects.TryGetValue(int.Parse(id.Split(':')[1]),out source);
+            RectTransform draftCardSource=null;string draftCardAsset=null;
+            if(id.StartsWith("draft:"))
+            {
+                int draftIndex=int.Parse(id.Split(':')[1]);
+                if(draftIndex>=0 && draftIndex<draftCardRects.Count/2)
+                {
+                    draftCardSource=draftCardRects[draftIndex*2];
+                    draftCardAsset="Bga/cards/base/starting-resources/"+old.draftResources[draftIndex].ToString("00")+"-front";
+                }
+            }
             RectTransform anchor=null;
             if(source!=null)
             {
                 float units=PhysicalUnits;
                 anchor=Rect(flightLayer,"FlightSource",flightLayer.InverseTransformPoint(source.position),new Vector2(DieSideMm,DieSideMm)*units);
                 anchor.rotation=source.rotation;
+            }
+            RectTransform draftAnchor=null;
+            if(draftCardSource!=null)
+            {
+                draftAnchor=Rect(flightLayer,"DraftCardFlightSource",flightLayer.InverseTransformPoint(draftCardSource.position),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                draftAnchor.rotation=draftCardSource.rotation;
             }
             try
             {
@@ -412,7 +440,7 @@ namespace WhiteCastle
                     if(spaceRects.TryGetValue(int.Parse(parts[2]),out destination))
                         motion.Fly(Sprite("Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value),anchor,destination,PhysicalTargetSize(destination,DieSideMm,DieSideMm));
                 }
-                AnimateCards(old);
+                AnimateCards(old,draftAnchor,draftCardAsset);
                 AnimateMembers(old);
                 if(Game.State.phase==Phase.Finished) {History.Save(Recording,false);History.Save(Recording);finishedSaved=true;ShowScores();}
                 else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
@@ -420,21 +448,32 @@ namespace WhiteCastle
             catch(Exception e) {notice=e.Message;Debug.LogException(e);Refresh();}
             finally {if(anchor!=null) Destroy(anchor.gameObject);}
         }
-        void AnimateCards(State old)
+        void AnimateCards(State old,RectTransform draftAnchor=null,string draftAsset=null)
         {
             int player=old.active;var current=Game.State.players[player];
+            if(draftAnchor!=null && current.startingResource>0 && old.players[player].startingResource==0 &&
+                lanternCardRects.TryGetValue(player,out var draftLanterns) && draftLanterns.Count>0)
+            {
+                var draftTarget=draftLanterns[0];var targetImage=draftTarget.GetComponent<Image>();targetImage.enabled=false;
+                motion.Fly(Sprite(draftAsset),draftAnchor,draftTarget,draftTarget.sizeDelta,landed:()=>{targetImage.enabled=true;Destroy(draftAnchor.gameObject);});
+            }
             if(current.actionCard==0 || current.actionCard==old.players[player].actionCard) return;
             RectTransform target;if(!cardRects.TryGetValue(10+player,out target)) return;
             int room=Array.IndexOf(old.rooms,current.actionCard);RectTransform source;
             if(room>=0 && cardRects.TryGetValue(room,out source))
             {
                 int previous=old.players[player].actionCard;
-                if(previous!=0)
+                if(previous!=0 && current.lanternCards.Count>old.players[player].lanternCards.Count &&
+                    lanternCardRects.TryGetValue(player,out var lanterns))
                 {
                     var oldCard=Catalog.Cards[previous];
-                    var lantern=Rect(seats[player],"LanternFlightTarget",PlayerPoint(670,835),PlayerSizeMm(CardWidthMm,CardHeightMm));
-                    motion.Fly(Sprite("Bga/cards/base/"+oldCard.family+"/shared-back"),target,lantern,lantern.sizeDelta,flip:true,
-                        back:Sprite(oldCard.Asset),landed:()=>{if(lantern!=null)Destroy(lantern.gameObject);});
+                    int lanternIndex=(current.startingResource>0?1:0)+current.lanternCards.Count-1;
+                    if(lanternIndex<lanterns.Count)
+                    {
+                        var lantern=lanterns[lanternIndex];var lanternImage=lantern.GetComponent<Image>();lanternImage.enabled=false;
+                        motion.Fly(Sprite("Bga/cards/base/"+oldCard.family+"/shared-back"),target,lantern,lantern.sizeDelta,flip:true,
+                            back:Sprite(oldCard.Asset),landed:()=>{lanternImage.enabled=true;});
+                    }
                 }
                 motion.Fly(Sprite(Catalog.Cards[current.actionCard].Asset),source,target,target.sizeDelta,flip:true,back:Sprite("Bga/cards/base/"+Catalog.Cards[current.actionCard].family+"/shared-back"));
                 var deck=Rect(board,"DeckFlightSource",BoardPoint(room<3?430:495,room<3?565:400),BoardSizeMm(CardWidthMm,CardHeightMm));

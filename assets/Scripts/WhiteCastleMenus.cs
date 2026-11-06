@@ -269,6 +269,12 @@ namespace WhiteCastle
                 if(points==null || points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
                     points.anchoredPosition.x<=((RectTransform)coin).anchoredPosition.x || name==null || name.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].name)
                     throw new Exception("Smoke: BGA coin, red-fan score or player name display is invalid");
+                int lanternCount=(Game.State.players[p].startingResource>0?1:0)+Game.State.players[p].lanternCards.Count;
+                for(int cardIndex=0;cardIndex<lanternCount;cardIndex++)
+                    if(seat.Find("LanternCard_"+cardIndex)==null)
+                        throw new Exception("Smoke: lantern reward card is missing from the player lantern area");
+                if(seat.GetComponentsInChildren<RectTransform>(true).Count(x=>x.name.StartsWith("LanternCard_"))!=lanternCount)
+                    throw new Exception("Smoke: lantern area card count does not match the game state");
             }
         }
         IEnumerator Smoke()
