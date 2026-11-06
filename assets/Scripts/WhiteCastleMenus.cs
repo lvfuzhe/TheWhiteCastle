@@ -269,13 +269,13 @@ namespace WhiteCastle
                 if(points==null || points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
                     points.anchoredPosition.x<=((RectTransform)coin).anchoredPosition.x || name==null || name.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].name)
                     throw new Exception("Smoke: BGA coin, red-fan score or player name display is invalid");
-                int lanternCount=(Game.State.players[p].startingResource>0?1:0)+Game.State.players[p].lanternCards.Count;
+                int lanternCount=(HasStartingLantern(Game.State.players[p].startingResource)?1:0)+Game.State.players[p].lanternCards.Count;
                 for(int cardIndex=0;cardIndex<lanternCount;cardIndex++)
                 {
                     var lanternCard=seat.Find("LanternCard_"+cardIndex) as RectTransform;
                     if(lanternCard==null)
                         throw new Exception("Smoke: lantern reward card is missing from the player lantern area");
-                    if(Mathf.Abs(Mathf.DeltaAngle(-90,lanternCard.localEulerAngles.z))>.01f ||
+                    if(Mathf.Abs(Mathf.DeltaAngle(90,lanternCard.localEulerAngles.z))>.01f ||
                         Vector2.Distance(lanternCard.anchoredPosition,LanternCardPoint(cardIndex))>.1f)
                         throw new Exception("Smoke: lantern cards do not use the BGA rotated stacked layout");
                     var image=lanternCard.GetComponent<Image>();
