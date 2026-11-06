@@ -363,13 +363,13 @@ namespace WhiteCastle
             text.fontStyle=FontStyles.Bold;text.outlineColor=ink;text.outlineWidth=.16f;
         }
         static bool HasStartingLantern(int resource)
-        { return resource==1 || resource==4 || resource==7; }
+        { return resource>0; }
         static string StartingResourceLanternAsset(int resource)
         { return "Bga/cards/base/starting-resources/"+(resource<=3?"pearl":resource<=6?"iron":"food")+"-back"; }
         static string LanternCardAsset(int cardId)
         { var card=Catalog.Cards[cardId];return "Bga/cards/base/"+card.family+"/shared-back"; }
         Vector2 LanternCardPoint(int index)
-        { return PlayerPoint(503.75f+140f*index,961.25f); }
+        { return PlayerPoint(503.75f+CardHeightMm*PlayerUnitsPerMm+140f*index,961.25f); }
         void Relay(RectTransform child,RectTransform owner)
         {
             if(child.GetComponent<TabletopBoardGesture>()!=null) return;
