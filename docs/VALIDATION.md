@@ -1,6 +1,6 @@
 # 验证记录
 
-日期：2026-11-05（Asia/Shanghai）。
+日期：2026-11-06（Asia/Shanghai）。
 
 ## 已执行
 
@@ -20,6 +20,8 @@
 | 65 寸原生 4K 物理布局 | 2 / 3 / 4 人默认保持 1:1；尺寸滑块控制所有区域，主版图 / 卡牌共用比例，中心和旋转不变 |
 | 尺寸缩放 | 单一滑块与恢复默认；超过 100% 的放大受区域碰撞限制；移近 / 移远 / 旋转改变上限；边界停止、恢复、保存及规则状态不变 |
 | BGA 式个人面板 | 顶部横向辅助栏、版图取骰 / 落骰 / 执行动作、栏内收益选择与撤销 / 确认通过完整四人局实际按钮验证；钱币 / 红扇子分数位于大名印右侧，姓名位于右上角旗帜区域 |
+| 4K 文字渲染 | PASS：Noto Sans CJK TextMeshPro 动态 SDFAA 多图集、界面字符覆盖和字体重新加载检查；所有代码生成的 UI 文字已替换，运行时检查无旧版 Text 组件 |
+| 4K 截图验收 | PASS：3840×2160 RenderTexture 直接绘制并读回；核对首页、2 / 3 / 4 人、顶部玩家、75% 缩放、终局和回放截图尺寸及文字细节，无插值放大 |
 | 正常显示与可选提示 | 桥梁骰子关闭状态调色，不可选按钮保留正常颜色 / 透明度，合法骰子及辅助操作通过闪烁边框标记 |
 | 顶部玩家收益按钮 | 以 stencil Mask 替换旋转区域的 RectMask2D；2 / 3 / 4 人起始选择中核对顶部收益按钮未裁掉，实际射线命中检查通过 |
 | 起始选牌浮层 | 44×68 mm 卡牌在当前玩家区域正上方、按同一朝向弹出；显隐不改局面或帧数；旋转 / 移动 / 缩放跟随及卡面真实点击命中通过 |
@@ -29,6 +31,8 @@
 | 原生持久化与回放 | 完整四人局、JSON 保存 / 读回、终局计分、跳步、只读保护通过 |
 
 构建和运行的最终日志未发现 C# 编译错误、缺失图片或运行异常。
+
+本次开发机显示器为 1920×1080，普通窗口高度受到桌面限制，故烟测使用独立的真实 4K 渲染目标；测试 Canvas 与指针射线使用同一相机，正文、字号、区域尺寸、旋转、Mask 和 SDF 材质保持实际 UI。正式运行仍使用原生 4K 全屏 Canvas。该检查验证 4K 像素输出，不代表已完成实体屏幕或 Android 实机验收。
 
 连续通过确定按钮保存时发现 Mono 在 Windows 上替换已有备份可能失败，已改为刷盘后重命名并保留 / 恢复前一份存档；实际按钮推进整局验证中未再出现保存失败。另模拟重命名中断、只剩备份文件，历史列表仍能发现并读回完整 220 帧。引擎对递归 `Effect.children` 类型仍有序列化深度提示，规则快照、保存读回和回放检查通过。
 
@@ -41,7 +45,7 @@
 - `Builds/Validation/unity-build.log`：原生验证与构建日志。
 - `Builds/Validation/player-smoke.log`：原生运行日志。
 - `Builds/Validation/smoke-result.txt`：运行检查结果。
-- `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：已人工查看代表截图并修正列表、字体和布局。
+- `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：3840×2160 原生截图，用于检查界面和字体边缘。
 - `Builds/Validation/table-4-scaled.png`、`size-scaling.png`、`physical-layout-*.json`：尺寸缩放截图 / 几何结果。
 - `Builds/Validation/draft-top.png`、`draft-top-rewards.png`：顶部玩家起始选牌浮层及收益按钮显示检查。
 - `Builds/Validation/inline-exchanges-top.png`：顶部玩家在个人操作栏内兑换并等待确定。

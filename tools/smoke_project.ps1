@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
 $logPath = Join-Path $outputDirectory 'player-smoke.log'
 $result = Join-Path $outputDirectory 'smoke-result.txt'
 if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result }
-$arguments = @('-whiteCastleSmoke','-screen-fullscreen','0','-screen-width','1920','-screen-height','1080','-logFile',('"' + $logPath + '"'))
+$arguments = @('-whiteCastleSmoke','-screen-fullscreen','0','-screen-width','3840','-screen-height','2160','-logFile',('"' + $logPath + '"'))
 $process = Start-Process -FilePath $executable -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru
 if (-not $process.WaitForExit(180000)) { Stop-Process -Id $process.Id; throw 'Player smoke timed out. See Builds/Validation/player-smoke.log.' }
 if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $result)) { throw "Smoke failed. See $logPath" }

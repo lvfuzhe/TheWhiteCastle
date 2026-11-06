@@ -5,6 +5,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TMPro;
 
 namespace WhiteCastle
 {
@@ -22,7 +23,7 @@ namespace WhiteCastle
         readonly Dictionary<int,RectTransform> cardRects=new Dictionary<int,RectTransform>();
         readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
         readonly List<TabletopBoardPulse> seatPulses=new List<TabletopBoardPulse>();
-        Font font;
+        TMP_FontAsset font;
         TabletopMotion motion;
         Sprite glowSprite;
         RectTransform inspectionSource;
@@ -45,18 +46,23 @@ namespace WhiteCastle
         void Awake()
         {
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke"))
+            {
                 History.OverrideDirectory=System.IO.Path.Combine(ValidationPath(),"History");
+                Application.logMessageReceived+=(message,stack,type)=>{if(type==LogType.Exception)Application.Quit(1);};
+            }
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
             LoadSizeSettings();
             Screen.orientation=ScreenOrientation.LandscapeLeft;
-            if(!Application.isEditor && Application.platform==RuntimePlatform.WindowsPlayer) Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);
-            font=Resources.Load<Font>("Fonts/ChineseUI");
-            if(font==null) font=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei","Noto Sans CJK SC","Arial"},24);
+            if(!Application.isEditor && Application.platform==RuntimePlatform.WindowsPlayer && !Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke"))
+                Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);
+            font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
+            if(font==null) throw new Exception("4K SDF UI font asset is missing");
             if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));
             var canvas=new GameObject("WhiteCastleCanvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             canvas.GetComponent<Canvas>().renderMode=RenderMode.ScreenSpaceOverlay;
             var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution=new Vector2(3840,2160);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
+            if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) PrepareValidationCanvas(canvas.GetComponent<Canvas>(),scaler);
             root=canvas.GetComponent<RectTransform>();
             Image(root,"Background","Bga/original/img/twc-background-dark",Vector2.zero,new Vector2(3840,2160)).preserveAspect=false;
             // Menus retain their authoring coordinates; the actual canvas and game table are native 4K.
@@ -111,10 +117,25 @@ namespace WhiteCastle
         {
             var rect=Rect(parent,name,position,size);var image=rect.gameObject.AddComponent<UnityEngine.UI.Image>();image.sprite=Sprite(asset);image.preserveAspect=true;image.raycastTarget=false;return image;
         }
-        Text Label(Transform parent,string text,Vector2 position,Vector2 size,int sizeFont=20,Color? color=null,TextAnchor align=TextAnchor.MiddleCenter)
+        TextMeshProUGUI Label(Transform parent,string text,Vector2 position,Vector2 size,int sizeFont=20,Color? color=null,TextAnchor align=TextAnchor.MiddleCenter)
         {
-            var rect=Rect(parent,"Text",position,size);var label=rect.gameObject.AddComponent<Text>();label.font=font;label.text=text;label.fontSize=sizeFont;
-            label.color=color??paper;label.alignment=align;label.raycastTarget=false;label.horizontalOverflow=HorizontalWrapMode.Wrap;label.verticalOverflow=VerticalWrapMode.Truncate;return label;
+            var rect=Rect(parent,"Text",position,size);var label=rect.gameObject.AddComponent<TextMeshProUGUI>();label.font=font;label.text=text;label.fontSize=sizeFont;
+            label.color=color??paper;label.alignment=TextAlignment(align);label.raycastTarget=false;label.enableWordWrapping=true;label.overflowMode=TextOverflowModes.Truncate;label.extraPadding=true;return label;
+        }
+        static TextAlignmentOptions TextAlignment(TextAnchor anchor)
+        {
+            switch(anchor)
+            {
+                case TextAnchor.MiddleLeft:return TextAlignmentOptions.MidlineLeft;
+                case TextAnchor.MiddleRight:return TextAlignmentOptions.MidlineRight;
+                case TextAnchor.UpperLeft:return TextAlignmentOptions.TopLeft;
+                case TextAnchor.UpperCenter:return TextAlignmentOptions.Top;
+                case TextAnchor.UpperRight:return TextAlignmentOptions.TopRight;
+                case TextAnchor.LowerLeft:return TextAlignmentOptions.BottomLeft;
+                case TextAnchor.LowerCenter:return TextAlignmentOptions.Bottom;
+                case TextAnchor.LowerRight:return TextAlignmentOptions.BottomRight;
+                default:return TextAlignmentOptions.Center;
+            }
         }
         Button Button(Transform parent,string text,Vector2 position,Vector2 size,Action action,bool enabled=true,Color? color=null)
         {
@@ -139,8 +160,9 @@ namespace WhiteCastle
             for(int i=0;i<playerCount;i++)
             {
                 int index=i;var fieldRect=Box(home,"PlayerName",new Vector2((i-(playerCount-1)*.5f)*240,-15),new Vector2(220,48),panel);
-                var field=fieldRect.gameObject.AddComponent<InputField>();var text=Label(fieldRect,names[i],Vector2.zero,new Vector2(195,42),22,clanColors[i]);
-                field.textComponent=text;field.characterLimit=12;field.text=names[i];field.onValueChanged.AddListener(x=>names[index]=x);
+                var field=fieldRect.gameObject.AddComponent<TMP_InputField>();var text=Label(fieldRect,names[i],Vector2.zero,new Vector2(195,42),22,clanColors[i]);
+                field.targetGraphic=fieldRect.GetComponent<Graphic>();field.textViewport=fieldRect;field.textComponent=text;field.characterLimit=12;field.pointSize=22;
+                field.text=names[i];field.onValueChanged.AddListener(x=>names[index]=x);
             }
             Button(home,"开始游戏",new Vector2(0,-115),new Vector2(440,70),()=>StartGame(playerCount),true,new Color(.39f,.29f,.14f));
             var saved=History.Autosave();
@@ -280,7 +302,7 @@ namespace WhiteCastle
             float nameWidth=Mathf.Clamp(p.name.Length*35+75,225,475),nameHeight=85;
             var nameplate=Box(seat,"PlayerName",PlayerPoint(1750-37.5f-nameWidth*.5f,37.5f+nameHeight*.5f),new Vector2(nameWidth,nameHeight),new Color(1,1,1,.7f));
             var nameText=Label(nameplate,p.name,Vector2.zero,new Vector2(nameWidth-40,nameHeight-15),35,Color.Lerp(clanColors[index],ink,.65f));
-            nameText.fontStyle=FontStyle.Bold;nameText.resizeTextForBestFit=true;nameText.resizeTextMinSize=20;nameText.resizeTextMaxSize=35;
+            nameText.fontStyle=FontStyles.Bold;nameText.enableAutoSizing=true;nameText.fontSizeMin=20;nameText.fontSizeMax=35;
             Color[] cubeColors={new Color(.91f,.72f,.26f),new Color(.42f,.51f,.56f),new Color(.93f,.91f,.78f)};
             for(int r=0;r<3;r++)
             {
@@ -324,7 +346,7 @@ namespace WhiteCastle
         {
             var image=Image(seat,name,"Bga/components/base/icons/"+icon,PlayerPoint(point.x,point.y),PlayerSizeMm(15,15));
             var text=Label(image.transform,""+value,Vector2.zero,PlayerSizeMm(15,15),Mathf.RoundToInt(7.2f*PlayerUnitsPerMm),Color.white);
-            text.fontStyle=FontStyle.Bold;var outline=text.gameObject.AddComponent<Outline>();outline.effectColor=ink;outline.effectDistance=new Vector2(4,-4);
+            text.fontStyle=FontStyles.Bold;text.outlineColor=ink;text.outlineWidth=.16f;
         }
         void Relay(RectTransform child,RectTransform owner)
         {

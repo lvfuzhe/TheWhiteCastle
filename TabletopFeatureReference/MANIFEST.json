@@ -3,8 +3,8 @@
   "package": "TabletopFeatureReference",
   "purpose": "Existing-source reference plus 65-inch native 4K physical-scale layout extension",
   "snapshot": "working_tree",
-  "created_at": "2026-11-04T14:10:15+08:00",
-  "git_head": "7b6fa111087c00168f2754f216ed97bf1ebecaaa",
+  "created_at": "2026-11-06T09:06:40+08:00",
+  "git_head": "4a6380aa5fd8cd80b79c09c99d98bc89db4c79a2",
   "engine_version": "m_EditorVersion: 2022.3.61t14\nm_EditorVersionWithRevision: 2022.3.61t14 (3a70663b70e0)\nm_TuanjieEditorVersion: 1.6.13",
   "requirement_groups": 15,
   "source_counts": {
@@ -237,8 +237,8 @@
       "path": "docs/PHYSICAL_SCALE_4K.md",
       "source": "docs/PHYSICAL_SCALE_4K.md",
       "kind": "documentation",
-      "size_bytes": 6946,
-      "sha256": "14e640724e7bae89217dcb89ffb184102924254e6d5b85676829dc9a2767f206"
+      "size_bytes": 8185,
+      "sha256": "81fe8c21874d95ed682a49233e47d5a9498fb2ea793d5474ad3517417792dc3b"
     },
     {
       "path": "docs/SPLENDOR_HISTORY.md",

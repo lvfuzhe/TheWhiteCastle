@@ -5,6 +5,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path -LiteralPath $EnginePath)) { throw "Engine not found. Pass -EnginePath: $EnginePath" }
+$resourceSetup = Join-Path $PSScriptRoot 'setup_textmeshpro_resources.py'
+python $resourceSetup --editor $EnginePath
+if ($LASTEXITCODE -ne 0) { throw 'TextMeshPro essential asset setup failed.' }
 $outputDirectory = Join-Path $projectRoot 'Builds/Validation'
 New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
 $method = if ($Target -eq 'Validate') { 'Validate' } else { "Build$Target" }

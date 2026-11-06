@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using TMPro;
 
 namespace WhiteCastle
 {
@@ -29,7 +30,7 @@ namespace WhiteCastle
             Glow((RectTransform)button.transform,true);
             var owner=gestures.First(g=>parent==g.transform || parent.IsChildOf(g.transform));
             Relay((RectTransform)button.transform,(RectTransform)owner.transform);
-            if(!string.IsNullOrEmpty(text)) button.GetComponentInChildren<Text>().fontSize=owner.transform==board?16:42;
+            if(!string.IsNullOrEmpty(text)) button.GetComponentInChildren<TMP_Text>().fontSize=owner.transform==board?16:42;
             return button;
         }
         void CardRowAction(Choice choice,RectTransform card,int row,int count)

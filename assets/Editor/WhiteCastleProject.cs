@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.TextCore.LowLevel;
+using TMPro;
 
 namespace WhiteCastle.Editor
 {
@@ -15,14 +18,110 @@ namespace WhiteCastle.Editor
         static WhiteCastleProject() { EditorApplication.delayCall+=EnsureScene; }
         static void EnsureScene()
         {
-            if(EditorApplication.isPlayingOrWillChangePlaymode || File.Exists(ScenePath)) return;
+            if(EditorApplication.isPlayingOrWillChangePlaymode) return;
+            EnsureTextResources();
+            if(File.Exists(ScenePath)) return;
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
             new GameObject("WhiteCastleApp").AddComponent<WhiteCastleApp>();
             EditorSceneManager.SaveScene(scene,ScenePath);Configure();
         }
+        static void EnsureTextResources()
+        {
+            var sdfShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/TextMesh Pro/Shaders/TMP_SDF-Mobile.shader");
+            if(sdfShader==null)
+            {
+                var start=new System.Diagnostics.ProcessStartInfo("python","\""+Path.GetFullPath("tools/setup_textmeshpro_resources.py")+"\" --editor \""+EditorApplication.applicationPath+"\"");
+                start.WorkingDirectory=Path.GetFullPath(".");start.UseShellExecute=false;start.CreateNoWindow=true;
+                start.RedirectStandardOutput=true;start.RedirectStandardError=true;
+                using(var process=System.Diagnostics.Process.Start(start))
+                {
+                    string output=process.StandardOutput.ReadToEnd(),error=process.StandardError.ReadToEnd();process.WaitForExit();
+                    if(process.ExitCode!=0) throw new Exception("TextMeshPro asset setup failed: "+error);
+                    Debug.Log(output.Trim());
+                }
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                sdfShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/TextMesh Pro/Shaders/TMP_SDF-Mobile.shader");
+            }
+            if(sdfShader==null)
+                throw new Exception("TextMeshPro mobile SDF shader did not import");
+            // The player build keeps shaders referenced by assets, while Shader.Find
+            // may not resolve a newly imported package shader before it is collected.
+            var shaderUtilities=typeof(TMP_FontAsset).Assembly.GetType("TMPro.ShaderUtilities",true);
+            var cachedShader=shaderUtilities.GetField("k_ShaderRef_MobileSDF",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+            if(cachedShader==null) throw new Exception("TextMeshPro mobile SDF shader reference is unavailable");
+            cachedShader.SetValue(null,sdfShader);
+            EnsureFallbackSettings();
+
+            const string fontPath="Assets/Resources/Fonts/ChineseUI SDF.asset";
+            var font=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(fontPath);
+            if(font!=null && (font.atlasTextures==null || font.atlasTextures.Length==0 || font.atlasTextures[0]==null))
+            {AssetDatabase.DeleteAsset(fontPath);font=null;}
+            if(font==null)
+            {
+                var source=AssetDatabase.LoadAssetAtPath<Font>("Assets/Resources/Fonts/ChineseUI.otf");
+                if(source==null) throw new Exception("Noto Sans CJK source font is missing");
+                font=TMP_FontAsset.CreateFontAsset(source,96,9,GlyphRenderMode.SDFAA,2048,2048,AtlasPopulationMode.Dynamic,true);
+                if(font==null) throw new Exception("Unable to create the Noto Sans CJK SDF font asset");
+                var primaryAtlas=font.atlasTextures[0];
+                font.name="ChineseUI SDF";primaryAtlas.name="ChineseUI SDF Atlas";
+                if(!primaryAtlas.Reinitialize(font.atlasWidth,font.atlasHeight,TextureFormat.Alpha8,false)) throw new Exception("Unable to allocate Chinese SDF atlas");
+                var clearPixels=new Color32[font.atlasWidth*font.atlasHeight];primaryAtlas.SetPixels32(clearPixels);primaryAtlas.Apply(false,false);primaryAtlas.filterMode=FilterMode.Bilinear;
+                var cachedPrimaryAtlas=font.atlasTexture;
+                if(cachedPrimaryAtlas!=primaryAtlas) throw new Exception("TMP Chinese SDF primary atlas cache is invalid");
+                AssetDatabase.CreateAsset(font,fontPath);
+                foreach(var texture in font.atlasTextures)
+                    if(texture!=null && !AssetDatabase.Contains(texture)) {texture.filterMode=FilterMode.Bilinear;AssetDatabase.AddObjectToAsset(texture,font);}
+                if(font.material!=null && !AssetDatabase.Contains(font.material)) AssetDatabase.AddObjectToAsset(font.material,font);
+            }
+            var codepoints=new HashSet<uint>(Enumerable.Range(32,95).Select(c=>(uint)c));
+            foreach(var path in Directory.GetFiles("Assets/Scripts","*.cs",SearchOption.AllDirectories))
+                foreach(char character in File.ReadAllText(path)) if(!char.IsControl(character) && !char.IsSurrogate(character)) codepoints.Add(character);
+            foreach(char character in "，。！？：；、（）《》【】『』“”‘’·…→←×÷％￥「」") codepoints.Add(character);
+            var requested=codepoints.OrderBy(c=>c).ToArray();font.TryAddCharacters(requested,out _);
+            font.ReadFontAssetDefinition();
+            var missing=requested.Where(c=>!font.HasCharacter((int)c)).ToArray();
+            if(missing.Length>0)
+                throw new Exception("Noto Sans CJK SDF is missing UI glyphs: "+string.Join(" ",missing.Select(c=>char.ConvertFromUtf32((int)c)).ToArray()));
+            foreach(var atlas in font.atlasTextures) if(atlas!=null) {atlas.filterMode=FilterMode.Bilinear;atlas.anisoLevel=0;EditorUtility.SetDirty(atlas);}
+            foreach(var atlas in font.atlasTextures) if(atlas!=null && !AssetDatabase.Contains(atlas)) AssetDatabase.AddObjectToAsset(atlas,font);
+            if(font.material!=null && !AssetDatabase.Contains(font.material)) AssetDatabase.AddObjectToAsset(font.material,font);
+            var settings=Resources.Load<TMP_Settings>("TMP Settings");var serialized=new SerializedObject(settings);
+            var defaultFont=serialized.FindProperty("m_defaultFontAsset");if(defaultFont==null)throw new Exception("TMP default font setting is missing");
+            defaultFont.objectReferenceValue=font;SetBool(serialized,"m_IsTextObjectScaleStatic",false);serialized.ApplyModifiedPropertiesWithoutUndo();
+            if(TMP_Settings.fallbackFontAssets!=null) TMP_Settings.fallbackFontAssets.Clear();
+            EditorUtility.SetDirty(font);EditorUtility.SetDirty(settings);AssetDatabase.SaveAssets();AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+        static void EnsureFallbackSettings()
+        {
+            const string settingsPath="Assets/TextMesh Pro/Resources/TMP Settings.asset";
+            var settings=AssetDatabase.LoadAssetAtPath<TMP_Settings>(settingsPath);
+            if(settings==null) settings=Resources.Load<TMP_Settings>("TMP Settings");
+            if(settings==null) throw new Exception("TMP essential settings could not be loaded");
+            var serialized=new SerializedObject(settings);
+            SetString(serialized,"m_defaultFontAssetPath","Fonts/ChineseUI SDF");
+            SetFloat(serialized,"m_defaultFontSize",36);
+            SetFloat(serialized,"m_defaultAutoSizeMinRatio",.5f);
+            SetFloat(serialized,"m_defaultAutoSizeMaxRatio",2f);
+            SetVector(serialized,"m_defaultTextMeshProTextContainerSize",new Vector2(20,5));
+            SetVector(serialized,"m_defaultTextMeshProUITextContainerSize",new Vector2(200,50));
+            SetBool(serialized,"m_enableWordWrapping",true);
+            SetBool(serialized,"m_enableExtraPadding",true);
+            SetBool(serialized,"m_enableKerning",true);
+            SetBool(serialized,"m_EnableRaycastTarget",true);
+            SetBool(serialized,"m_IsTextObjectScaleStatic",false);
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssets();AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+        static SerializedProperty Find(SerializedObject target,string name) {return target.FindProperty(name);}
+        static void SetString(SerializedObject target,string name,string value) {var p=Find(target,name);if(p!=null)p.stringValue=value;}
+        static void SetFloat(SerializedObject target,string name,float value) {var p=Find(target,name);if(p!=null)p.floatValue=value;}
+        static void SetBool(SerializedObject target,string name,bool value) {var p=Find(target,name);if(p!=null)p.boolValue=value;}
+        static void SetVector(SerializedObject target,string name,Vector2 value) {var p=Find(target,name);if(p!=null)p.vector2Value=value;}
         [MenuItem("White Castle/Configure Project")]
         public static void Configure()
         {
+            EnsureTextResources();
             PlayerSettings.companyName="Tabletop";PlayerSettings.productName="The White Castle";
             PlayerSettings.bundleVersion="1.0.0";PlayerSettings.defaultScreenWidth=3840;PlayerSettings.defaultScreenHeight=2160;
             PlayerSettings.fullScreenMode=FullScreenMode.FullScreenWindow;PlayerSettings.runInBackground=true;
@@ -45,7 +144,19 @@ namespace WhiteCastle.Editor
         public static void Validate()
         {
             EnsureScene();Configure();
-            if(Resources.Load<Font>("Fonts/ChineseUI")==null) throw new Exception("Chinese font missing");
+            var uiFont=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
+            var sdfShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/TextMesh Pro/Shaders/TMP_SDF-Mobile.shader");
+            if(uiFont==null || uiFont.atlasRenderMode!=GlyphRenderMode.SDFAA || uiFont.sourceFontFile==null ||
+                sdfShader==null || uiFont.material==null || uiFont.material.shader!=sdfShader || uiFont.atlasTexture==null || TMP_Settings.defaultFontAsset!=uiFont)
+                throw new Exception("Dynamic 4K Chinese SDF font missing or invalid");
+            if(Shader.Find("TextMeshPro/Mobile/Distance Field")==null) throw new Exception("TextMeshPro SDF shader is missing");
+            var required=new HashSet<uint>(Enumerable.Range(32,95).Select(c=>(uint)c));
+            foreach(var path in Directory.GetFiles("Assets/Scripts","*.cs",SearchOption.AllDirectories))
+                foreach(char character in File.ReadAllText(path)) if(!char.IsControl(character) && !char.IsSurrogate(character)) required.Add(character);
+            uiFont.ReadFontAssetDefinition();
+            var missing=required.Where(c=>!uiFont.HasCharacter((int)c)).ToArray();
+            if(missing.Length>0)
+                throw new Exception("Chinese SDF font glyph coverage is incomplete: "+missing.Length);
             string[] essentials={"Bga/original/img/twc-main-board","Bga/original/img/twc-logo","Bga/original/img/twc-background-dark"};
             foreach(string path in essentials) Require(path);
             foreach(var card in Catalog.Cards.Values) Require(card.Asset);

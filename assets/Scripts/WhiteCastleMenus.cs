@@ -7,11 +7,30 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
+using TMPro;
 
 namespace WhiteCastle
 {
     public sealed partial class WhiteCastleApp
     {
+        RenderTexture validationTarget;
+        Camera validationCamera;
+        void PrepareValidationCanvas(Canvas canvas,CanvasScaler scaler)
+        {
+            // A real 4K render target keeps UI rasterization and pointer tests independent
+            // of the development monitor's maximum desktop/window resolution.
+            validationTarget=new RenderTexture(3840,2160,24,RenderTextureFormat.ARGB32);
+            validationTarget.name="Native4KValidation";validationTarget.antiAliasing=1;
+            if(!validationTarget.Create()) throw new Exception("Unable to create native 4K validation target");
+            validationCamera=new GameObject("Native4KValidationCamera").AddComponent<Camera>();
+            validationCamera.orthographic=true;validationCamera.orthographicSize=1080;
+            validationCamera.transform.position=new Vector3(0,0,-100);
+            validationCamera.clearFlags=CameraClearFlags.SolidColor;validationCamera.backgroundColor=Color.black;
+            validationCamera.targetTexture=validationTarget;validationCamera.allowHDR=false;validationCamera.allowMSAA=false;
+            canvas.renderMode=RenderMode.ScreenSpaceCamera;canvas.worldCamera=validationCamera;canvas.planeDistance=1;
+            scaler.uiScaleMode=CanvasScaler.ScaleMode.ConstantPixelSize;scaler.scaleFactor=1;
+        }
+        Camera UiEventCamera { get {return root.GetComponent<Canvas>().worldCamera;} }
         static string ValidationPath()
         { return Path.GetFullPath(Path.Combine(Application.dataPath,Application.isEditor?"../Builds/Validation":"../../Validation")); }
         static void Top(RectTransform rect,float y)
@@ -203,8 +222,26 @@ namespace WhiteCastle
             Button(actions,"退出回放",new Vector2(440,-32),new Vector2(150,50),()=>{ShowHome();ShowHistory();});
         }
 
-        static void CaptureValidation(string path)
-        { ScreenCapture.CaptureScreenshot(path,Mathf.Max(1,Mathf.RoundToInt(3840f/Screen.width))); }
+        void CaptureValidation(string path)
+        {
+            if(validationTarget==null || validationTarget.width!=3840 || validationTarget.height!=2160 ||
+                Mathf.Abs(root.rect.width-3840)>.1f || Mathf.Abs(root.rect.height-2160)>.1f)
+                throw new Exception("Text validation requires a native 3840x2160 render target and canvas");
+            if(root.GetComponentsInChildren<Text>(true).Length!=0) throw new Exception("Smoke: legacy bitmap UI text remains");
+            foreach(var text in root.GetComponentsInChildren<TMP_Text>())
+            {
+                if(text.font!=font) throw new Exception("Smoke: UI text is not using the Chinese SDF font");
+                text.ForceMeshUpdate();
+            }
+            Canvas.ForceUpdateCanvases();validationCamera.Render();
+            var previous=RenderTexture.active;Texture2D capture=null;
+            try
+            {
+                RenderTexture.active=validationTarget;capture=new Texture2D(3840,2160,TextureFormat.RGB24,false);
+                capture.ReadPixels(new Rect(0,0,3840,2160),0,0);capture.Apply();File.WriteAllBytes(path,capture.EncodeToPNG());
+            }
+            finally {RenderTexture.active=previous;if(capture!=null)Destroy(capture);}
+        }
         void ValidateEmbeddedActions()
         {
             if(actions==null || actions.parent!=seats[Game.State.active] || table.Find("Actions")!=null || gestures.Count!=Game.State.players.Length+1)
@@ -219,24 +256,25 @@ namespace WhiteCastle
                 if(controls.rect.width<=controls.rect.height*3 || controls.anchoredPosition.y-controls.rect.height*controls.localScale.y*.5f<=art.anchoredPosition.y+art.rect.height*.5f)
                     throw new Exception("Smoke: controls must form a horizontal strip above the artwork");
                 var buttons=seat.GetComponentsInChildren<Button>();
-                if(buttons.Any(b=>b.name.StartsWith("Button_灯笼 ×")) || seat.GetComponentsInChildren<Text>().Any(t=>t.transform.parent==seat && (t.text.Contains("影响力") || t.text.StartsWith("家臣 "))))
+                if(buttons.Any(b=>b.name.StartsWith("Button_灯笼 ×")) || seat.GetComponentsInChildren<TMP_Text>().Any(t=>t.transform.parent==seat && (t.text.Contains("影响力") || t.text.StartsWith("家臣 "))))
                     throw new Exception("Smoke: removed player footer or influence display remains");
                 foreach(var button in buttons.Where(b=>b.name=="Button_撤销" || b.name=="Button_确定"))
                     if(button.transform.parent!=controls) throw new Exception("Smoke: undo/confirm must live inside the control panel");
                 if(!IsReplay && controls.GetComponentsInChildren<Button>().Count(b=>b.name=="Button_撤销" || b.name=="Button_确定")!=2)
                     throw new Exception("Smoke: embedded undo/confirm buttons are missing");
                 var coin=seat.Find("CoinCounter");
-                if(coin==null || coin.GetComponentInChildren<Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString())
+                if(coin==null || coin.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString())
                     throw new Exception("Smoke: board coin counter does not reflect the game state");
                 var points=(RectTransform)seat.Find("PointCounter");var name=(RectTransform)seat.Find("PlayerName");
-                if(points==null || points.GetComponentInChildren<Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
-                    points.anchoredPosition.x<=((RectTransform)coin).anchoredPosition.x || name==null || name.GetComponentInChildren<Text>().text!=Game.State.players[p].name)
+                if(points==null || points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
+                    points.anchoredPosition.x<=((RectTransform)coin).anchoredPosition.x || name==null || name.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].name)
                     throw new Exception("Smoke: BGA coin, red-fan score or player name display is invalid");
             }
         }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
+            Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
             bool topRewardsVerified=false;
@@ -313,7 +351,7 @@ namespace WhiteCastle
             var positions=sizeRegions.Select(r=>r.anchoredPosition).ToArray();
             var rotations=sizeRegions.Select(r=>r.localRotation).ToArray();
             ShowSizeScaling();
-            if(overlay.GetComponentsInChildren<Slider>().Length!=1 || overlay.GetComponentsInChildren<InputField>().Length!=0 ||
+            if(overlay.GetComponentsInChildren<Slider>().Length!=1 || overlay.GetComponentsInChildren<TMP_InputField>().Length!=0 ||
                 overlay.GetComponentsInChildren<Button>().Length!=2)
                 throw new Exception("Smoke: size panel must contain only a slider, reset and close");
             var sizeSlider=overlay.GetComponentInChildren<Slider>();sizeSlider.value=.75f;
@@ -360,9 +398,10 @@ namespace WhiteCastle
                 throw new Exception("Smoke: size scaling changed gameplay or history");
             // Synthetic pointer events exercise the actual gesture component without a physical touch table.
             var gesture=seats[0].GetComponent<TabletopBoardGesture>();float angle=seats[0].localEulerAngles.z;
-            var center=RectTransformUtility.WorldToScreenPoint(null,seats[0].position);
-            var finger1=new PointerEventData(EventSystem.current){pointerId=100,position=center-new Vector2(40,0),eligibleForClick=true};
-            var finger2=new PointerEventData(EventSystem.current){pointerId=101,position=center+new Vector2(40,0),eligibleForClick=true};
+            var center=RectTransformUtility.WorldToScreenPoint(UiEventCamera,seats[0].position);
+            var pressRaycast=new RaycastResult{module=root.GetComponent<GraphicRaycaster>()};
+            var finger1=new PointerEventData(EventSystem.current){pointerId=100,position=center-new Vector2(40,0),eligibleForClick=true,pointerPressRaycast=pressRaycast};
+            var finger2=new PointerEventData(EventSystem.current){pointerId=101,position=center+new Vector2(40,0),eligibleForClick=true,pointerPressRaycast=pressRaycast};
             gesture.OnPointerDown(finger1);gesture.OnPointerDown(finger2);gesture.OnPointerUp(finger1);gesture.OnPointerUp(finger2);
             if(Mathf.Abs(Mathf.DeltaAngle(angle,seats[0].localEulerAngles.z))<170) throw new Exception("Smoke: two-finger tap failed");
             gesture.ResetLayout();finger1.position=center;gesture.OnPointerDown(finger1);gesture.OnBeginDrag(finger1);

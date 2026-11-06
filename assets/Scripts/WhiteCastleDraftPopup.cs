@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TMPro;
 
 namespace WhiteCastle
 {
@@ -85,10 +86,10 @@ namespace WhiteCastle
         void ValidateButtonRaycast(Button button,RectTransform hitArea=null)
         {
             Canvas.ForceUpdateCanvases();
-            var graphic=hitArea==null?button.targetGraphic:hitArea.GetComponent<Graphic>();var label=button.GetComponentInChildren<Text>();
+            var graphic=hitArea==null?button.targetGraphic:hitArea.GetComponent<Graphic>();var label=button.GetComponentInChildren<TMP_Text>();
             if(!button.interactable || graphic.canvasRenderer.cull || (label!=null && !string.IsNullOrEmpty(label.text) && label.canvasRenderer.cull))
                 throw new Exception("Smoke: legal action button is hidden or culled");
-            var pointer=new PointerEventData(EventSystem.current){position=RectTransformUtility.WorldToScreenPoint(null,hitArea==null?button.transform.position:hitArea.position)};
+            var pointer=new PointerEventData(EventSystem.current){position=RectTransformUtility.WorldToScreenPoint(UiEventCamera,hitArea==null?button.transform.position:hitArea.position)};
             var hits=new List<RaycastResult>();EventSystem.current.RaycastAll(pointer,hits);
             if(hits.Count==0 || (hits[0].gameObject!=button.gameObject && !hits[0].gameObject.transform.IsChildOf(button.transform)))
                 throw new Exception("Smoke: legal action button is obscured or outside its clipping mask: "+button.name+"; depth="+graphic.depth+"; hits="+string.Join(",",hits.Take(4).Select(h=>h.gameObject.name).ToArray()));
