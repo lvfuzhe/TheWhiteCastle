@@ -269,7 +269,14 @@ namespace WhiteCastle
                 if(points==null || points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
                     points.anchoredPosition.x<=((RectTransform)coin).anchoredPosition.x || name==null || name.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].name)
                     throw new Exception("Smoke: BGA coin, red-fan score or player name display is invalid");
-                int lanternCount=(HasStartingLantern(Game.State.players[p].startingResource)?1:0)+Game.State.players[p].lanternCards.Count;
+                var player=Game.State.players[p];var expectedLanterns=new List<string>();
+                int resource=player.startingResource;
+                if(resource>0) expectedLanterns.Add("Bga/cards/base/starting-resources/"+(resource<=3?"pearl":resource<=6?"iron":"food")+"-back");
+                if(resource==1) expectedLanterns.Add("Bga/cards/base/decree/coin-back");
+                if(resource==4) expectedLanterns.Add("Bga/cards/base/decree/seal-back");
+                if(resource==7) expectedLanterns.Add("Bga/cards/base/decree/vp-back");
+                expectedLanterns.AddRange(player.lanternCards.Select(id=>"Bga/cards/base/"+Catalog.Cards[id].family+"/shared-back"));
+                int lanternCount=expectedLanterns.Count;
                 for(int cardIndex=0;cardIndex<lanternCount;cardIndex++)
                 {
                     var lanternCard=seat.Find("LanternCard_"+cardIndex) as RectTransform;
@@ -279,12 +286,83 @@ namespace WhiteCastle
                         Vector2.Distance(lanternCard.anchoredPosition,LanternCardPoint(cardIndex))>.1f)
                         throw new Exception("Smoke: lantern cards do not use the BGA rotated stacked layout");
                     var image=lanternCard.GetComponent<Image>();
-                    if(image==null || image.sprite==null || !image.sprite.name.Contains("back"))
-                        throw new Exception("Smoke: lantern cards must show their resource/icon backs");
+                    if(image==null || image.sprite!=Sprite(expectedLanterns[cardIndex]) || (!motion.IsBusy && !image.enabled))
+                        throw new Exception("Smoke: lantern card has the wrong resource/decree/action back or remains hidden");
                 }
                 if(seat.GetComponentsInChildren<RectTransform>(true).Count(x=>x.name.StartsWith("LanternCard_"))!=lanternCount)
                     throw new Exception("Smoke: lantern area card count does not match the game state");
             }
+        }
+        IEnumerator SmokeStartingLanterns(string output)
+        {
+            // Exercise real buttons for all nine cards, after an earlier draft slot was removed.
+            // In particular #1/#4/#7 must produce two visible cards, not merely two rule effects.
+            for(int resource=1;resource<=9;resource++)
+            {
+                int seed;
+                for(seed=1;seed<1000;seed++)
+                {
+                    var setup=Rules.NewGame(4,seed).State;int secondPlayer=setup.order[2];
+                    bool top=secondPlayer==1 || secondPlayer==2;
+                    if(setup.draftResources[4]==resource && top==(resource%2==1)) break;
+                }
+                if(seed==1000) throw new Exception("Smoke: unable to prepare starting resource "+resource);
+                StartGame(4,seed);ApplySizeScale(resource%2==0?.75f:1f);
+                int first=Game.State.active;
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="draft:0"));
+                while(motion.IsBusy) yield return null;
+                for(int step=0;Game.State.active==first && step<100;step++)
+                {
+                    InvokeTableChoice(Game.Choices().First(c=>!c.id.StartsWith("trade:")));
+                    while(motion.IsBusy) yield return null;
+                }
+                if(Game.State.active==first) throw new Exception("Smoke: first draft player did not confirm");
+                yield return new WaitForEndOfFrame();ValidateDraftPopup();
+                int player=Game.State.active;
+                var choice=Game.Choices().Single(c=>c.id=="draft:4");
+                var source=(RectTransform)boardChoiceButtons[choice.id].transform.Find("Resources");
+                ValidateButtonRaycast(boardChoiceButtons[choice.id],source);
+                var corners=new Vector3[4];source.GetWorldCorners(corners);
+                var a=flightLayer.InverseTransformPoint(corners[0]);var b=flightLayer.InverseTransformPoint(corners[3]);
+                var upper=flightLayer.InverseTransformPoint(corners[1]);
+                var sourceSize=new Vector2(Vector3.Distance(a,b),Vector3.Distance(a,upper));
+                var sourcePosition=(Vector2)flightLayer.InverseTransformPoint(source.TransformPoint(source.rect.center));
+                var sourceRotation=source.rotation;
+                string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
+                int expectedCount=resource==1 || resource==4 || resource==7?2:1;
+                InvokeTableChoice(choice);
+                if(motion.FlightCount!=expectedCount || Game.State.active!=player || Game.Current.startingResource!=resource ||
+                    Game.Current.lantern.Count!=expectedCount)
+                    throw new Exception("Smoke: starting resource "+resource+" is missing its resource/decree flight");
+                foreach(var flight in flightLayer.GetComponentsInChildren<Image>())
+                    if(Vector2.Distance(flight.rectTransform.sizeDelta,sourceSize)>.1f ||
+                        Vector2.Distance(flight.rectTransform.anchoredPosition,sourcePosition)>.1f ||
+                        Quaternion.Angle(flight.rectTransform.rotation,sourceRotation)>.01f)
+                        throw new Exception("Smoke: draft flight does not start at the selected card's scaled position, size and rotation");
+                Undo();yield return null;
+                if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames || motion.IsBusy ||
+                    flightLayer.childCount!=0 || lanternCardRects[player].Count!=0)
+                    throw new Exception("Smoke: undo during the resource/decree flights left cards or source anchors behind");
+                InvokeTableChoice(Game.Choices().Single(x=>x.id==choice.id));
+                while(motion.IsBusy) yield return null;
+                ValidateEmbeddedActions();ValidatePhysicalGeometry();
+                if(lanternCardRects[player].Count!=expectedCount)
+                    throw new Exception("Smoke: starting resource "+resource+" has an incorrect visible lantern stack");
+                if(expectedCount==2)
+                {
+                    yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"lantern-start-"+resource+".png"));
+                    string selected=JsonUtility.ToJson(Game.State);var saved=History.Autosave();
+                    if(saved==null || JsonUtility.ToJson(saved.frames.Last().state)!=selected)
+                        throw new Exception("Smoke: starting resource/decree did not survive JSON save/load");
+                    Resume(saved);ValidateEmbeddedActions();
+                    OpenReplay(saved);Seek(saved.frames.Count-1);ValidateEmbeddedActions();
+                    Choose("confirm");Undo();
+                    if(JsonUtility.ToJson(Game.State)!=selected || lanternCardRects[player].Count!=2)
+                        throw new Exception("Smoke: resource/decree replay changed the selected state or lost a card");
+                }
+                Debug.Log("WHITE_CASTLE_STARTING_LANTERN_OK: resource="+resource+", visibleCards="+expectedCount+", player="+player+", scale="+sizeScale);
+            }
+            RestoreDefaultSize();
         }
         IEnumerator Smoke()
         {
@@ -292,6 +370,7 @@ namespace WhiteCastle
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
+            yield return SmokeStartingLanterns(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             for(int count=2;count<=4;count++)

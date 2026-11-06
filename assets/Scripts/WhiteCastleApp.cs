@@ -326,6 +326,8 @@ namespace WhiteCastle
             var lanternAssets=new List<string>();
             if(HasStartingLantern(p.startingResource))
                 lanternAssets.Add(StartingResourceLanternAsset(p.startingResource));
+            var startingDecree=StartingDecreeAsset(p.startingResource);
+            if(startingDecree!=null) lanternAssets.Add(startingDecree);
             lanternAssets.AddRange(p.lanternCards.Where(id=>Catalog.Cards.ContainsKey(id)).Select(LanternCardAsset));
             var lanternRects=new List<RectTransform>();lanternCardRects[index]=lanternRects;
             for(int cardIndex=0;cardIndex<lanternAssets.Count;cardIndex++)
@@ -364,6 +366,16 @@ namespace WhiteCastle
         }
         static bool HasStartingLantern(int resource)
         { return resource>0; }
+        static string StartingDecreeAsset(int resource)
+        {
+            switch(resource)
+            {
+                case 1:return "Bga/cards/base/decree/coin-back";
+                case 4:return "Bga/cards/base/decree/seal-back";
+                case 7:return "Bga/cards/base/decree/vp-back";
+                default:return null;
+            }
+        }
         static string StartingResourceLanternAsset(int resource)
         { return "Bga/cards/base/starting-resources/"+(resource<=3?"pearl":resource<=6?"iron":"food")+"-back"; }
         static string LanternCardAsset(int cardId)
@@ -421,9 +433,11 @@ namespace WhiteCastle
             if(id.StartsWith("draft:"))
             {
                 int draftIndex=int.Parse(id.Split(':')[1]);
-                if(draftIndex>=0 && draftIndex<draftCardRects.Count/2 && HasStartingLantern(old.draftResources[draftIndex]))
+                if(boardChoiceButtons.TryGetValue(id,out var draftButton) && draftIndex>=0 &&
+                    draftIndex<old.draftResources.Length && HasStartingLantern(old.draftResources[draftIndex]))
                 {
-                    draftCardSource=draftCardRects[draftIndex*2];
+                    // Draft slots keep their IDs when earlier choices disappear from the popup.
+                    draftCardSource=draftButton.transform.Find("Resources") as RectTransform;
                     draftCardAsset="Bga/cards/base/starting-resources/"+old.draftResources[draftIndex].ToString("00")+"-front";
                 }
             }
@@ -437,7 +451,11 @@ namespace WhiteCastle
             RectTransform draftAnchor=null;
             if(draftCardSource!=null)
             {
-                draftAnchor=Rect(flightLayer,"DraftCardFlightSource",flightLayer.InverseTransformPoint(draftCardSource.position),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                var corners=new Vector3[4];draftCardSource.GetWorldCorners(corners);
+                var a=flightLayer.InverseTransformPoint(corners[0]);var b=flightLayer.InverseTransformPoint(corners[3]);
+                var c=flightLayer.InverseTransformPoint(corners[1]);
+                draftAnchor=Rect(flightLayer,"DraftCardFlightSource",flightLayer.InverseTransformPoint(draftCardSource.TransformPoint(draftCardSource.rect.center)),
+                    new Vector2(Vector3.Distance(a,b),Vector3.Distance(a,c)));
                 draftAnchor.rotation=draftCardSource.rotation;
             }
             try
@@ -456,7 +474,12 @@ namespace WhiteCastle
                 else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
             }
             catch(Exception e) {notice=e.Message;Debug.LogException(e);Refresh();}
-            finally {if(anchor!=null) Destroy(anchor.gameObject);}
+            finally
+            {
+                if(anchor!=null) Destroy(anchor.gameObject);
+                // Fly snapshots its source immediately, so undo cannot leave source anchors behind.
+                if(draftAnchor!=null) Destroy(draftAnchor.gameObject);
+            }
         }
         void AnimateCards(State old,RectTransform draftAnchor=null,string draftAsset=null)
         {
@@ -466,9 +489,15 @@ namespace WhiteCastle
             {
                 var draftTarget=draftLanterns[0];var targetImage=draftTarget.GetComponent<Image>();targetImage.enabled=false;
                 motion.Fly(Sprite(StartingResourceLanternAsset(current.startingResource)),draftAnchor,draftTarget,draftTarget.sizeDelta,
-                    flip:true,back:Sprite(draftAsset),landed:()=>{targetImage.enabled=true;Destroy(draftAnchor.gameObject);});
+                    flip:true,back:Sprite(draftAsset),landed:()=>{if(targetImage!=null)targetImage.enabled=true;});
+                var decreeAsset=StartingDecreeAsset(current.startingResource);
+                if(decreeAsset!=null && draftLanterns.Count>1)
+                {
+                    var decreeTarget=draftLanterns[1];var decreeImage=decreeTarget.GetComponent<Image>();decreeImage.enabled=false;
+                    motion.Fly(Sprite(decreeAsset),draftAnchor,decreeTarget,decreeTarget.sizeDelta,delay:.12f,
+                        landed:()=>{if(decreeImage!=null)decreeImage.enabled=true;});
+                }
             }
-            else if(draftAnchor!=null) Destroy(draftAnchor.gameObject);
             if(current.actionCard==0 || current.actionCard==old.players[player].actionCard) return;
             RectTransform target;if(!cardRects.TryGetValue(10+player,out target)) return;
             int room=Array.IndexOf(old.rooms,current.actionCard);RectTransform source;
@@ -479,7 +508,7 @@ namespace WhiteCastle
                     lanternCardRects.TryGetValue(player,out var lanterns))
                 {
                     var oldCard=Catalog.Cards[previous];
-                    int lanternIndex=(HasStartingLantern(current.startingResource)?1:0)+current.lanternCards.Count-1;
+                    int lanternIndex=(HasStartingLantern(current.startingResource)?1:0)+(StartingDecreeAsset(current.startingResource)!=null?1:0)+current.lanternCards.Count-1;
                     if(lanternIndex<lanterns.Count)
                     {
                         var lantern=lanterns[lanternIndex];var lanternImage=lantern.GetComponent<Image>();lanternImage.enabled=false;
