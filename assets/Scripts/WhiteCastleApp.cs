@@ -325,13 +325,13 @@ namespace WhiteCastle
             }
             var lanternAssets=new List<string>();
             if(p.startingResource>0)
-                lanternAssets.Add("Bga/cards/base/starting-resources/"+p.startingResource.ToString("00")+"-front");
-            lanternAssets.AddRange(p.lanternCards.Where(id=>Catalog.Cards.ContainsKey(id)).Select(id=>Catalog.Cards[id].Asset));
+                lanternAssets.Add(StartingResourceLanternAsset(p.startingResource));
+            lanternAssets.AddRange(p.lanternCards.Where(id=>Catalog.Cards.ContainsKey(id)).Select(LanternCardAsset));
             var lanternRects=new List<RectTransform>();lanternCardRects[index]=lanternRects;
             for(int cardIndex=0;cardIndex<lanternAssets.Count;cardIndex++)
             {
-                float x=670+(cardIndex-(lanternAssets.Count-1)*.5f)*28;
-                var lanternCard=Image(seat,"LanternCard_"+cardIndex,lanternAssets[cardIndex],PlayerPoint(x,835),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                var lanternCard=Image(seat,"LanternCard_"+cardIndex,lanternAssets[cardIndex],LanternCardPoint(cardIndex),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                lanternCard.rectTransform.localRotation=Quaternion.Euler(0,0,-90);
                 lanternRects.Add(lanternCard.rectTransform);HoldCard(lanternCard.rectTransform,lanternAssets[cardIndex],"灯笼收益卡牌 "+(cardIndex+1));
             }
             for(int c=0;c<3;c++)
@@ -360,6 +360,12 @@ namespace WhiteCastle
             var text=Label(image.transform,""+value,Vector2.zero,PlayerSizeMm(15,15),Mathf.RoundToInt(7.2f*PlayerUnitsPerMm),Color.white);
             text.fontStyle=FontStyles.Bold;text.outlineColor=ink;text.outlineWidth=.16f;
         }
+        static string StartingResourceLanternAsset(int resource)
+        { return "Bga/cards/base/starting-resources/"+(resource<=3?"pearl":resource<=6?"iron":"food")+"-back"; }
+        static string LanternCardAsset(int cardId)
+        { var card=Catalog.Cards[cardId];return "Bga/cards/base/"+card.family+"/shared-back"; }
+        Vector2 LanternCardPoint(int index)
+        { return PlayerPoint(554f+140f*index,961f); }
         void Relay(RectTransform child,RectTransform owner)
         {
             if(child.GetComponent<TabletopBoardGesture>()!=null) return;
@@ -455,7 +461,8 @@ namespace WhiteCastle
                 lanternCardRects.TryGetValue(player,out var draftLanterns) && draftLanterns.Count>0)
             {
                 var draftTarget=draftLanterns[0];var targetImage=draftTarget.GetComponent<Image>();targetImage.enabled=false;
-                motion.Fly(Sprite(draftAsset),draftAnchor,draftTarget,draftTarget.sizeDelta,landed:()=>{targetImage.enabled=true;Destroy(draftAnchor.gameObject);});
+                motion.Fly(Sprite(StartingResourceLanternAsset(current.startingResource)),draftAnchor,draftTarget,draftTarget.sizeDelta,
+                    flip:true,back:Sprite(draftAsset),landed:()=>{targetImage.enabled=true;Destroy(draftAnchor.gameObject);});
             }
             if(current.actionCard==0 || current.actionCard==old.players[player].actionCard) return;
             RectTransform target;if(!cardRects.TryGetValue(10+player,out target)) return;
@@ -471,7 +478,7 @@ namespace WhiteCastle
                     if(lanternIndex<lanterns.Count)
                     {
                         var lantern=lanterns[lanternIndex];var lanternImage=lantern.GetComponent<Image>();lanternImage.enabled=false;
-                        motion.Fly(Sprite("Bga/cards/base/"+oldCard.family+"/shared-back"),target,lantern,lantern.sizeDelta,flip:true,
+                        motion.Fly(Sprite(LanternCardAsset(previous)),target,lantern,lantern.sizeDelta,flip:true,
                             back:Sprite(oldCard.Asset),landed:()=>{lanternImage.enabled=true;});
                     }
                 }
