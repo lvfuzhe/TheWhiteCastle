@@ -54,8 +54,8 @@ namespace WhiteCastle
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
             LoadSizeSettings();
             Screen.orientation=ScreenOrientation.LandscapeLeft;
-            if(!Application.isEditor && Application.platform==RuntimePlatform.WindowsPlayer && !Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke"))
-                Screen.SetResolution(3840,2160,FullScreenMode.FullScreenWindow);
+            // The native player opens fullscreen before scene startup. Requesting the same
+            // mode here queues another display change after the first frame and causes a flash.
             font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
             if(font==null) throw new Exception("4K SDF UI font asset is missing");
             if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));

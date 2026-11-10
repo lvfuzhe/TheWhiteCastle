@@ -125,6 +125,7 @@ namespace WhiteCastle.Editor
             PlayerSettings.companyName="Tabletop";PlayerSettings.productName="The White Castle";
             PlayerSettings.bundleVersion="1.0.0";PlayerSettings.defaultScreenWidth=3840;PlayerSettings.defaultScreenHeight=2160;
             PlayerSettings.fullScreenMode=FullScreenMode.FullScreenWindow;PlayerSettings.runInBackground=true;
+            PlayerSettings.defaultIsNativeResolution=true;
             PlayerSettings.defaultInterfaceOrientation=UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToPortrait=false;PlayerSettings.allowedAutorotateToPortraitUpsideDown=false;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Standalone,"com.tabletop.thewhitecastle");
