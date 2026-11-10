@@ -183,6 +183,7 @@ namespace WhiteCastle
         }
         void BuildTable()
         {
+            freeActionsOwner=-1;freeActionsShown=false;
             draftOwner=-1;draftShown=true;ClearDraftPopup();
             home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
             int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
@@ -212,6 +213,8 @@ namespace WhiteCastle
         {
             Clear(board);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();cardRects.Clear();lanternCardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
             var s=Game.State;var choices=IsReplay?new List<Choice>():Game.Choices();
+            if(freeActionsOwner!=s.active) {freeActionsOwner=s.active;freeActionsShown=false;}
+            if(!choices.Any(c=>c.id.StartsWith("trade:"))) freeActionsShown=false;
             if(s.phase==Phase.Draft && draftOwner!=s.active) {draftOwner=s.active;draftShown=true;}
             Image(board,"BoardArt","Bga/original/img/twc-main-board",Vector2.zero,board.sizeDelta);
             for(int i=0;i<2;i++)
@@ -315,6 +318,10 @@ namespace WhiteCastle
                 Image(seat,"Reserve_"+kinds[family]+"_"+piece,"Bga/components/base/pieces/"+kinds[family]+"-"+Catalog.PlayerColors[index],
                     PlayerPoint(905+88*piece,285+190*family),PlayerSizeMm(11,16));
             // BGA: coin stock left=368, top=14, side=50 on a 700-wide board.
+            var seals=Rect(seat,"SealStock",PlayerPoint(465,97.5f),new Vector2(890,170));
+            int sealCount=p.Get(Resource.Seal);float sealStep=sealCount<=5?180:720f/(sealCount-1);
+            for(int seal=0;seal<sealCount;seal++)
+                Image(seals,"Seal_"+seal,"Bga/components/base/icons/seal",new Vector2(-360+seal*sealStep,0),new Vector2(170,170));
             PlayerIconCounter(seat,"CoinCounter","coin",p.Get(Resource.Coin),new Vector2(982.5f,97.5f));
             PlayerIconCounter(seat,"PointCounter","vp",p.Get(Resource.Point),new Vector2(1115,97.5f));
             var actionCard=p.actionCard==0?null:Catalog.Cards[p.actionCard];
@@ -361,8 +368,11 @@ namespace WhiteCastle
         void PlayerIconCounter(RectTransform seat,string name,string icon,int value,Vector2 point)
         {
             var image=Image(seat,name,"Bga/components/base/icons/"+icon,PlayerPoint(point.x,point.y),PlayerSizeMm(15,15));
-            var text=Label(image.transform,""+value,Vector2.zero,PlayerSizeMm(15,15),Mathf.RoundToInt(7.2f*PlayerUnitsPerMm),Color.white);
-            text.fontStyle=FontStyles.Bold;text.outlineColor=ink;text.outlineWidth=.16f;
+            var badge=Box(image.transform,"CounterBadge",Vector2.zero,new Vector2(104,78),new Color(.04f,.08f,.09f,.85f));
+            badge.GetComponent<Graphic>().raycastTarget=false;
+            var text=Label(badge,value.ToString(),Vector2.zero,new Vector2(100,76),52,Color.white);
+            text.name="CounterValue";text.fontStyle=FontStyles.Bold;text.enableWordWrapping=false;
+            text.enableAutoSizing=true;text.fontSizeMin=24;text.fontSizeMax=52;text.overflowMode=TextOverflowModes.Overflow;
         }
         static bool HasStartingLantern(int resource)
         { return resource>0; }
@@ -461,6 +471,7 @@ namespace WhiteCastle
             try
             {
                 Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
+                if(!id.StartsWith("trade:")) freeActionsShown=false;
                 Refresh();
                 if(anchor!=null)
                 {

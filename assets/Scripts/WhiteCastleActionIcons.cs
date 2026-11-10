@@ -94,24 +94,24 @@ namespace WhiteCastle
             // BGA embeds its original resource/action art next to quantities in the button.
             // Real Image children stay sharp and inherit the panel's rotation, scale and stencil mask.
             var row=Rect(button.transform,"ActionContent",Vector2.zero,Vector2.zero);
-            var elements=new List<RectTransform>();float width=0;
+            var elements=new List<RectTransform>();float width=0;bool exchange=id.StartsWith("trade:");float gap=exchange?3:4;
             foreach(var part in parts)
             {
                 RectTransform element;
                 if(part.icon!=null)
-                    element=Image(row,"ActionIcon_"+part.icon,"Bga/components/base/icons/"+part.icon,Vector2.zero,new Vector2(32,32)).rectTransform;
+                    element=Image(row,"ActionIcon_"+part.icon,"Bga/components/base/icons/"+part.icon,Vector2.zero,Vector2.one*(exchange?28:32)).rectTransform;
                 else
                 {
                     var text=Label(row,part.text,Vector2.zero,new Vector2(1,38),20);
                     text.enableWordWrapping=false;text.overflowMode=TextOverflowModes.Overflow;
                     element=text.rectTransform;element.sizeDelta=new Vector2(Mathf.Ceil(text.GetPreferredValues(part.text).x),38);
                 }
-                width+=element.sizeDelta.x+4;elements.Add(element);
+                width+=element.sizeDelta.x+gap;elements.Add(element);
             }
-            width-=4;row.sizeDelta=new Vector2(width,38);float x=-width*.5f;
+            width-=gap;row.sizeDelta=new Vector2(width,38);float x=-width*.5f;
             foreach(var element in elements)
-            {element.anchoredPosition=new Vector2(x+element.sizeDelta.x*.5f,0);x+=element.sizeDelta.x+4;}
-            ((RectTransform)button.transform).sizeDelta=new Vector2(Mathf.Max(128,width+24),48);
+            {element.anchoredPosition=new Vector2(x+element.sizeDelta.x*.5f,0);x+=element.sizeDelta.x+gap;}
+            ((RectTransform)button.transform).sizeDelta=new Vector2(Mathf.Max(128,width+(exchange?16:24)),48);
             return button;
         }
         void ValidateAuxiliaryIcons()

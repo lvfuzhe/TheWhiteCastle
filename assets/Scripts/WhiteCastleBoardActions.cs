@@ -42,6 +42,8 @@ namespace WhiteCastle
         { return room==0?new Vector2(1015,715):room==6?new Vector2(765,226):roomPoints[room-1]; }
         void InvokeTableChoice(Choice choice)
         {
+            if(choice.id.StartsWith("trade:")!=freeActionsShown && (choice.id.StartsWith("trade:") || IsAuxiliaryChoice(choice)))
+                auxiliaryChoiceButtons["free-toggle"].onClick.Invoke();
             if(choice.id.StartsWith("place:"))
             {
                 var parts=choice.id.Split(':');int die=int.Parse(parts[1]),space=int.Parse(parts[2]);

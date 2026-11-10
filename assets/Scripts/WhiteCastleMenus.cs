@@ -15,6 +15,8 @@ namespace WhiteCastle
     {
         RenderTexture validationTarget;
         Camera validationCamera;
+        bool freeActionsShown;
+        int freeActionsOwner=-1;
         void PrepareValidationCanvas(Canvas canvas,CanvasScaler scaler)
         {
             // A real 4K render target keeps UI rasterization and pointer tests independent
@@ -71,13 +73,13 @@ namespace WhiteCastle
             if(IsReplay) {RefreshReplayPanel();return;}
             Label(actions,message,new Vector2(0,48),new Vector2(1010,44),24,accent);
             RefreshActionButtons(actions,s.active,choices);
-            var auxiliary=choices.Where(IsAuxiliaryChoice).ToList();
-            var viewport=Box(actions,"AuxiliaryActions",new Vector2(-140,-32),new Vector2(730,60),Color.white);
+            var auxiliary=choices.Where(IsAuxiliaryChoice).Where(c=>c.id.StartsWith("trade:")==freeActionsShown).ToList();
+            var viewport=Box(actions,"AuxiliaryActions",new Vector2(-210,-32),new Vector2(590,60),Color.white);
             // Stencil clipping follows the panel transform, including top seats at 180 degrees.
             viewport.gameObject.AddComponent<Mask>().showMaskGraphic=false;
             var scroll=viewport.gameObject.AddComponent<ScrollRect>();scroll.vertical=false;scroll.horizontal=true;scroll.movementType=ScrollRect.MovementType.Clamped;
             var items=new List<Tuple<string,string,Action>>();
-            if(choices.Any(x=>x.id.StartsWith("draft:"))) items.Add(Tuple.Create("draft-toggle",draftShown?"隐藏起始选牌":"显示起始选牌",(Action)(()=>{draftShown=!draftShown;Refresh();})));
+            if(!freeActionsShown && choices.Any(x=>x.id.StartsWith("draft:"))) items.Add(Tuple.Create("draft-toggle",draftShown?"隐藏起始选牌":"显示起始选牌",(Action)(()=>{draftShown=!draftShown;Refresh();})));
             foreach(var choice in auxiliary)
             {
                 var option=choice;string label=option.label;
@@ -88,10 +90,10 @@ namespace WhiteCastle
                 }
                 items.Add(Tuple.Create(option.id,label,(Action)(()=>Choose(option.id))));
             }
-            if(selectedDie>=0 && !s.placed && s.tasks.Count==0) items.Add(Tuple.Create("cancel-die","取消选骰",(Action)(()=>{selectedDie=-1;Refresh();})));
-            if(selectedCourtier>=0) items.Add(Tuple.Create("cancel-courtier","重选家臣",(Action)(()=>{selectedCourtier=-1;Refresh();})));
-            if(s.phase==Phase.Finished) items.Add(Tuple.Create("scores","终局计分",(Action)ShowScores));
-            var content=Rect(viewport,"Choices",Vector2.zero,new Vector2(730,60));
+            if(!freeActionsShown && selectedDie>=0 && !s.placed && s.tasks.Count==0) items.Add(Tuple.Create("cancel-die","取消选骰",(Action)(()=>{selectedDie=-1;Refresh();})));
+            if(!freeActionsShown && selectedCourtier>=0) items.Add(Tuple.Create("cancel-courtier","重选家臣",(Action)(()=>{selectedCourtier=-1;Refresh();})));
+            if(!freeActionsShown && s.phase==Phase.Finished) items.Add(Tuple.Create("scores","终局计分",(Action)ShowScores));
+            var content=Rect(viewport,"Choices",Vector2.zero,new Vector2(590,60));
             content.anchorMin=content.anchorMax=content.pivot=new Vector2(0,.5f);content.anchoredPosition=Vector2.zero;
             scroll.viewport=viewport;scroll.content=content;float x=4;
             foreach(var item in items)
@@ -102,16 +104,20 @@ namespace WhiteCastle
                 rect.anchorMin=rect.anchorMax=new Vector2(0,.5f);rect.anchoredPosition=new Vector2(x+w*.5f,0);x+=w+8;
                 Glow(rect,true);
             }
-            content.sizeDelta=new Vector2(Mathf.Max(730,x),60);
+            content.sizeDelta=new Vector2(Mathf.Max(590,x),60);
             if(!string.IsNullOrEmpty(notice) || !string.IsNullOrEmpty(History.Error))
                 Label(actions,string.IsNullOrEmpty(notice)?History.Error:notice,new Vector2(0,8),new Vector2(1000,27),16,accent);
         }
         void RefreshActionButtons(RectTransform controls,int player,List<Choice> choices)
         {
             bool active=!IsReplay && Game.State.active==player;
+            var free=Button(controls,freeActionsShown && active?"收起自由行动":"自由行动",new Vector2(176,-32),new Vector2(150,52),
+                ()=>{freeActionsShown=!freeActionsShown;Refresh();},active && choices.Any(c=>c.id.StartsWith("trade:")));
+            free.name="FreeActionsToggle";
+            if(active) auxiliaryChoiceButtons["free-toggle"]=free;
             var undo=Button(controls,"撤销",new Vector2(318,-32),new Vector2(118,52),Undo,active && Recording.frames.Count>1);
             var confirm=Button(controls,"确定",new Vector2(448,-32),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
-            Glow((RectTransform)undo.transform,undo.interactable);Glow((RectTransform)confirm.transform,confirm.interactable);
+            Glow((RectTransform)free.transform,free.interactable);Glow((RectTransform)undo.transform,undo.interactable);Glow((RectTransform)confirm.transform,confirm.interactable);
         }
         RectTransform Modal(string title,Vector2? size=null)
         {
@@ -266,6 +272,17 @@ namespace WhiteCastle
                 var coin=seat.Find("CoinCounter");
                 if(coin==null || coin.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString())
                     throw new Exception("Smoke: board coin counter does not reflect the game state");
+                var seals=seat.Find("SealStock");
+                if(seals==null || seals.childCount!=Game.State.players[p].Get(Resource.Seal) ||
+                    seals.GetComponentsInChildren<Image>().Any(i=>i.sprite!=Sprite("Bga/components/base/icons/seal")))
+                    throw new Exception("Smoke: gained daimyo seals are missing from the player board");
+                foreach(string counter in new[]{"CoinCounter","PointCounter"})
+                {
+                    var text=seat.Find(counter).GetComponentInChildren<TMP_Text>();text.ForceMeshUpdate();
+                    if(text.enableWordWrapping || text.textInfo.characterCount==0 || !text.textInfo.characterInfo[0].isVisible ||
+                        text.isTextOverflowing || text.transform.parent.name!="CounterBadge")
+                        throw new Exception("Smoke: player counter number has no visible text geometry");
+                }
                 var points=(RectTransform)seat.Find("PointCounter");var name=(RectTransform)seat.Find("PlayerName");
                 if(points==null || points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
                     points.anchoredPosition.x<=((RectTransform)coin).anchoredPosition.x || name==null || name.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].name)
@@ -292,6 +309,18 @@ namespace WhiteCastle
                 }
                 if(seat.GetComponentsInChildren<RectTransform>(true).Count(x=>x.name.StartsWith("LanternCard_"))!=lanternCount)
                     throw new Exception("Smoke: lantern area card count does not match the game state");
+            }
+            if(!IsReplay)
+            {
+                var free=(RectTransform)actions.Find("FreeActionsToggle");
+                var undo=(RectTransform)actions.Find("Button_撤销");
+                var confirm=(RectTransform)actions.Find("Button_确定");
+                if(free==null || free.anchoredPosition.x>=undo.anchoredPosition.x || undo.anchoredPosition.x>=confirm.anchoredPosition.x ||
+                    free.parent!=actions || free.GetComponent<Button>().interactable!=Game.Choices().Any(c=>c.id.StartsWith("trade:")))
+                    throw new Exception("Smoke: free-action toggle must be fixed immediately before undo and confirm");
+                int shownTrades=auxiliaryChoiceButtons.Keys.Count(k=>k.StartsWith("trade:"));
+                if(shownTrades!=(freeActionsShown?Game.Choices().Count(c=>c.id.StartsWith("trade:")):0))
+                    throw new Exception("Smoke: free-action expansion does not match the executable exchanges");
             }
         }
         IEnumerator SmokeStartingLanterns(string output)
@@ -415,9 +444,27 @@ namespace WhiteCastle
                         yield return new WaitForSeconds(.15f);
                         if(Game.State.active!=waitingPlayer || Recording.frames.Count!=waitingFrames)
                             throw new Exception("Smoke: initial selection advanced without confirmation");
+                        if(Game.Choices().Any(x=>x.id.StartsWith("trade:")))
+                        {
+                            freeActionsShown=false;Refresh();
+                            string beforeExpand=JsonUtility.ToJson(Game.State);int expandFrames=Recording.frames.Count;
+                            var fixedPosition=((RectTransform)auxiliaryChoiceButtons["free-toggle"].transform).anchoredPosition;
+                            yield return new WaitForEndOfFrame();ValidateButtonRaycast(auxiliaryChoiceButtons["free-toggle"]);
+                            auxiliaryChoiceButtons["free-toggle"].onClick.Invoke();yield return new WaitForEndOfFrame();
+                            ValidateEmbeddedActions();
+                            foreach(var legal in Game.Choices().Where(x=>x.id.StartsWith("trade:"))) ValidateButtonRaycast(auxiliaryChoiceButtons[legal.id]);
+                            if(JsonUtility.ToJson(Game.State)!=beforeExpand || Recording.frames.Count!=expandFrames ||
+                                ((RectTransform)auxiliaryChoiceButtons["free-toggle"].transform).anchoredPosition!=fixedPosition)
+                                throw new Exception("Smoke: expanding free actions moved the toggle or changed the match");
+                            CaptureValidation(Path.Combine(output,"free-actions-expanded-"+(top?"top":"bottom")+".png"));
+                            auxiliaryChoiceButtons["free-toggle"].onClick.Invoke();yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+                            if(auxiliaryChoiceButtons.Keys.Any(k=>k.StartsWith("trade:"))) throw new Exception("Smoke: collapsing free actions left exchanges visible");
+                            auxiliaryChoiceButtons["free-toggle"].onClick.Invoke();yield return new WaitForEndOfFrame();
+                        }
                         foreach(var trade in Game.Choices().Where(x=>x.id.StartsWith("trade:")).ToArray())
                         {
                             if(inlineTradesVerified.Contains(trade.id)) continue;
+                            if(!freeActionsShown) auxiliaryChoiceButtons["free-toggle"].onClick.Invoke();
                             yield return new WaitForEndOfFrame();
                             var button=auxiliaryChoiceButtons[trade.id];ValidateButtonRaycast(button);
                             if(!button.transform.IsChildOf(actions) || overlay.childCount!=0)
@@ -428,7 +475,9 @@ namespace WhiteCastle
                             if(overlay.childCount!=0 || Game.State.active!=waitingPlayer || Game.Current.resources[resource]!=beforeResource+1 ||
                                 Game.Current.Get(Resource.Seal)!=beforeSeal-(resource==3?1:2) || Recording.frames.Count!=oldFrames+1 || !Game.Choices().Any(x=>x.id=="confirm"))
                                 throw new Exception("Smoke: inline exchange changed the turn or failed to apply");
+                            ValidateEmbeddedActions();
                             actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_撤销").onClick.Invoke();
+                            ValidateEmbeddedActions();
                             if(JsonUtility.ToJson(Game.State)!=beforeTrade || Recording.frames.Count!=oldFrames)
                                 throw new Exception("Smoke: inline exchange undo failed");
                             inlineTradesVerified.Add(trade.id);
