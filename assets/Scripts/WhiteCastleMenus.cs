@@ -91,18 +91,18 @@ namespace WhiteCastle
             if(selectedDie>=0 && !s.placed && s.tasks.Count==0) items.Add(Tuple.Create("cancel-die","取消选骰",(Action)(()=>{selectedDie=-1;Refresh();})));
             if(selectedCourtier>=0) items.Add(Tuple.Create("cancel-courtier","重选家臣",(Action)(()=>{selectedCourtier=-1;Refresh();})));
             if(s.phase==Phase.Finished) items.Add(Tuple.Create("scores","终局计分",(Action)ShowScores));
-            float width=items.Sum(i=>Mathf.Clamp(i.Item2.Length*24+24,128,330)+8);
-            var content=Rect(viewport,"Choices",Vector2.zero,new Vector2(Mathf.Max(730,width),60));
+            var content=Rect(viewport,"Choices",Vector2.zero,new Vector2(730,60));
             content.anchorMin=content.anchorMax=content.pivot=new Vector2(0,.5f);content.anchoredPosition=Vector2.zero;
             scroll.viewport=viewport;scroll.content=content;float x=4;
             foreach(var item in items)
             {
-                float w=Mathf.Clamp(item.Item2.Length*24+24,128,330);
-                var button=Button(content,item.Item2,new Vector2(x+w*.5f,0),new Vector2(w,48),item.Item3);
+                var button=AuxiliaryButton(content,item.Item1,item.Item2,item.Item3);
                 auxiliaryChoiceButtons[item.Item1]=button;
-                var rect=(RectTransform)button.transform;rect.anchorMin=rect.anchorMax=new Vector2(0,.5f);rect.anchoredPosition=new Vector2(x+w*.5f,0);x+=w+8;
+                var rect=(RectTransform)button.transform;float w=rect.sizeDelta.x;
+                rect.anchorMin=rect.anchorMax=new Vector2(0,.5f);rect.anchoredPosition=new Vector2(x+w*.5f,0);x+=w+8;
                 Glow(rect,true);
             }
+            content.sizeDelta=new Vector2(Mathf.Max(730,x),60);
             if(!string.IsNullOrEmpty(notice) || !string.IsNullOrEmpty(History.Error))
                 Label(actions,string.IsNullOrEmpty(notice)?History.Error:notice,new Vector2(0,8),new Vector2(1000,27),16,accent);
         }
@@ -244,6 +244,7 @@ namespace WhiteCastle
         }
         void ValidateEmbeddedActions()
         {
+            ValidateAuxiliaryIcons();
             if(actions==null || actions.parent!=seats[Game.State.active] || table.Find("Actions")!=null || gestures.Count!=Game.State.players.Length+1)
                 throw new Exception("Smoke: controls must be embedded in the current player's region");
             var corners=new Vector3[4];
@@ -373,6 +374,7 @@ namespace WhiteCastle
             yield return SmokeStartingLanterns(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
+            var resourceScreenshots=new HashSet<bool>();
             for(int count=2;count<=4;count++)
             {
                 StartGame(count,2026+count);yield return new WaitForEndOfFrame();
@@ -394,6 +396,12 @@ namespace WhiteCastle
                     var c=Game.Choices().First(x=>!x.id.StartsWith("trade:"));
                     if(c.id.StartsWith("draft:")) {yield return new WaitForEndOfFrame();ValidateDraftPopup();}
                     bool top=Mathf.Abs(Mathf.DeltaAngle(0,seats[Game.State.active].localEulerAngles.z))>170;
+                    ValidateEmbeddedActions();
+                    if(c.id.StartsWith("resource:") && resourceScreenshots.Add(top))
+                    {
+                        yield return new WaitForEndOfFrame();
+                        CaptureValidation(Path.Combine(output,"reward-resource-choices-"+(top?"top":"bottom")+".png"));
+                    }
                     if(top && IsAuxiliaryChoice(c))
                     {
                         yield return new WaitForEndOfFrame();ValidateButtonRaycast(auxiliaryChoiceButtons[c.id]);

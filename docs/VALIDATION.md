@@ -2,6 +2,8 @@
 
 日期：2026-11-06（Asia/Shanghai）。
 
+收益按钮图标更新验证：2026-11-10（Asia/Shanghai），重新执行原生构建、4K Player 交互检查和 APK 校验。
+
 ## 已执行
 
 | 检查 | 结果 |
@@ -29,6 +31,7 @@
 | 起始敕令专项回归 | PASS：真实选牌按钮覆盖全部 9 张资源卡，先移除其他组合后再选最后一项；上下座位及 75% 缩放下动画起点、尺寸、方向正确；动画中撤销清除卡牌与临时节点；#1 / #4 / #7 的 JSON 保存 / 读回和只读回放保留两张；人工核对三组原生 4K 截图，两类收益图标均露出 |
 | 显式确定后交接 | 起始选牌、普通回合、轮末园丁收益均须确定；收益未完不可确定，待确定时可兑换，重新加载快照保持等待；仍为每人九次落骰 |
 | 栏内自由兑换 | 四种 trade 命令通过个人操作栏按钮真实射线命中并执行，检查资源扣增、未打开弹窗、未换玩家，撤销恢复原局面和帧数 |
+| BGA 收益按钮图标 | 起始收益、任意资源选择、组合收益和自由兑换使用原版资源 / 行动图标及数量；按内容测量按钮宽度，检查图标与文字未越界、数字未截断、图标不拦截点击；上下座位、75% 缩放、完整四人局实际按钮与原生 4K 截图通过 |
 | 参考框架扩展 | 15 组功能、16 个运行时源码；参考 ZIP、索引、清单、哈希验证通过 |
 | 原生持久化与回放 | 完整四人局、JSON 保存 / 读回、终局计分、跳步、只读保护通过 |
 
@@ -51,6 +54,7 @@
 - `Builds/Validation/table-4-scaled.png`、`size-scaling.png`、`physical-layout-*.json`：尺寸缩放截图 / 几何结果。
 - `Builds/Validation/draft-top.png`、`draft-top-rewards.png`：顶部玩家起始选牌浮层及收益按钮显示检查。
 - `Builds/Validation/inline-exchanges-top.png`：顶部玩家在个人操作栏内兑换并等待确定。
+- `Builds/Validation/reward-resource-choices-top.png`、`reward-resource-choices-bottom.png`：上下玩家个人操作栏中的 BGA 资源图标、数量及实际选择按钮。
 - `Builds/Validation/lantern-start-1.png`、`lantern-start-4.png`、`lantern-start-7.png`：三种起始资源与额外敕令同时叠放的原生 4K 截图。
 - `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。
 - `Builds/Validation/History/`：隔离测试存档，不使用正式玩家存档。
