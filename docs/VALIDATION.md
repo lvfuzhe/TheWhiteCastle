@@ -8,6 +8,8 @@
 
 全屏启动修复验证：2026-11-11（Asia/Shanghai），覆盖上次窗口退出的实际回归。先把既有显示偏好设为 1280×720 窗口，再不带全屏 / 分辨率参数启动：程序自动恢复无边框全屏，之后稳定；退出后再次启动，首次可见即全屏，且无重复恢复日志。此前只验证已保存全屏的启动情况，未覆盖引擎偏好覆盖默认值。开发机显示器并非 4K，4K 渲染仍通过独立原生渲染目标检查。
 
+工位操作更新：2026-11-11（Asia/Shanghai），取骰 / 落骰 / 选择行动以明亮闪烁的版图工位操作；支付后行动同样从版图执行，操作栏不重复显示。10 类工位专项检查与完整四人局实际按钮回归通过，保留 220 帧记录。
+
 ## 已执行
 
 | 检查 | 结果 |
@@ -31,6 +33,7 @@
 | 4K 文字渲染 | PASS：Noto Sans CJK TextMeshPro 动态 SDFAA 多图集、界面字符覆盖和字体重新加载检查；所有代码生成的 UI 文字已替换，运行时检查无旧版 Text 组件 |
 | 4K 截图验收 | PASS：3840×2160 RenderTexture 直接绘制并读回；核对首页、2 / 3 / 4 人、顶部玩家、75% 缩放、终局和回放截图尺寸及文字细节，无插值放大 |
 | 正常显示与可选提示 | 桥梁骰子关闭状态调色，不可选按钮保留正常颜色 / 透明度，合法骰子及辅助操作通过闪烁边框标记 |
+| 版图工位操作 | `WHITE_CASTLE_WORKSTATION_OK` 覆盖 10 类场景：成员选择、园丁、武士、家臣晋升、领地、白底行动、大名恩惠、骰子板块、支付后行动及混合顺序。合法目标金色亮面 / 边框随时间闪烁，所选对象青色；原图无文字按钮覆盖，主要行动未出现在辅助栏。75% 缩放下实际射线命中、执行、撤销、再次点击取消及局面 / 历史一致性通过 |
 | 顶部玩家收益按钮 | 以 stencil Mask 替换旋转区域的 RectMask2D；2 / 3 / 4 人起始选择中核对顶部收益按钮未裁掉，实际射线命中检查通过 |
 | 起始选牌浮层 | 44×68 mm 卡牌在当前玩家区域正上方、按同一朝向弹出；显隐不改局面或帧数；旋转 / 移动 / 缩放跟随及卡面真实点击命中通过 |
 | 灯笼卡牌归位 | 所有初始资源卡翻面进入对应资源背面；#1 / #4 / #7 另有独立钱币 / 大名印 / 分数敕令卡，各保留两张，其他起始卡各一张；家臣晋升旧牌排在其后。保持整体右移一张卡牌宽度、Unity `+90°` 等效方向及 BGA 56px 步进；核对每张具体背面、数量、可见性、旋转和坐标 |
@@ -63,6 +66,7 @@
 - `Builds/Validation/draft-top.png`、`draft-top-rewards.png`：顶部玩家起始选牌浮层及收益按钮显示检查。
 - `Builds/Validation/inline-exchanges-top.png`：顶部玩家在个人操作栏内兑换并等待确定。
 - `Builds/Validation/free-actions-expanded-top.png`、`free-actions-expanded-bottom.png`：固定的自由行动入口、展开后的合法兑换和当前大名印 / 钱币显示。
+- `Builds/Validation/workstation-principal-choice.png`、`workstation-courtier.png`、`workstation-tile-any.png`、`workstation-pay.png`、`workstation-die-placement.png`：原生 4K 工位闪烁、行动选择和落骰目标截图。
 - `Builds/Validation/reward-resource-choices-top.png`、`reward-resource-choices-bottom.png`：上下玩家个人操作栏中的 BGA 资源图标、数量及实际选择按钮。
 - `Builds/Validation/lantern-start-1.png`、`lantern-start-4.png`、`lantern-start-7.png`：三种起始资源与额外敕令同时叠放的原生 4K 截图。
 - `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。

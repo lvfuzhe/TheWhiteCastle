@@ -20,17 +20,17 @@ namespace WhiteCastle
         bool IsAuxiliaryChoice(Choice choice)
         {
             string id=choice.id;
-            if(id=="skip" || id=="stop" || id=="pay" || id=="cross" || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
+            if(id=="pay") return !IsBoardEffect(Game.State.tasks[0]);
+            if(id=="skip" || id=="stop" || id=="cross" || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
             return id.StartsWith("effect:") && !IsBoardEffect(Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
         }
-        Button BoardAction(Choice choice,RectTransform parent,Vector2 position,Vector2 size,string text="")
+        Button BoardAction(Choice choice,RectTransform parent,Vector2 position,Vector2 size)
         {
-            var button=Button(parent,text,position,size,()=>Choose(choice.id),true,Color.clear);
+            var button=Button(parent,"",position,size,()=>Choose(choice.id),true,Color.clear);
             button.name="BoardAction_"+choice.id;boardChoiceButtons[choice.id]=button;
-            Glow((RectTransform)button.transform,true);
+            Glow((RectTransform)button.transform,true,true);
             var owner=gestures.First(g=>parent==g.transform || parent.IsChildOf(g.transform));
             Relay((RectTransform)button.transform,(RectTransform)owner.transform);
-            if(!string.IsNullOrEmpty(text)) button.GetComponentInChildren<TMP_Text>().fontSize=owner.transform==board?16:42;
             return button;
         }
         void CardRowAction(Choice choice,RectTransform card,int row,int count)
@@ -40,6 +40,11 @@ namespace WhiteCastle
         }
         static Vector2 CourtierPoint(int room)
         { return room==0?new Vector2(1015,715):room==6?new Vector2(765,226):roomPoints[room-1]; }
+        static Vector2 CourtierPiecePoint(int room,int player)
+        {
+            var point=room==0?new Vector2(1015,715):room==6?new Vector2(1030,245):roomPoints[room-1]+new Vector2(50,38);
+            return point+new Vector2(player*16,0);
+        }
         void InvokeTableChoice(Choice choice)
         {
             if(choice.id.StartsWith("trade:")!=freeActionsShown && (choice.id.StartsWith("trade:") || IsAuxiliaryChoice(choice)))
@@ -47,9 +52,11 @@ namespace WhiteCastle
             if(choice.id.StartsWith("place:"))
             {
                 var parts=choice.id.Split(':');int die=int.Parse(parts[1]),space=int.Parse(parts[2]);
-                dieRects[die].GetComponent<Button>().onClick.Invoke();spaceRects[space].GetComponent<Button>().onClick.Invoke();return;
+                if(selectedDie!=die) dieRects[die].GetComponent<Button>().onClick.Invoke();
+                spaceRects[space].GetComponent<Button>().onClick.Invoke();return;
             }
-            if(choice.id.StartsWith("climb:")) boardChoiceButtons["courtier:"+choice.id.Split(':')[1]].onClick.Invoke();
+            if(choice.id.StartsWith("climb:") && selectedCourtier!=int.Parse(choice.id.Split(':')[1]))
+                boardChoiceButtons["courtier:"+choice.id.Split(':')[1]].onClick.Invoke();
             Button button;
             if(boardChoiceButtons.TryGetValue(choice.id,out button) || auxiliaryChoiceButtons.TryGetValue(choice.id,out button))
             {button.onClick.Invoke();return;}
@@ -62,6 +69,30 @@ namespace WhiteCastle
             if(effect.kind=="gardener" || effect.kind=="warrior") return effect.kind;
             foreach(var child in effect.children) {var family=ActionFamily(child);if(family!=null) return family;}
             return null;
+        }
+        void BoardEffectAction(Choice choice,Effect effect,int band=0,int bands=1)
+        {
+            string family=ActionFamily(effect);int player=Game.State.active;
+            if(family!=null)
+            {
+                int row=family=="courtier"?0:family=="gardener"?1:2;float height=20f/bands;
+                BoardAction(choice,seats[player],PlayerPoint(1080,285+row*190)+PlayerSizeMm(0,(band-(bands-1)*.5f)*height),PlayerSizeMm(61,height));return;
+            }
+            if(effect.kind=="pay" || effect.kind=="all" || effect.kind=="sequence")
+            {foreach(var child in effect.children.Where(IsBoardEffect)) BoardEffectAction(choice,child,band,bands);return;}
+            switch(effect.kind)
+            {
+                case "domain":
+                    for(int row=0;row<3;row++) BoardAction(choice,seats[player],PlayerPoint(675,285+row*190),PlayerSizeMm(22,22));break;
+                case "favor":
+                    BoardAction(choice,board,BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));break;
+                case "light":
+                    var target=cardRects[10+player];BoardAction(choice,target,Vector2.zero,target.sizeDelta);break;
+                default:
+                    if(effect.kind.StartsWith("tile-"))
+                        for(int room=0;room<5;room++) BoardAction(choice,cardRects[room],Vector2.zero,cardRects[room].sizeDelta);
+                    break;
+            }
         }
         void RefreshBoardActions(List<Choice> choices)
         {
@@ -81,7 +112,7 @@ namespace WhiteCastle
                         index=int.Parse(parts[1]);
                         BoardAction(choice,board,BoardPoint(index==0?1335:index==1?1325:1135,index==0?370:index==1?191:192),BoardSizeMm(40,30));break;
                     case "audience":
-                        BoardAction(choice,board,BoardPoint(1015,715),BoardSizeMm(35,20),"觐见");break;
+                        BoardAction(choice,board,BoardPoint(1015,715),BoardSizeMm(35,20));break;
                     case "domain":
                         index=int.Parse(parts[1]);
                         BoardAction(choice,seats[player],PlayerPoint(675,285+index*190),PlayerSizeMm(22,22));break;
@@ -99,15 +130,16 @@ namespace WhiteCastle
                         BoardAction(choice,board,BoardPoint(567,705+int.Parse(parts[1])*42),BoardSizeMm(16,16));break;
                     case "principal":
                         index=parts[1]=="courtier"?0:parts[1]=="gardener"?1:2;
-                        BoardAction(choice,seats[player],PlayerPoint(1080,285+index*190),PlayerSizeMm(61,20),choice.label);break;
+                        BoardAction(choice,seats[player],PlayerPoint(1080,285+index*190),PlayerSizeMm(61,20));break;
+                    case "pay":
+                        if(IsBoardEffect(s.tasks[0])) BoardEffectAction(choice,s.tasks[0]);break;
                     case "effect":
                         var effect=s.tasks[0].children[int.Parse(parts[1])];
                         if(!IsBoardEffect(effect)) break;
-                        string family=ActionFamily(effect);index=family=="courtier"?0:family=="gardener"?1:2;
+                        string family=ActionFamily(effect);
                         // Different alternatives occupy separate bands on the relevant reserve row.
                         var siblings=choices.Where(c=>c.id.StartsWith("effect:") && IsBoardEffect(s.tasks[0].children[int.Parse(c.id.Split(':')[1])]) && ActionFamily(s.tasks[0].children[int.Parse(c.id.Split(':')[1])])==family).ToList();
-                        float rowHeight=20f/siblings.Count;
-                        BoardAction(choice,seats[player],PlayerPoint(1080,285+index*190)+PlayerSizeMm(0,(siblings.IndexOf(choice)-(siblings.Count-1)*.5f)*rowHeight),PlayerSizeMm(61,rowHeight),choice.label);break;
+                        BoardEffectAction(choice,effect,siblings.IndexOf(choice),siblings.Count);break;
                 }
             }
             var climbs=choices.Where(c=>c.id.StartsWith("climb:")).ToArray();
@@ -115,10 +147,10 @@ namespace WhiteCastle
             {
                 int piece=group.Key,location=s.players[player].courtiers[piece];
                 var peers=climbs.Select(c=>int.Parse(c.id.Split(':')[1])).Distinct().Where(i=>s.players[player].courtiers[i]==location).ToList();
-                var source=CourtierPoint(location)+new Vector2(player*16,38);
-                var selection=Button(board,(piece+1).ToString(),BoardPoint(source.x,source.y)+BoardSizeMm((peers.IndexOf(piece)-(peers.Count-1)*.5f)*12,0),BoardSizeMm(10,10),()=>{selectedCourtier=piece;Refresh();});
+                var source=CourtierPiecePoint(location,player);
+                var selection=Button(board,"",BoardPoint(source.x,source.y)+BoardSizeMm((peers.IndexOf(piece)-(peers.Count-1)*.5f)*12,0),BoardSizeMm(10,14),()=>{selectedCourtier=selectedCourtier==piece?-1:piece;Refresh();},true,Color.clear);
                 selection.name="SelectCourtier_"+piece;boardChoiceButtons["courtier:"+piece]=selection;
-                Glow((RectTransform)selection.transform,true);Relay((RectTransform)selection.transform,board);
+                Glow((RectTransform)selection.transform,true,true,piece==selectedCourtier);Relay((RectTransform)selection.transform,board);
                 if(piece!=selectedCourtier) continue;
                 foreach(var choice in group)
                 {
@@ -126,6 +158,47 @@ namespace WhiteCastle
                     BoardAction(choice,board,BoardPoint(point.x,point.y),BoardSizeMm(room==6?60:40,room==6?35:55));
                 }
             }
+        }
+        void ValidateBoardTargets()
+        {
+            if(IsReplay) return;
+            var choices=Game.Choices();
+            foreach(var entry in boardChoiceButtons.Where(x=>!x.Key.StartsWith("draft:")))
+            {
+                if(auxiliaryChoiceButtons.ContainsKey(entry.Key) || entry.Value.transform.IsChildOf(actions))
+                    throw new Exception("Smoke: board operation was duplicated in the personal action bar: "+entry.Key);
+                ValidateWorkstation((RectTransform)entry.Value.transform,true);
+                if(entry.Value.GetComponentsInChildren<TMP_Text>().Any(t=>!string.IsNullOrEmpty(t.text)))
+                    throw new Exception("Smoke: board workstation has a text button covering the printed artwork");
+            }
+            foreach(var choice in choices)
+            {
+                var id=choice.id;
+                if(id.StartsWith("draft:") || id=="confirm" || IsAuxiliaryChoice(choice)) continue;
+                if(id.StartsWith("place:"))
+                {
+                    var parts=id.Split(':');ValidateWorkstation(dieRects[int.Parse(parts[1])],true);
+                    if(selectedDie==int.Parse(parts[1])) ValidateWorkstation(spaceRects[int.Parse(parts[2])],true);
+                }
+                else if(id.StartsWith("climb:"))
+                {
+                    var parts=id.Split(':');ValidateWorkstation((RectTransform)boardChoiceButtons["courtier:"+parts[1]].transform,true);
+                    if(selectedCourtier==int.Parse(parts[1]) && !boardChoiceButtons.ContainsKey(id))
+                        throw new Exception("Smoke: selected courtier has no highlighted destination");
+                }
+                else if(!boardChoiceButtons.ContainsKey(id)) throw new Exception("Smoke: legal board operation has no workstation: "+id);
+            }
+            foreach(var entry in spaceRects)
+                ValidateWorkstation(entry.Value,selectedDie>=0 && choices.Any(c=>c.id=="place:"+selectedDie+":"+entry.Key));
+            if(auxiliaryChoiceButtons.ContainsKey("cancel-die") || auxiliaryChoiceButtons.ContainsKey("cancel-courtier"))
+                throw new Exception("Smoke: selection controls remain in the action bar");
+        }
+        void ValidateWorkstation(RectTransform target,bool active)
+        {
+            var pulse=target.GetComponent<TabletopTokenPulse>();var fill=target.Find("LegalFill").GetComponent<Graphic>();
+            var glow=target.Find("LegalGlow").GetComponent<Image>();
+            if(pulse==null || pulse.IsAvailable!=active || glow.enabled!=active || fill.enabled!=active || fill.raycastTarget || glow.raycastTarget)
+                throw new Exception("Smoke: workstation highlight is missing or does not match legal availability");
         }
     }
 }

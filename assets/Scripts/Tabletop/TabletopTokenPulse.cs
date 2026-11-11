@@ -1,16 +1,18 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-// BGA-style aqua glow. The animated copy leaves the real flight anchor still.
+// Bright workstation markers and aqua auxiliary hints leave the real artwork still.
 public sealed class TabletopTokenPulse : MonoBehaviour
 {
     private Image glow;
+    private Graphic fill;
+    private bool workstation, selected;
     private float openedAt;
     public bool IsAvailable { get; private set; }
 
-    public void Configure(Image halo)
+    public void Configure(Image halo,Graphic surface=null,bool boardTarget=false,bool isSelected=false)
     {
-        glow = halo;
+        glow = halo;fill=surface;workstation=boardTarget;selected=isSelected;
         SetAvailable(false);
     }
 
@@ -20,6 +22,7 @@ public sealed class TabletopTokenPulse : MonoBehaviour
         IsAvailable = available;
         enabled = available;
         glow.enabled = available;
+        if(fill!=null) fill.enabled=available;
         if (available)
         {
             openedAt = Time.unscaledTime;
@@ -31,11 +34,21 @@ public sealed class TabletopTokenPulse : MonoBehaviour
 
     private void RenderPulse(float elapsed)
     {
-        // One second brightening, one second fading, independent of time scale.
-        var brightness = 0.5f + 0.5f * Mathf.Cos(elapsed * Mathf.PI);
-        glow.color = new Color(0.05f, 0.94f, 1f, Mathf.Lerp(0.25f, 0.95f, brightness));
-        glow.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.04f, 1.13f, brightness);
+        // Board targets pulse once a second; auxiliary hints retain their slower pulse.
+        var brightness = 0.5f + 0.5f * Mathf.Cos(elapsed * (workstation?2f:1f) * Mathf.PI);
+        if(workstation)
+        {
+            var color=selected?new Color(.25f,1f,1f):Color.Lerp(new Color(1f,.67f,.10f),new Color(1f,.98f,.65f),brightness);
+            color.a=Mathf.Lerp(selected?.65f:.30f,1f,brightness);glow.color=color;
+            if(fill!=null) fill.color=new Color(color.r,color.g,color.b,Mathf.Lerp(selected?.10f:.03f,selected?.27f:.19f,brightness));
+            glow.rectTransform.localScale=Vector3.one*Mathf.Lerp(1f,1.035f,brightness);
+        }
+        else
+        {
+            glow.color = new Color(0.05f, 0.94f, 1f, Mathf.Lerp(0.25f, 0.95f, brightness));
+            glow.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.04f, 1.13f, brightness);
+        }
     }
 
-    private void OnDisable() { if (glow != null) glow.enabled = false; }
+    private void OnDisable() { if (glow != null) glow.enabled = false;if(fill!=null)fill.enabled=false; }
 }

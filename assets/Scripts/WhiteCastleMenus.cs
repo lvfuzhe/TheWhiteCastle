@@ -90,8 +90,6 @@ namespace WhiteCastle
                 }
                 items.Add(Tuple.Create(option.id,label,(Action)(()=>Choose(option.id))));
             }
-            if(!freeActionsShown && selectedDie>=0 && !s.placed && s.tasks.Count==0) items.Add(Tuple.Create("cancel-die","取消选骰",(Action)(()=>{selectedDie=-1;Refresh();})));
-            if(!freeActionsShown && selectedCourtier>=0) items.Add(Tuple.Create("cancel-courtier","重选家臣",(Action)(()=>{selectedCourtier=-1;Refresh();})));
             if(!freeActionsShown && s.phase==Phase.Finished) items.Add(Tuple.Create("scores","终局计分",(Action)ShowScores));
             var content=Rect(viewport,"Choices",Vector2.zero,new Vector2(590,60));
             content.anchorMin=content.anchorMax=content.pivot=new Vector2(0,.5f);content.anchoredPosition=Vector2.zero;
@@ -250,6 +248,7 @@ namespace WhiteCastle
         }
         void ValidateEmbeddedActions()
         {
+            ValidateBoardTargets();
             ValidateAuxiliaryIcons();
             if(actions==null || actions.parent!=seats[Game.State.active] || table.Find("Actions")!=null || gestures.Count!=Game.State.players.Length+1)
                 throw new Exception("Smoke: controls must be embedded in the current player's region");
@@ -394,6 +393,48 @@ namespace WhiteCastle
             }
             RestoreDefaultSize();
         }
+        IEnumerator SmokeBoardWorkstations(string output)
+        {
+            StartGame(4,1111);
+            for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
+                Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+            if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: workstation setup draft did not finish");
+            var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
+            var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
+                Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"),Catalog.Pay(Resource.Seal,1,Catalog.Do("courtier")),
+                new Effect("order",1,0,Catalog.All(Catalog.Gain(Resource.Seal),Catalog.Do("courtier")),Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"))};
+            for(int scenario=0;scenario<scenarios.Length;scenario++)
+            {
+                var setup=ready.Copy();setup.tasks.Clear();setup.tasks.Add(scenarios[scenario]);
+                Game=new Rules(setup);Recording=new Match();History.Append(Recording,Game.State,"Workstation validation");
+                selectedDie=selectedCourtier=-1;BuildTable();Refresh();ApplySizeScale(scenario%2==0?1:.75f);
+                yield return new WaitForEndOfFrame();ValidateEmbeddedActions();ValidateNormalDice();
+                var choice=Game.Choices().FirstOrDefault(c=>c.id.StartsWith("climb:"))??
+                    Game.Choices().First(c=>c.id!="skip" && !c.id.StartsWith("trade:"));
+                string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
+                if(choice.id.StartsWith("climb:"))
+                {
+                    string source="courtier:"+choice.id.Split(':')[1];
+                    boardChoiceButtons[source].onClick.Invoke();ValidateBoardTargets();
+                    boardChoiceButtons[source].onClick.Invoke();
+                    if(selectedCourtier!=-1 || boardChoiceButtons.ContainsKey(choice.id)) throw new Exception("Smoke: tapping a courtier again did not cancel its selection");
+                    boardChoiceButtons[source].onClick.Invoke();yield return new WaitForEndOfFrame();
+                    if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: courtier selection changed rules/history");
+                }
+                var target=(RectTransform)boardChoiceButtons[choice.id].transform;ValidateButtonRaycast(boardChoiceButtons[choice.id]);
+                var border=target.Find("LegalGlow").GetComponent<Image>();Color bright=border.color;
+                yield return new WaitForSeconds(.23f);
+                if(Mathf.Abs(border.color.a-bright.a)<.03f) throw new Exception("Smoke: workstation highlight is not visibly pulsing");
+                if(scenario==0 || scenario==3 || scenario==7 || scenario==8)
+                    CaptureValidation(Path.Combine(output,"workstation-"+scenarios[scenario].kind+".png"));
+                InvokeTableChoice(choice);while(motion.IsBusy) yield return null;
+                if(Recording.frames.Count!=frames+1 || Game.State.active!=setup.active) throw new Exception("Smoke: board workstation did not execute exactly one command");
+                ValidateEmbeddedActions();Undo();yield return null;
+                if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: workstation undo did not restore its state");
+                ValidateEmbeddedActions();Debug.Log("WHITE_CASTLE_WORKSTATION_OK: "+scenarios[scenario].kind+"; command="+choice.id);
+            }
+            RestoreDefaultSize();
+        }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -401,6 +442,7 @@ namespace WhiteCastle
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
             yield return SmokeStartingLanterns(output);
+            yield return SmokeBoardWorkstations(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();
@@ -561,8 +603,15 @@ namespace WhiteCastle
             // Exercise the real UI command boundary, including animation, undo and confirmation.
             ApplySizeScale(.75f);ValidatePhysicalGeometry();
             var placement=Game.Choices().First(x=>x.id.StartsWith("place:"));var parts=placement.id.Split(':');
+            var beforeDieSelection=JsonUtility.ToJson(Game.State);int dieSelectionFrames=Recording.frames.Count;
             dieRects[int.Parse(parts[1])].GetComponent<Button>().onClick.Invoke();
             if(selectedDie!=int.Parse(parts[1])) throw new Exception("Smoke: die UI selection failed");
+            ValidateBoardTargets();yield return new WaitForEndOfFrame();
+            CaptureValidation(Path.Combine(output,"workstation-die-placement.png"));
+            dieRects[int.Parse(parts[1])].GetComponent<Button>().onClick.Invoke();
+            if(selectedDie!=-1 || JsonUtility.ToJson(Game.State)!=beforeDieSelection || Recording.frames.Count!=dieSelectionFrames)
+                throw new Exception("Smoke: tapping the die again must cancel selection without changing history");
+            ValidateBoardTargets();dieRects[int.Parse(parts[1])].GetComponent<Button>().onClick.Invoke();
             spaceRects[int.Parse(parts[2])].GetComponent<Button>().onClick.Invoke();
             if(!Game.State.placed) throw new Exception("Smoke: board placement button failed");
             yield return new WaitForSeconds(.7f);actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_撤销").onClick.Invoke();

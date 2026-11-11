@@ -248,8 +248,8 @@ namespace WhiteCastle
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
                     var button=sprite.gameObject.AddComponent<Button>();button.transition=Selectable.Transition.None;button.interactable=enabled;
-                    button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy){selectedDie=die.id;Refresh();}});
-                    Glow(sprite.rectTransform,enabled);Relay(sprite.rectTransform,board);
+                    button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy){selectedDie=selectedDie==die.id?-1:die.id;Refresh();}});
+                    Glow(sprite.rectTransform,enabled,true,selectedDie==die.id);Relay(sprite.rectTransform,board);
                 }
                 for(int side=0;side<2;side++)
                 {
@@ -282,7 +282,7 @@ namespace WhiteCastle
                 int target=i;var point=BoardPoint(slotPoints[i].x,slotPoints[i].y);
                 var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
                 var slot=Button(board,"",point,new Vector2(42,42),()=>Choose(option.id),option!=null,Color.clear);
-                spaceRects[i]=(RectTransform)slot.transform;Glow((RectTransform)slot.transform,option!=null);Relay((RectTransform)slot.transform,board);
+                spaceRects[i]=(RectTransform)slot.transform;Glow((RectTransform)slot.transform,option!=null,true);Relay((RectTransform)slot.transform,board);
                 var space=s.spaces[i];
                 if(space.dice.Count>0)
                 {
@@ -297,9 +297,9 @@ namespace WhiteCastle
                 Image(board,"Influence","Bga/components/base/pieces/influence-"+Catalog.PlayerColors[p],BoardPoint(x,84+p*6),new Vector2(22,26));
                 foreach(int room in player.courtiers.Where(x=>x>=0).Distinct())
                 {
-                    Vector2 pos=room==0?new Vector2(1015,715):room==6?new Vector2(1030,245):roomPoints[room-1]+new Vector2(50,38);
-                    Image(board,"Courtier","Bga/components/base/pieces/courtier-"+Catalog.PlayerColors[p],BoardPoint(pos.x+p*16,pos.y),new Vector2(19,27));
-                    Label(board,""+player.courtiers.Count(x=>x==room),BoardPoint(pos.x+p*16,pos.y+25),new Vector2(25,18),13,ink);
+                    Vector2 pos=CourtierPiecePoint(room,p);
+                    Image(board,"Courtier","Bga/components/base/pieces/courtier-"+Catalog.PlayerColors[p],BoardPoint(pos.x,pos.y),new Vector2(19,27));
+                    Label(board,""+player.courtiers.Count(x=>x==room),BoardPoint(pos.x,pos.y+25),new Vector2(25,18),13,ink);
                 }
                 for(int yard=0;yard<3;yard++) if(player.warriors.Contains(yard))
                 {
@@ -363,7 +363,7 @@ namespace WhiteCastle
                 int target=8+index*3+c;var space=s.spaces[target];
                 var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
                 var button=Button(seat,"",PlayerPoint(675,285+c*190),PlayerSizeMm(20,20),()=>Choose(option.id),option!=null,Color.clear);
-                spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null);
+                spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null,true);
                 if(space.dice.Count>0)
                 {var die=space.dice.Last();Image(button.transform,"DomainDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,PlayerSizeMm(DieSideMm,DieSideMm));}
             }
@@ -410,9 +410,11 @@ namespace WhiteCastle
             if(child.GetComponent<TabletopBoardGesture>()!=null) return;
             var relay=child.gameObject.AddComponent<TabletopBoardGesture>();relay.ConfigureRelay(owner.GetComponent<TabletopBoardGesture>());
         }
-        void Glow(RectTransform target,bool active)
+        void Glow(RectTransform target,bool active,bool workstation=false,bool selected=false)
         {
-            var halo=Rect(target,"LegalGlow",Vector2.zero,target.sizeDelta+new Vector2(6,6));halo.SetAsFirstSibling();
+            float scale=root.InverseTransformVector(target.TransformVector(Vector3.right)).magnitude;
+            float padding=workstation?5f/Mathf.Max(.01f,scale):3;
+            var halo=Rect(target,"LegalGlow",Vector2.zero,target.sizeDelta+Vector2.one*(2*padding));
             if(glowSprite==null)
             {
                 var texture=new Texture2D(32,32,TextureFormat.RGBA32,false);
@@ -422,7 +424,14 @@ namespace WhiteCastle
                 glowSprite=UnityEngine.Sprite.Create(texture,new UnityEngine.Rect(0,0,32,32),new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect,new Vector4(4,4,4,4));
             }
             var image=halo.gameObject.AddComponent<UnityEngine.UI.Image>();image.raycastTarget=false;image.sprite=glowSprite;image.type=UnityEngine.UI.Image.Type.Sliced;
-            var pulse=target.gameObject.AddComponent<TabletopTokenPulse>();pulse.Configure(image);pulse.SetAvailable(active);
+            image.pixelsPerUnitMultiplier=workstation?Mathf.Max(.01f,scale):1;
+            Graphic fill=null;
+            if(workstation)
+            {
+                fill=Box(target,"LegalFill",Vector2.zero,target.sizeDelta,Color.clear).GetComponent<Graphic>();fill.raycastTarget=false;
+                fill.transform.SetAsFirstSibling();
+            }
+            var pulse=target.gameObject.AddComponent<TabletopTokenPulse>();pulse.Configure(image,fill,workstation,selected);pulse.SetAvailable(active);
         }
         void HoldCard(RectTransform card,string asset,string caption)
         {
