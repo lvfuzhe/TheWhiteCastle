@@ -20,6 +20,7 @@ namespace WhiteCastle
         readonly Dictionary<string,Sprite> sprites=new Dictionary<string,Sprite>();
         readonly Dictionary<int,RectTransform> dieRects=new Dictionary<int,RectTransform>();
         readonly Dictionary<int,RectTransform> spaceRects=new Dictionary<int,RectTransform>();
+        readonly Dictionary<int,RectTransform> placedDieRects=new Dictionary<int,RectTransform>();
         readonly Dictionary<int,RectTransform> cardRects=new Dictionary<int,RectTransform>();
         readonly Dictionary<int,List<RectTransform>> lanternCardRects=new Dictionary<int,List<RectTransform>>();
         readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
@@ -221,10 +222,12 @@ namespace WhiteCastle
         Vector2 BoardPoint(float x,float y)
         { var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return new Vector2((x/1500f-.5f)*art.x,(.5f-y/767f)*art.y); }
         static readonly Vector2[] roomPoints={new Vector2(704,557),new Vector2(1030,557),new Vector2(1350,557),new Vector2(745,398),new Vector2(1075,398)};
-        static readonly Vector2[] slotPoints={new Vector2(549,549),new Vector2(877,549),new Vector2(1207,549),new Vector2(609,396),new Vector2(940,396),new Vector2(1240,722),new Vector2(1382,722),new Vector2(420,710)};
+        // Centers of the printed workstations, matching the BGA 900px board slots.
+        static readonly Vector2[] slotPoints={new Vector2(548.3333f,558.3333f),new Vector2(875,558.3333f),new Vector2(1205,558.3333f),
+            new Vector2(611.6667f,395),new Vector2(940,395),new Vector2(1250,721.6667f),new Vector2(1381.6667f,721.6667f),new Vector2(420,710)};
         void Refresh()
         {
-            Clear(board);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();cardRects.Clear();lanternCardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
+            Clear(board);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();placedDieRects.Clear();cardRects.Clear();lanternCardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
             var s=Game.State;var choices=IsReplay?new List<Choice>():Game.Choices();
             if(freeActionsOwner!=s.active) {freeActionsOwner=s.active;freeActionsShown=false;}
             if(!choices.Any(c=>c.id.StartsWith("trade:"))) freeActionsShown=false;
@@ -284,11 +287,7 @@ namespace WhiteCastle
                 var slot=Button(board,"",point,new Vector2(42,42),()=>Choose(option.id),option!=null,Color.clear);
                 spaceRects[i]=(RectTransform)slot.transform;Glow((RectTransform)slot.transform,option!=null,true);Relay((RectTransform)slot.transform,board);
                 var space=s.spaces[i];
-                if(space.dice.Count>0)
-                {
-                    var die=space.dice[space.dice.Count-1];Image(slot.transform,"PlacedDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,BoardSizeMm(DieSideMm,DieSideMm));
-                    if(space.dice.Count>1) Label(slot.transform,"×"+space.dice.Count,new Vector2(16,-18),new Vector2(40,20),13,ink);
-                }
+                RenderPlacedDice((RectTransform)slot.transform,space,false);
             }
             for(int p=0;p<s.players.Length;p++)
             {
@@ -362,10 +361,9 @@ namespace WhiteCastle
             {
                 int target=8+index*3+c;var space=s.spaces[target];
                 var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
-                var button=Button(seat,"",PlayerPoint(675,285+c*190),PlayerSizeMm(20,20),()=>Choose(option.id),option!=null,Color.clear);
+                var button=Button(seat,"",PlayerDomainPoint(c),PlayerSizeMm(20,20),()=>Choose(option.id),option!=null,Color.clear);
                 spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null,true);
-                if(space.dice.Count>0)
-                {var die=space.dice.Last();Image(button.transform,"DomainDie","Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,Vector2.zero,PlayerSizeMm(DieSideMm,DieSideMm));}
+                RenderPlacedDice((RectTransform)button.transform,space,true);
             }
             var controls=Box(seat,"PlayerActions_"+index,PlayerControlsCenter,new Vector2(1050,170),new Color(.04f,.10f,.12f,.98f));
             controls.localScale=Vector3.one*(PlayerControlsWidthMm*PlayerUnitsPerMm/1050);
@@ -497,9 +495,13 @@ namespace WhiteCastle
                 Refresh();
                 if(anchor!=null)
                 {
-                    var parts=id.Split(':');var die=old.bridge.First(x=>x.id==int.Parse(parts[1]));RectTransform destination;
-                    if(spaceRects.TryGetValue(int.Parse(parts[2]),out destination))
-                        motion.Fly(Sprite("Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value),anchor,destination,PhysicalTargetSize(destination,DieSideMm,DieSideMm));
+                    var parts=id.Split(':');int dieId=int.Parse(parts[1]);RectTransform destination;
+                    if(placedDieRects.TryGetValue(dieId,out destination))
+                    {
+                        var visual=destination.parent.gameObject;visual.SetActive(false);
+                        motion.Fly(destination.GetComponent<Image>().sprite,anchor,destination,destination.sizeDelta,
+                            landed:()=>{if(visual!=null)visual.SetActive(true);});
+                    }
                 }
                 AnimateCards(old,draftAnchor,draftCardAsset);
                 AnimateMembers(old);

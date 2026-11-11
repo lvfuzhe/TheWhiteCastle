@@ -160,12 +160,6 @@ namespace WhiteCastle
         }
         static Vector2 FitArtwork(Vector2 bounds,Vector2 original)
         {return original*Mathf.Min(bounds.x/original.x,bounds.y/original.y);}
-        Vector2 PhysicalTargetSize(RectTransform target,float widthMm,float heightMm)
-        {
-            float x=flightLayer.InverseTransformVector(target.TransformVector(Vector3.right)).magnitude;
-            float y=flightLayer.InverseTransformVector(target.TransformVector(Vector3.up)).magnitude;
-            return new Vector2(widthMm*PhysicalUnits/x,heightMm*PhysicalUnits/y);
-        }
         void ShowSizeScaling()
         {
             var box=Modal("尺寸缩放",new Vector2(1000,580));

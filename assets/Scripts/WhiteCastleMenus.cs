@@ -248,6 +248,7 @@ namespace WhiteCastle
         }
         void ValidateEmbeddedActions()
         {
+            ValidatePlacedDice();
             ValidateBoardTargets();
             ValidateAuxiliaryIcons();
             if(actions==null || actions.parent!=seats[Game.State.active] || table.Find("Actions")!=null || gestures.Count!=Game.State.players.Length+1)
@@ -435,6 +436,60 @@ namespace WhiteCastle
             }
             RestoreDefaultSize();
         }
+        IEnumerator SmokeDiceStacks(string output)
+        {
+            for(int count=2;count<=4;count++)
+            {
+                StartGame(count,2000+count);
+                for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
+                    Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+                if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: dice stack setup draft did not finish");
+                foreach(var player in Game.State.players) player.resources[(int)Resource.Coin]=30;
+                Recording=new Match();History.Append(Recording,Game.State,"Dice stack validation");BuildTable();Refresh();
+                ApplySizeScale(count==3?.75f:1);
+                if(count==3) board.localRotation=Quaternion.Euler(0,0,180);
+                var first=Game.Choices().First(c=>c.id.StartsWith("place:") && c.target==0);
+                int firstDie=int.Parse(first.id.Split(':')[1]),firstPlayer=Game.State.active;
+                InvokeTableChoice(first);
+                if(placedDieRects[firstDie].parent.gameObject.activeSelf || motion.FlightCount==0)
+                    throw new Exception("Smoke: placed die duplicated its landing view during flight");
+                while(motion.IsBusy) yield return null;
+                ValidatePlacedDice();yield return new WaitForEndOfFrame();
+                CaptureValidation(Path.Combine(output,"dice-centered-"+count+".png"));
+                for(int step=0;Game.State.active==firstPlayer && step<200;step++)
+                {
+                    var choices=Game.Choices();
+                    var next=choices.FirstOrDefault(c=>c.id=="skip" || c.id=="stop")??choices.FirstOrDefault(c=>c.id=="confirm")??choices.First(c=>!c.id.StartsWith("trade:"));
+                    InvokeTableChoice(next);while(motion.IsBusy) yield return null;
+                }
+                if(Game.State.active==firstPlayer) throw new Exception("Smoke: first dice turn did not confirm");
+                if(count==2)
+                {
+                    if(Game.Choices().Any(c=>c.id.StartsWith("place:") && c.target==0)) throw new Exception("Smoke: two-player castle workstation accepted a second die");
+                    var personal=Game.Choices().First(c=>c.id.StartsWith("place:") && c.target>=8);InvokeTableChoice(personal);
+                    while(motion.IsBusy) yield return null;
+                    ValidatePlacedDice();yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"dice-personal-centered.png"));
+                }
+                else
+                {
+                    string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
+                    var second=Game.Choices().First(c=>c.id.StartsWith("place:") && c.target==0);int secondDie=int.Parse(second.id.Split(':')[1]);
+                    InvokeTableChoice(second);
+                    if(Game.State.spaces[0].dice.Count!=2 || placedDieRects[secondDie].parent.gameObject.activeSelf)
+                        throw new Exception("Smoke: incoming stacked die has no separate flight target");
+                    while(motion.IsBusy) yield return null;
+                    ValidatePlacedDice();ValidatePhysicalGeometry();yield return new WaitForEndOfFrame();
+                    CaptureValidation(Path.Combine(output,"dice-stack-"+count+".png"));
+                    SaveProgress();var saved=History.Autosave();if(saved==null) throw new Exception("Smoke: dice stack did not save");
+                    Resume(saved);ValidatePlacedDice();OpenReplay(saved);Seek(saved.frames.Count-1);ValidatePlacedDice();
+                    Resume(saved);Undo();yield return null;ValidatePlacedDice();
+                    if(Game.State.spaces[0].dice.Count!=1 || Recording.frames.Count!=frames || JsonUtility.ToJson(Game.State)!=before)
+                        throw new Exception("Smoke: stack undo failed to preserve the centered first die");
+                }
+                Debug.Log("WHITE_CASTLE_DICE_STACK_OK: players="+count+"; first face centered; depth, landing, undo and persistence checked");
+                RestoreDefaultSize();
+            }
+        }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -443,6 +498,7 @@ namespace WhiteCastle
             yield return new WaitForSeconds(.3f);
             yield return SmokeStartingLanterns(output);
             yield return SmokeBoardWorkstations(output);
+            yield return SmokeDiceStacks(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();

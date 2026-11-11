@@ -83,7 +83,7 @@ namespace WhiteCastle
             switch(effect.kind)
             {
                 case "domain":
-                    for(int row=0;row<3;row++) BoardAction(choice,seats[player],PlayerPoint(675,285+row*190),PlayerSizeMm(22,22));break;
+                    for(int row=0;row<3;row++) BoardAction(choice,seats[player],PlayerDomainPoint(row),PlayerSizeMm(22,22));break;
                 case "favor":
                     BoardAction(choice,board,BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));break;
                 case "light":
@@ -115,7 +115,7 @@ namespace WhiteCastle
                         BoardAction(choice,board,BoardPoint(1015,715),BoardSizeMm(35,20));break;
                     case "domain":
                         index=int.Parse(parts[1]);
-                        BoardAction(choice,seats[player],PlayerPoint(675,285+index*190),PlayerSizeMm(22,22));break;
+                        BoardAction(choice,seats[player],PlayerDomainPoint(index),PlayerSizeMm(22,22));break;
                     case "favor":
                         index=int.Parse(parts[1]);
                         BoardAction(choice,board,BoardPoint(765,226)+BoardSizeMm((index-1)*CardHeightMm/3,0),BoardSizeMm(CardHeightMm/3,CardWidthMm));break;
