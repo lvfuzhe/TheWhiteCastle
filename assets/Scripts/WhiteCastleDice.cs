@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,6 +8,79 @@ namespace WhiteCastle
 {
     public sealed partial class WhiteCastleApp
     {
+        IEnumerable<Die> BridgeLayoutDice()
+        {
+            var state=Game.State;
+            if(state.phase==Phase.Playing && state.placed)
+            {
+                // Before confirmation, keep the hole left by the taken die. Derive its
+                // original row from history so save/load, undo and replay agree as well.
+                var frames=IsReplay?replay.frames:Recording.frames;
+                for(int i=IsReplay?ReplayIndex:frames.Count-1;i>=0;i--)
+                {
+                    var before=frames[i].state;
+                    if(before.phase!=state.phase || before.round!=state.round || before.turn!=state.turn || before.active!=state.active) break;
+                    if(!before.placed) return before.bridge;
+                }
+            }
+            return state.bridge;
+        }
+        bool SingleBridgeDieOnRight(int color,IEnumerable<Die> layout)
+        {
+            var row=layout.Where(d=>d.color==color).ToArray();if(row.Length!=1) return false;
+            var frames=IsReplay?replay.frames:Recording.frames;
+            for(int i=IsReplay?ReplayIndex:frames.Count-1;i>=0;i--)
+            {
+                var before=frames[i].state.bridge.Where(d=>d.color==color).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
+                if(before.Length==2 && before.Any(d=>d.id==row[0].id))
+                    return before[0].id==row[0].id; // The other (right) end was taken.
+            }
+            return false;
+        }
+        Vector2 BridgeDiePoint(int color,int index,int count,bool singleOnRight=false)
+        {
+            // Fixed left/right landing areas from BGA; evenly distribute the interior.
+            float x=count<=1?(singleOnRight?250.8333f:75.8333f):Mathf.Lerp(75.8333f,250.8333f,index/(float)(count-1));
+            return BoardPoint(x,new[]{178.3333f,390.8333f,604.1667f}[color]);
+        }
+        void AnimateBridgeDice(Dictionary<int,Vector2> sources)
+        {
+            foreach(var pair in sources)
+            {
+                if(!dieRects.TryGetValue(pair.Key,out var target) || Vector2.Distance(pair.Value,target.anchoredPosition)<.01f) continue;
+                var source=Rect(board,"BridgeSlideSource",pair.Value,target.sizeDelta);
+                target.gameObject.SetActive(false);
+                motion.Fly(target.GetComponent<Image>().sprite,source,target,target.sizeDelta,duration:.32f,slide:true,
+                    landed:()=>
+                    {
+                        if(target==null) return;target.gameObject.SetActive(true);
+                        var pulse=target.GetComponent<TabletopTokenPulse>();pulse.SetAvailable(pulse.IsAvailable);
+                    });
+                Destroy(source.gameObject);
+            }
+        }
+        void ValidateBridgeDice()
+        {
+            if(dieRects.Count!=Game.State.bridge.Count) throw new Exception("Smoke: bridge view has an incorrect number of dice");
+            for(int color=0;color<3;color++)
+            {
+                var dice=Game.State.bridge.Where(d=>d.color==color).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
+                for(int i=0;i<dice.Length;i++)
+                {
+                    var target=dieRects[dice[i].id];
+                    if(!motion.IsBusy && !target.gameObject.activeInHierarchy) throw new Exception("Smoke: bridge die stayed hidden after sliding");
+                    if(i>0 && target.anchoredPosition.x<=dieRects[dice[i-1].id].anchoredPosition.x)
+                        throw new Exception("Smoke: bridge dice no longer follow ascending value/id order");
+                    if(Game.State.phase!=Phase.Playing || !Game.State.placed)
+                    {
+                        float x=dice.Length==1?(SingleBridgeDieOnRight(color,Game.State.bridge)?250.8333f:75.8333f):75.8333f+175f*i/(dice.Length-1);
+                        var expected=BoardPoint(x,new[]{178.3333f,390.8333f,604.1667f}[color]);
+                        if(Vector2.Distance(target.anchoredPosition,expected)>.01f)
+                            throw new Exception("Smoke: confirmed bridge dice do not occupy fixed ends with evenly spaced interiors");
+                    }
+                }
+            }
+        }
         Vector2 PlayerDomainPoint(int row)
         {
             // BGA: left=237, width=63; top=84/160/237, height=59 on a 700px board.

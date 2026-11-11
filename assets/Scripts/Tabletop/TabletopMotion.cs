@@ -13,6 +13,7 @@ public sealed class TabletopMotion : MonoBehaviour
         public Vector2 start, startSize, endSize, offset;
         public float startAngle, delay, duration, elapsed;
         public bool flip;
+        public bool slide;
         public Sprite face, back;
         public Action departed, landed;
         public bool hasDeparted;
@@ -29,7 +30,7 @@ public sealed class TabletopMotion : MonoBehaviour
     public void Configure(Material uiMaterial) { layer = (RectTransform)transform; material = uiMaterial; }
 
     public void Fly(Sprite sprite, RectTransform source, RectTransform target, Vector2 size,
-        float delay = 0f, float duration = 0.48f, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null)
+        float delay = 0f, float duration = 0.48f, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false)
     {
         var go = new GameObject("FlyingPiece", typeof(RectTransform), typeof(Image));
         go.transform.SetParent(transform, false);
@@ -46,7 +47,7 @@ public sealed class TabletopMotion : MonoBehaviour
         var flight = new Flight { image = image, target = target, start = start,
             startSize = new Vector2(Vector3.Distance(a, b), Vector3.Distance(a, c)),
             endSize = size, startAngle = Mathf.Atan2(b.y - a.y, b.x - a.x) * Mathf.Rad2Deg,
-            delay = delay, duration = duration, offset = offset, flip = flip, departed = departed, landed = landed, face = sprite, back = back };
+            delay = delay, duration = duration, offset = offset, flip = flip, slide=slide, departed = departed, landed = landed, face = sprite, back = back };
         flights.Add(flight);
         if (delay <= 0f) Depart(flight);
         Render(flight, 0f);
@@ -97,8 +98,8 @@ public sealed class TabletopMotion : MonoBehaviour
         var size = new Vector2(right.magnitude * flight.endSize.x, up.magnitude * flight.endSize.y);
         var rect = flight.image.rectTransform;
         flight.image.sprite = flight.flip && progress < 0.5f && flight.back != null ? flight.back : flight.face;
-        rect.anchoredPosition = Vector2.Lerp(flight.start, end, smooth) + Vector2.up * (Mathf.Sin(progress * Mathf.PI) * 32f);
-        rect.sizeDelta = Vector2.Lerp(flight.startSize, size, smooth) * (1f + Mathf.Sin(progress * Mathf.PI) * 0.09f);
+        rect.anchoredPosition = Vector2.Lerp(flight.start, end, smooth) + Vector2.up * (flight.slide?0:Mathf.Sin(progress * Mathf.PI) * 32f);
+        rect.sizeDelta = Vector2.Lerp(flight.startSize, size, smooth) * (flight.slide?1f:1f + Mathf.Sin(progress * Mathf.PI) * 0.09f);
         rect.localRotation = Quaternion.Euler(0f, 0f, Mathf.LerpAngle(flight.startAngle, angle, smooth));
         rect.localScale = new Vector3(flight.flip ? Mathf.Max(0.05f, Mathf.Abs(Mathf.Cos(progress * Mathf.PI))) : 1f, 1f, 1f);
         // Delayed pieces wait at their real source without intercepting input.

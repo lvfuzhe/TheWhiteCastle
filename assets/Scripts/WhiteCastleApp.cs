@@ -241,12 +241,15 @@ namespace WhiteCastle
             }
             Image(board,"RoundMarker","Bga/original/img/twc-round-marker",BoardPoint(1450,44+(s.round-1)*40),new Vector2(28,36));
             for(int i=0;i<s.order.Length;i++) Image(board,"TurnOrder","Bga/components/base/pieces/heron-"+Catalog.PlayerColors[s.order[i]],BoardPoint(208-i*54,40+i*26),new Vector2(30,27));
+            var bridgeLayout=BridgeLayoutDice();
             for(int c=0;c<3;c++)
             {
                 var dice=s.bridge.Where(x=>x.color==c).OrderBy(x=>x.value).ThenBy(x=>x.id).ToArray();
+                var layout=bridgeLayout.Where(x=>x.color==c).OrderBy(x=>x.value).ThenBy(x=>x.id).ToArray();
                 for(int i=0;i<dice.Length;i++)
                 {
-                    var die=dice[i];var pos=BoardPoint(76+i*43,176+c*213);
+                    var die=dice[i];int position=Array.FindIndex(layout,d=>d.id==die.id);
+                    var pos=BridgeDiePoint(c,position,layout.Length,SingleBridgeDieOnRight(c,bridgeLayout));
                     var sprite=Image(board,"BridgeDie_"+die.id,"Bga/components/base/dice/"+Catalog.Colors[c]+"-"+die.value,pos,BoardSizeMm(DieSideMm,DieSideMm));
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
@@ -458,6 +461,7 @@ namespace WhiteCastle
         {
             if(IsReplay || motion.IsBusy) return;
             var old=Game.State.Copy();RectTransform source=null;
+            var bridgeSources=id=="confirm"?dieRects.ToDictionary(pair=>pair.Key,pair=>pair.Value.anchoredPosition):null;
             if(id.StartsWith("place:")) dieRects.TryGetValue(int.Parse(id.Split(':')[1]),out source);
             RectTransform draftCardSource=null;string draftCardAsset=null;
             if(id.StartsWith("draft:"))
@@ -493,6 +497,7 @@ namespace WhiteCastle
                 Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
                 if(!id.StartsWith("trade:")) freeActionsShown=false;
                 Refresh();
+                if(bridgeSources!=null) AnimateBridgeDice(bridgeSources);
                 if(anchor!=null)
                 {
                     var parts=id.Split(':');int dieId=int.Parse(parts[1]);RectTransform destination;

@@ -24,7 +24,8 @@ if ($null -ne $displayKey) {
 }
 try {
     $process = Start-Process -FilePath $executable -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru
-    if (-not $process.WaitForExit(180000)) { Stop-Process -Id $process.Id; $process.WaitForExit(); throw 'Player smoke timed out. See Builds/Validation/player-smoke.log.' }
+    # Includes all starting cards, workstations, stacks, bridge confirmations and a full match.
+    if (-not $process.WaitForExit(300000)) { Stop-Process -Id $process.Id; $process.WaitForExit(); throw 'Player smoke timed out. See Builds/Validation/player-smoke.log.' }
     if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $result)) { throw "Smoke failed. See $logPath" }
     if (Select-String -LiteralPath $logPath -Pattern '(?i)exception|Missing artwork:|NullReference|InvalidOperation' -Quiet) { throw "Runtime errors detected. See $logPath" }
     Get-Content -LiteralPath $result

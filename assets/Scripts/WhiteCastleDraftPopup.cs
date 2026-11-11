@@ -104,6 +104,9 @@ namespace WhiteCastle
                     throw new Exception("Smoke: bridge dice were dimmed based on availability");
                 if(rect.GetComponent<TabletopTokenPulse>().IsAvailable!=button.interactable)
                     throw new Exception("Smoke: selectable dice are missing their pulsing highlight");
+                if(!motion.IsBusy && (rect.Find("LegalGlow").GetComponent<Image>().enabled!=button.interactable ||
+                    rect.Find("LegalFill").GetComponent<Graphic>().enabled!=button.interactable))
+                    throw new Exception("Smoke: a bridge die lost its highlight after moving");
             }
         }
     }

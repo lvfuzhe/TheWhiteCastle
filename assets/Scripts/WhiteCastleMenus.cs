@@ -248,6 +248,7 @@ namespace WhiteCastle
         }
         void ValidateEmbeddedActions()
         {
+            ValidateBridgeDice();
             ValidatePlacedDice();
             ValidateBoardTargets();
             ValidateAuxiliaryIcons();
@@ -490,6 +491,78 @@ namespace WhiteCastle
                 RestoreDefaultSize();
             }
         }
+        IEnumerator SmokeBridgeDice(string output)
+        {
+            for(int count=2;count<=4;count++)
+            {
+                StartGame(count,3100+count);
+                for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
+                    Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+                if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: bridge setup draft did not finish");
+                foreach(var player in Game.State.players) player.resources[(int)Resource.Coin]=30;
+                Recording=new Match();History.Append(Recording,Game.State,"Bridge validation");BuildTable();Refresh();
+                ApplySizeScale(count==3?.75f:1);int taken=0;
+                while(Game.State.bridge.Any(d=>d.color==0))
+                {
+                    if(count==3) board.localRotation=Quaternion.Euler(0,0,180);
+                    ValidateBridgeDice();
+                    var beforePositions=dieRects.ToDictionary(p=>p.Key,p=>p.Value.anchoredPosition);
+                    var row=Game.State.bridge.Where(d=>d.color==0).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
+                    int dieId=(taken%2==0?row.First():row.Last()).id;
+                    InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+dieId+":7"));
+                    while(motion.IsBusy) yield return null;
+                    foreach(var pair in dieRects)
+                        if(Vector2.Distance(beforePositions[pair.Key],pair.Value.anchoredPosition)>.01f)
+                            throw new Exception("Smoke: bridge dice rearranged before the player confirmed");
+                    for(int step=0;!Game.Choices().Any(c=>c.id=="confirm") && step<200;step++)
+                    {
+                        var choices=Game.Choices();
+                        InvokeTableChoice(choices.FirstOrDefault(c=>c.id=="skip" || c.id=="stop")??choices.First(c=>!c.id.StartsWith("trade:")));
+                        while(motion.IsBusy) yield return null;
+                    }
+                    string pending=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
+                    SaveProgress();var saved=History.Autosave();if(saved==null) throw new Exception("Smoke: pending bridge layout did not save");
+                    Resume(saved);OpenReplay(saved);Seek(saved.frames.Count-1);
+                    foreach(var pair in dieRects)
+                        if(Vector2.Distance(beforePositions[pair.Key],pair.Value.anchoredPosition)>.01f)
+                            throw new Exception("Smoke: pending bridge gap did not survive save/load/replay");
+                    Resume(saved);if(count==3) board.localRotation=Quaternion.Euler(0,0,180);
+                    if(taken==0) {yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-before-confirm-"+count+".png"));}
+                    InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));
+                    int changed=dieRects.Count(p=>Vector2.Distance(beforePositions[p.Key],p.Value.anchoredPosition)>.01f);
+                    if(motion.FlightCount!=changed || (row.Length>1 && changed==0))
+                        throw new Exception("Smoke: confirmation did not slide each displaced bridge die to its new position");
+                    while(motion.IsBusy) yield return null;
+                    ValidateBridgeDice();ValidateNormalDice();
+                    var remaining=Game.State.bridge.Where(d=>d.color==0).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
+                    if(remaining.Length==1)
+                    {
+                        var expected=BoardPoint(taken%2==0?75.8333f:250.8333f,178.3333f);
+                        if(Vector2.Distance(dieRects[remaining[0].id].anchoredPosition,expected)>.01f)
+                            throw new Exception("Smoke: the final bridge die did not fill the side just taken");
+                        yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-single-"+(taken%2==0?"left":"right")+"-"+count+".png"));
+                    }
+                    else if(remaining.Length>1)
+                    {
+                        int untouchedEnd=(taken%2==0?row.Last():row.First()).id;
+                        if(Vector2.Distance(beforePositions[untouchedEnd],dieRects[untouchedEnd].anchoredPosition)>.01f)
+                            throw new Exception("Smoke: confirmation moved an occupied bridge end instead of only its middle dice");
+                    }
+                    if(taken==0) {yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-after-confirm-"+count+".png"));}
+                    Undo();yield return null;
+                    if(JsonUtility.ToJson(Game.State)!=pending || Recording.frames.Count!=frames)
+                        throw new Exception("Smoke: undoing confirmation changed the pending bridge state");
+                    foreach(var pair in dieRects)
+                        if(Vector2.Distance(beforePositions[pair.Key],pair.Value.anchoredPosition)>.01f)
+                            throw new Exception("Smoke: undoing confirmation did not restore the bridge gap");
+                    InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));while(motion.IsBusy) yield return null;
+                    ValidateBridgeDice();taken++;
+                }
+                if(taken!=count+1) throw new Exception("Smoke: bridge regression missed a remaining-dice count");
+                Debug.Log("WHITE_CASTLE_BRIDGE_OK: players="+count+"; both ends, all counts, pending gaps, confirmation slides, undo and replay");
+                RestoreDefaultSize();
+            }
+        }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -499,6 +572,7 @@ namespace WhiteCastle
             yield return SmokeStartingLanterns(output);
             yield return SmokeBoardWorkstations(output);
             yield return SmokeDiceStacks(output);
+            yield return SmokeBridgeDice(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();
