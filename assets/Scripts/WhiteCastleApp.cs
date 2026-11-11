@@ -39,6 +39,21 @@ namespace WhiteCastle
         readonly Color accent=new Color(.94f,.73f,.36f,1),muted=new Color(.65f,.73f,.72f,1);
         readonly Color[] clanColors={new Color(.35f,.70f,.97f),new Color(.98f,.45f,.38f),new Color(.39f,.84f,.57f),new Color(.98f,.82f,.33f)};
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
+        static void RestoreStartupFullscreen()
+        {
+            if(Application.isEditor || Application.platform!=RuntimePlatform.WindowsPlayer ||
+                Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) return;
+            // Unity restores the previous window mode before managed startup, overriding
+            // Player Settings. Correct it once before the splash, only when necessary.
+            var native=Screen.currentResolution;
+            if(Screen.fullScreenMode!=FullScreenMode.FullScreenWindow || Screen.width!=native.width || Screen.height!=native.height)
+            {
+                Screen.SetResolution(native.width,native.height,FullScreenMode.FullScreenWindow);
+                Debug.Log("WHITE_CASTLE_STARTUP_FULLSCREEN: restored native borderless fullscreen");
+            }
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
         {
@@ -54,8 +69,6 @@ namespace WhiteCastle
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
             LoadSizeSettings();
             Screen.orientation=ScreenOrientation.LandscapeLeft;
-            // The native player opens fullscreen before scene startup. Requesting the same
-            // mode here queues another display change after the first frame and causes a flash.
             font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
             if(font==null) throw new Exception("4K SDF UI font asset is missing");
             if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));

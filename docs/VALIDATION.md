@@ -6,7 +6,7 @@
 
 个人资源与自由行动入口更新：2026-11-10（Asia/Shanghai），原生检查覆盖获得 / 支付大名印图标、钱币与分数可见字形，以及自由行动在撤销左侧固定、展开 / 收起、全部合法兑换真实点击和撤销恢复。
 
-全屏启动更新：2026-11-10（Asia/Shanghai），移除场景启动后的重复 `Screen.SetResolution`。以正式默认参数直接启动 Windows 程序，首个可见窗口即覆盖显示器并且无边框；连续 8.1 秒、422 次窗口采样均保持同一边界，没有从小窗口切换全屏。开发机显示器并非 4K，4K 渲染仍通过独立原生渲染目标检查。
+全屏启动修复验证：2026-11-11（Asia/Shanghai），覆盖上次窗口退出的实际回归。先把既有显示偏好设为 1280×720 窗口，再不带全屏 / 分辨率参数启动：程序自动恢复无边框全屏，之后稳定；退出后再次启动，首次可见即全屏，且无重复恢复日志。此前只验证已保存全屏的启动情况，未覆盖引擎偏好覆盖默认值。开发机显示器并非 4K，4K 渲染仍通过独立原生渲染目标检查。
 
 ## 已执行
 
@@ -22,7 +22,8 @@
 | Android ARM64 IL2CPP 构建 | `WHITE_CASTLE_ANDROID_BUILD_OK`，独立 APK |
 | APK 完整性 / 清单 / 签名 | `WHITE_CASTLE_APK_VERIFIED`：ZIP CRC、包名、版本、minSdk 23、targetSdk 35、ARM64 IL2CPP 和 apksigner 验证通过 |
 | 原生交互 | 默认区块无重叠、双指轻点转向、大幅拖动的边界 / 碰撞、实际选骰 / 落骰按钮、撤销均通过 |
-| Windows 全屏启动 | Player Settings 指定无边框全屏与显示器原生分辨率；普通启动无全屏 / 尺寸命令行覆盖，首次可见即全屏，422 次窗口采样无尺寸或边框切换；场景不再发起第二次显示模式切换 |
+| Windows 全屏启动 | 已保存窗口模式启动自动恢复全屏；已保存全屏启动无重复切换；通过实际窗口边界 / 边框和恢复日志检查。早期恢复只执行于 Windows 正式运行，独立截图检查保留其测试窗口 |
+| 测试显示设置隔离 | `WHITE_CASTLE_DISPLAY_PREFS_PRESERVED`：完整 4K Player 检查前后全部既有 Screenmanager 显示偏好完全一致，测试脚本用 `finally` 恢复，避免窗口测试影响正式启动 |
 | 界面清理 | 首页规则速览及底部宣传文字、游戏页右侧规则 / 尺寸入口及底部尺寸说明已移除；人工核对首页和四人桌面截图，尺寸缩放由设置进入 |
 | 65 寸原生 4K 物理布局 | 2 / 3 / 4 人默认保持 1:1；尺寸滑块控制所有区域，主版图 / 卡牌共用比例，中心和旋转不变 |
 | 尺寸缩放 | 单一滑块与恢复默认；超过 100% 的放大受区域碰撞限制；移近 / 移远 / 旋转改变上限；边界停止、恢复、保存及规则状态不变 |
@@ -55,7 +56,7 @@
 - `Builds/Validation/unity-android-build.log`：Android 原生构建日志。
 - `Builds/Validation/unity-build.log`：原生验证与构建日志。
 - `Builds/Validation/player-smoke.log`：原生运行日志。
-- `Builds/Validation/player-startup.log`、`startup-window-result.json`：直接启动时的日志与实际窗口边界采样结果。
+- `Builds/Validation/startup-saved-windowed.log`、`startup-relaunch-fullscreen.log`、`startup-window-result.json`：保存窗口偏好后正常启动、全屏再次启动的日志与实际窗口边界采样结果。
 - `Builds/Validation/smoke-result.txt`：运行检查结果。
 - `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：3840×2160 原生截图，用于检查界面和字体边缘。
 - `Builds/Validation/table-4-scaled.png`、`size-scaling.png`、`physical-layout-*.json`：尺寸缩放截图 / 几何结果。
