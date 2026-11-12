@@ -24,7 +24,7 @@ namespace WhiteCastle
         const float MainWidthMm=660,MainHeightMm=660f*1150f/2250f;
         const float PlayerWidthMm=210,PlayerHeightMm=210f*1145f/1750f;
         const float PlayerHeaderMm=4,PlayerFooterMm=4,PlayerSideMm=6;
-        const float PlayerControlsWidthMm=210,PlayerControlsHeightMm=34,PlayerControlsGapMm=3;
+        const float PlayerControlsWidthMm=210,PlayerControlsHeightMm=13,PlayerControlsGapMm=3;
         const float CardWidthMm=44,CardHeightMm=68,DieSideMm=16;
         const float MinimumSizeScale=.5f;
         PhysicalLayoutResult physicalLayout;

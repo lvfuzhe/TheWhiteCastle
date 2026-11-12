@@ -51,33 +51,9 @@ namespace WhiteCastle
         void RefreshActions(List<Choice> choices)
         {
             var s=Game.State;
-            string prompt=s.phase==Phase.Finished?"对局结束":s.tasks.Count>0?Catalog.Describe(s.tasks[0]):s.phase==Phase.Draft?(s.placed?"起始收益已结算，点击确定继续":"选择个人版图上方的起始组合"):s.phase==Phase.RoundEnd?"轮末收益已结算，点击确定继续":s.placed?"行动完成，可自由兑换，点击确定结束回合":selectedDie<0?"点击桥梁两端的骰子":"点击版图上高亮的落骰位置";
-            if(s.tasks.Count>0)
-            {
-                switch(s.tasks[0].kind)
-                {
-                    case "principal-choice": prompt="点击个人版图上高亮的行动";break;
-                    case "gardener": prompt="点击花园放置园丁";break;
-                    case "warrior": prompt="点击训练场放置武士";break;
-                    case "courtier": case "climb": case "audience": prompt="点击城门觐见，或选择家臣与晋升房间";break;
-                    case "domain": prompt="点击要触发的个人领地";break;
-                    case "light": prompt="点击卡牌上的白底行动";break;
-                    case "favor": prompt="点击大名卡上的恩惠";break;
-                    case "order": prompt="选择先结算的行动或收益";break;
-                    case "gain": prompt="选择要获得的资源";break;
-                    default: if(s.tasks[0].kind.StartsWith("tile-")) prompt="点击房间卡上高亮的行动";break;
-                }
-            }
-            if(selectedCourtier>=0) prompt="请选择高亮的目标房间";
-            string message="第 "+s.round+" 轮 · "+prompt;
             if(IsReplay) {RefreshReplayPanel();return;}
-            Label(actions,message,new Vector2(0,48),new Vector2(1010,44),24,accent);
             RefreshActionButtons(actions,s.active,choices);
             var auxiliary=choices.Where(IsAuxiliaryChoice).Where(c=>c.id.StartsWith("trade:")==freeActionsShown).ToList();
-            var viewport=Box(actions,"AuxiliaryActions",new Vector2(-210,-32),new Vector2(590,60),Color.white);
-            // Stencil clipping follows the panel transform, including top seats at 180 degrees.
-            viewport.gameObject.AddComponent<Mask>().showMaskGraphic=false;
-            var scroll=viewport.gameObject.AddComponent<ScrollRect>();scroll.vertical=false;scroll.horizontal=true;scroll.movementType=ScrollRect.MovementType.Clamped;
             var items=new List<Tuple<string,string,Action>>();
             if(!freeActionsShown && choices.Any(x=>x.id.StartsWith("draft:"))) items.Add(Tuple.Create("draft-toggle",draftShown?"隐藏起始选牌":"显示起始选牌",(Action)(()=>{draftShown=!draftShown;Refresh();})));
             foreach(var choice in auxiliary)
@@ -91,30 +67,27 @@ namespace WhiteCastle
                 items.Add(Tuple.Create(option.id,label,(Action)(()=>Choose(option.id))));
             }
             if(!freeActionsShown && s.phase==Phase.Finished) items.Add(Tuple.Create("scores","终局计分",(Action)ShowScores));
-            var content=Rect(viewport,"Choices",Vector2.zero,new Vector2(590,60));
-            content.anchorMin=content.anchorMax=content.pivot=new Vector2(0,.5f);content.anchoredPosition=Vector2.zero;
-            scroll.viewport=viewport;scroll.content=content;float x=4;
+            var content=Rect(actions,"AuxiliaryActions",Vector2.zero,new Vector2(1010,52));
+            var buttons=new List<RectTransform>();
             foreach(var item in items)
             {
                 var button=AuxiliaryButton(content,item.Item1,item.Item2,item.Item3);
                 auxiliaryChoiceButtons[item.Item1]=button;
-                var rect=(RectTransform)button.transform;float w=rect.sizeDelta.x;
-                rect.anchorMin=rect.anchorMax=new Vector2(0,.5f);rect.anchoredPosition=new Vector2(x+w*.5f,0);x+=w+8;
-                Glow(rect,true);
+                buttons.Add((RectTransform)button.transform);Glow((RectTransform)button.transform,true);
             }
-            content.sizeDelta=new Vector2(Mathf.Max(590,x),60);
+            float height=LayoutActionRows(content,buttons);
             if(!string.IsNullOrEmpty(notice) || !string.IsNullOrEmpty(History.Error))
-                Label(actions,string.IsNullOrEmpty(notice)?History.Error:notice,new Vector2(0,8),new Vector2(1000,27),16,accent);
+                Label(actions,string.IsNullOrEmpty(notice)?History.Error:notice,new Vector2(0,height+18),new Vector2(1000,27),16,accent);
         }
         void RefreshActionButtons(RectTransform controls,int player,List<Choice> choices)
         {
             bool active=!IsReplay && Game.State.active==player;
-            var free=Button(controls,freeActionsShown && active?"收起自由行动":"自由行动",new Vector2(176,-32),new Vector2(150,52),
+            var free=Button(controls,freeActionsShown && active?"收起自由行动":"自由行动",new Vector2(176,0),new Vector2(150,52),
                 ()=>{freeActionsShown=!freeActionsShown;Refresh();},active && choices.Any(c=>c.id.StartsWith("trade:")));
             free.name="FreeActionsToggle";
             if(active) auxiliaryChoiceButtons["free-toggle"]=free;
-            var undo=Button(controls,"撤销",new Vector2(318,-32),new Vector2(118,52),Undo,active && Recording.frames.Count>1);
-            var confirm=Button(controls,"确定",new Vector2(448,-32),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
+            var undo=Button(controls,"撤销",new Vector2(318,0),new Vector2(118,52),Undo,active && Recording.frames.Count>1);
+            var confirm=Button(controls,"确定",new Vector2(448,0),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
             Glow((RectTransform)free.transform,free.interactable);Glow((RectTransform)undo.transform,undo.interactable);Glow((RectTransform)confirm.transform,confirm.interactable);
         }
         RectTransform Modal(string title,Vector2? size=null)
@@ -212,18 +185,17 @@ namespace WhiteCastle
         }
         void RefreshReplayPanel()
         {
-            Label(actions,(ReplayIndex+1)+" / "+replay.frames.Count+" 步 · "+replay.frames[ReplayIndex].label,new Vector2(0,48),new Vector2(1000,44),22,accent);
-            Button(actions,"上一步",new Vector2(-430,-32),new Vector2(130,50),()=>Seek(ReplayIndex-1),ReplayIndex>0);
-            Button(actions,replayPlaying?"暂停":"播放",new Vector2(-285,-32),new Vector2(130,50),()=>{replayPlaying=!replayPlaying;replayAt=Time.unscaledTime+.9f;Refresh();});
-            Button(actions,"下一步",new Vector2(-140,-32),new Vector2(130,50),()=>Seek(ReplayIndex+1),ReplayIndex<replay.frames.Count-1);
-            var sliderRect=Box(actions,"ReplaySeek",new Vector2(62,-32),new Vector2(235,18),new Color(.25f,.35f,.34f));
+            Button(actions,"上一步",new Vector2(-430,0),new Vector2(130,50),()=>Seek(ReplayIndex-1),ReplayIndex>0);
+            Button(actions,replayPlaying?"暂停":"播放",new Vector2(-285,0),new Vector2(130,50),()=>{replayPlaying=!replayPlaying;replayAt=Time.unscaledTime+.9f;Refresh();});
+            Button(actions,"下一步",new Vector2(-140,0),new Vector2(130,50),()=>Seek(ReplayIndex+1),ReplayIndex<replay.frames.Count-1);
+            var sliderRect=Box(actions,"ReplaySeek",new Vector2(62,0),new Vector2(235,18),new Color(.25f,.35f,.34f));
             var handleArea=Rect(sliderRect,"HandleArea",Vector2.zero,new Vector2(210,40));
             var handle=Box(handleArea,"Handle",Vector2.zero,new Vector2(24,38),accent);
             var slider=sliderRect.gameObject.AddComponent<Slider>();slider.handleRect=handle;slider.targetGraphic=handle.GetComponent<Graphic>();
             slider.minValue=0;slider.maxValue=replay.frames.Count-1;slider.wholeNumbers=true;slider.SetValueWithoutNotify(ReplayIndex);
             slider.onValueChanged.AddListener(x=>Seek((int)x));
-            Button(actions,"终局",new Vector2(285,-32),new Vector2(130,50),()=>{Seek(replay.frames.Count-1);ShowScores();});
-            Button(actions,"退出回放",new Vector2(440,-32),new Vector2(150,50),()=>{ShowHome();ShowHistory();});
+            Button(actions,"终局",new Vector2(285,0),new Vector2(130,50),()=>{Seek(replay.frames.Count-1);ShowScores();});
+            Button(actions,"退出回放",new Vector2(440,0),new Vector2(150,50),()=>{ShowHome();ShowHistory();});
         }
 
         void CaptureValidation(string path)
@@ -248,6 +220,7 @@ namespace WhiteCastle
         }
         void ValidateEmbeddedActions()
         {
+            ValidateActionRows();
             ValidateBridgeDice();
             ValidatePlacedDice();
             ValidateBoardTargets();
@@ -573,6 +546,7 @@ namespace WhiteCastle
             yield return SmokeBoardWorkstations(output);
             yield return SmokeDiceStacks(output);
             yield return SmokeBridgeDice(output);
+            yield return SmokeActionRows(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();

@@ -89,6 +89,7 @@ namespace WhiteCastle
             inspectLayer.localScale=Vector3.one*2;
             overlay=Rect(root,"Overlay",Vector2.zero,new Vector2(1920,1080));
             overlay.localScale=Vector3.one*2;
+            RaiseUiLayer(inspectLayer,30);RaiseUiLayer(overlay,40);
             resume=History.Autosave();ShowHome();
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) StartCoroutine(Smoke());
         }
@@ -368,12 +369,12 @@ namespace WhiteCastle
                 spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null,true);
                 RenderPlacedDice((RectTransform)button.transform,space,true);
             }
-            var controls=Box(seat,"PlayerActions_"+index,PlayerControlsCenter,new Vector2(1050,170),new Color(.04f,.10f,.12f,.98f));
+            var controls=Rect(seat,"PlayerActions_"+index,PlayerControlsCenter,new Vector2(1050,65));
             controls.localScale=Vector3.one*(PlayerControlsWidthMm*PlayerUnitsPerMm/1050);
+            RaiseUiLayer(controls,s.active==index?11:10);
             if(s.active==index) {actions=controls;RefreshActions(choices);}
             else
             {
-                Label(controls,s.phase==Phase.Finished?"对局结束":"等待其他玩家行动",new Vector2(0,48),new Vector2(1000,44),24,muted);
                 RefreshActionButtons(controls,index,choices);
             }
             seatPulses[index].SetActive(!IsReplay && s.active==index && s.phase!=Phase.Finished && overlay.childCount==0);
