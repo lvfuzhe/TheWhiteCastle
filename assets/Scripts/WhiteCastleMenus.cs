@@ -624,6 +624,56 @@ namespace WhiteCastle
             if(JsonUtility.ToJson(Game.State)!=beforePay) throw new Exception("Smoke: payment-row undo did not restore its exact pending action");
             Debug.Log("WHITE_CASTLE_CARD_COSTS_OK: executable count, compound JSON persistence, reward unlock, single payment and undo");
         }
+        IEnumerator SmokeOutsideActions(string output)
+        {
+            for(int count=2;count<=4;count++) for(int space=5;space<=6;space++)
+            {
+                StartGame(count,7400+count*10+space);
+                for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
+                    Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+                if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: outside-action draft did not finish");
+                Game.Current.resources=new[]{7,7,7,30,2,0,0};
+                Recording=new Match();History.Append(Recording,Game.State,"Outside action validation");BuildTable();Refresh();
+                if(count==3) {ApplySizeScale(.75f);board.localRotation=Quaternion.Euler(0,0,180);}
+                int die=Game.Ends().Last().id,player=Game.State.active;
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":"+space));
+                while(motion.IsBusy) yield return null;
+                yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+                var families=space==5?new[]{"gardener","courtier"}:new[]{"courtier","warrior"};
+                var principal=Game.Choices().Where(c=>c.id.StartsWith("principal:")).ToArray();
+                if(principal.Length!=2 || families.Any(f=>!principal.Any(c=>c.id=="principal:"+f)))
+                    throw new Exception("Smoke: outside workstation exposes the wrong pair of actions");
+                var slot=spaceRects[space];var left=(RectTransform)boardChoiceButtons["principal:"+families[0]].transform;
+                var right=(RectTransform)boardChoiceButtons["principal:"+families[1]].transform;
+                if(left.parent!=board || right.parent!=board || left.anchoredPosition.x>=slot.anchoredPosition.x || right.anchoredPosition.x<=slot.anchoredPosition.x ||
+                    Mathf.Abs(left.anchoredPosition.y-slot.anchoredPosition.y)>BoardSizeMm(0,6).y ||
+                    auxiliaryChoiceButtons.Keys.Any(k=>k.StartsWith("principal:")))
+                    throw new Exception("Smoke: outside actions are not on the two sides of the occupied workstation");
+                foreach(string family in families) ValidateButtonRaycast(boardChoiceButtons["principal:"+family]);
+                float deadline=Time.realtimeSinceStartup+1.2f;
+                while(left.Find("LegalGlow").GetComponent<Image>().color.a<.85f && Time.realtimeSinceStartup<deadline) yield return null;
+                CaptureValidation(Path.Combine(output,"outside-actions-"+space+"-"+count+".png"));
+                string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
+                SaveProgress();var saved=History.Autosave();if(saved==null) throw new Exception("Smoke: outside action choice did not save");
+                Resume(saved);ValidateEmbeddedActions();
+                if(Game.State.active!=player || !boardChoiceButtons.ContainsKey("principal:"+families[0]))
+                    throw new Exception("Smoke: outside choice did not survive reload");
+                foreach(string family in families)
+                {
+                    InvokeTableChoice(Game.Choices().Single(c=>c.id=="principal:"+family));
+                    if(Game.State.tasks.Count==0 || Game.State.tasks[0].kind!=family || Recording.frames.Count!=frames+1 || Game.State.active!=player ||
+                        boardChoiceButtons.Keys.Any(k=>k.StartsWith("principal:")))
+                        throw new Exception("Smoke: selecting an outside icon did not enter exactly its corresponding action");
+                    ValidateEmbeddedActions();Undo();yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+                    if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames)
+                        throw new Exception("Smoke: outside icon undo did not restore the pair of choices");
+                }
+                OpenReplay(saved);Seek(saved.frames.Count-1);ValidateEmbeddedActions();
+                if(boardChoiceButtons.Keys.Any(k=>k.StartsWith("principal:"))) throw new Exception("Smoke: outside action remains interactive in replay");
+                Debug.Log("WHITE_CASTLE_OUTSIDE_ACTIONS_OK: players="+count+"; workstation="+space+"; left="+families[0]+"; right="+families[1]+"; placement, hit tests, reload, both actions, undo and replay");
+                RestoreDefaultSize();
+            }
+        }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -636,6 +686,7 @@ namespace WhiteCastle
             yield return SmokeBridgeDice(output);
             yield return SmokeActionRows(output);
             yield return SmokeCardActions(output);
+            yield return SmokeOutsideActions(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();

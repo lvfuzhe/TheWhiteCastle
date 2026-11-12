@@ -46,6 +46,12 @@ namespace WhiteCastle
             var point=room==0?new Vector2(1015,715):room==6?new Vector2(1030,245):roomPoints[room-1]+new Vector2(50,38);
             return point+new Vector2(player*16,0);
         }
+        Vector2 OutsideActionPoint(string family)
+        {
+            float x=family=="gardener"?710:family=="courtier"?790:870;
+            var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));
+            return new Vector2((x/900f-.5f)*art.x,(.5f-438f/460f)*art.y);
+        }
         void InvokeTableChoice(Choice choice)
         {
             if(choice.id.StartsWith("trade:")!=freeActionsShown && (choice.id.StartsWith("trade:") || IsAuxiliaryChoice(choice)))
@@ -135,8 +141,7 @@ namespace WhiteCastle
                     case "well-tile":
                         BoardAction(choice,board,DieTilePoint(13+int.Parse(parts[1])),DieTileSize());break;
                     case "principal":
-                        index=parts[1]=="courtier"?0:parts[1]=="gardener"?1:2;
-                        BoardAction(choice,seats[player],PlayerPoint(1080,285+index*190),PlayerSizeMm(61,20));break;
+                        BoardAction(choice,board,OutsideActionPoint(parts[1]),BoardSizeMm(22,22));break;
                     case "pay":
                         if(IsBoardEffect(s.tasks[0])) BoardEffectAction(choice,s.tasks[0]);break;
                     case "effect":
@@ -169,6 +174,13 @@ namespace WhiteCastle
         {
             if(IsReplay) return;
             var choices=Game.Choices();
+            foreach(var choice in choices.Where(c=>c.id.StartsWith("principal:")))
+            {
+                var target=(RectTransform)boardChoiceButtons[choice.id].transform;
+                if(target.parent!=board || Vector2.Distance(target.anchoredPosition,OutsideActionPoint(choice.id.Split(':')[1]))>.01f ||
+                    auxiliaryChoiceButtons.ContainsKey(choice.id))
+                    throw new Exception("Smoke: outside-wall action choice must highlight its printed icon beside the die");
+            }
             var cardRows=choices.Where(c=>c.id.StartsWith("card-row:")).ToArray();
             foreach(var row in cardRows)
             {
