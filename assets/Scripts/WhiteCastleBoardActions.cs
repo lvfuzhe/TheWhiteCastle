@@ -127,7 +127,7 @@ namespace WhiteCastle
                         int room=Array.IndexOf(s.rooms,cardId);var target=cardRects[room>=0?room:10+player];
                         CardRowAction(choice,target,int.Parse(parts[1]),Catalog.Cards[cardId].rows.Length);break;
                     case "well-tile":
-                        BoardAction(choice,board,BoardPoint(567,705+int.Parse(parts[1])*42),BoardSizeMm(16,16));break;
+                        BoardAction(choice,board,DieTilePoint(13+int.Parse(parts[1])),DieTileSize());break;
                     case "principal":
                         index=parts[1]=="courtier"?0:parts[1]=="gardener"?1:2;
                         BoardAction(choice,seats[player],PlayerPoint(1080,285+index*190),PlayerSizeMm(61,20));break;

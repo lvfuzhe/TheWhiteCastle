@@ -16,6 +16,8 @@
 
 个人操作区更新：2026-11-12（Asia/Shanghai），删除顶部状态栏，将操作区收为 13 mm 单行锚点；按钮不足一行时向玩家局部上方扩展，允许浮在其他模块之上。上下玩家 18 个收益选项自动排成三行，覆盖点选、旋转、75% 缩放、自由行动展开收起、设置弹窗层级和撤销；完整四人局回归通过，保留 220 帧记录。
 
+颜色骰子板块归位：2026-11-12（Asia/Shanghai），公共版图卡牌旁的 13 个颜色标记及水井两个板块，改用 BGA 槽位中心坐标和 20 px 等比板块尺寸。逐项解析归档 CSS 的槽位 left / top 并加半块宽高，核对 15 个中心与既有规则行序一致；人工对比原生 4K 截图，房间标记覆盖各自印刷槽位中心。
+
 ## 已执行
 
 | 检查 | 结果 |
@@ -41,6 +43,7 @@
 | 正常显示与可选提示 | 桥梁骰子关闭状态调色，不可选按钮保留正常颜色 / 透明度，合法骰子及辅助操作通过闪烁边框标记 |
 | 版图工位操作 | `WHITE_CASTLE_WORKSTATION_OK` 覆盖 10 类场景：成员选择、园丁、武士、家臣晋升、领地、白底行动、大名恩惠、骰子板块、支付后行动及混合顺序。合法目标金色亮面 / 边框随时间闪烁，所选对象青色；原图无文字按钮覆盖，主要行动未出现在辅助栏。75% 缩放下实际射线命中、执行、撤销、再次点击取消及局面 / 历史一致性通过 |
 | 骰子居中与叠放 | `WHITE_CASTLE_DICE_STACK_OK`：2 / 3 / 4 人实际落骰；第一颗正面居中，3 / 4 人两颗分别绘制并正确排序，侧边 / 投影和 16 mm 正面比例一致。动画直接落到新骰面，静态副本落地前隐藏；个人工位居中、2 人普通工位禁止叠放、75% 缩放、180° 旋转、保存 / 读回 / 回放及撤销后保留第一颗通过 |
+| 卡旁颜色板块居中 | 13 个房间标记与两个水井板块的中心、尺寸及行序与归档 BGA 槽位一致；一层三行、二层两行不再依赖卡牌中心偏移，水井可选位置与实际板块共用中心 / 尺寸。原生 4K 截图核对印刷槽位中心，公共缩放及旋转沿用版图变换 |
 | 桥梁确认后补位 | `WHITE_CASTLE_BRIDGE_OK`：2 / 3 / 4 人交替取左右骰，确认前的剩余骰不移位；确认后中间骰平滑补位、原另一端固定、剩余一颗归指定边，多个中间骰等距排列。确认只增加规则确认帧；移动结束后可选骰高亮恢复；撤销 / 存档 / 回放保留取骰空位与正确方向 |
 | 顶部玩家收益按钮 | 操作区已移除滚动与所有 Mask，收益按钮完整显示；2 / 3 / 4 人起始选择、旋转 180° 的顶部收益按钮实际射线命中检查通过 |
 | 多行浮动操作按钮 | `WHITE_CASTLE_ACTION_ROWS_OK`：上下座位各 18 项收益自动向上排成三行，固定自由行动 / 撤销 / 确定的位置不变；所有合法按钮无裁切、无横向滚动、无相互重叠，覆盖其他模块仍可命中；随个人区域移动 / 旋转 / 缩放，设置遮罩优先，收益执行与撤销恢复正确 |
@@ -79,6 +82,7 @@
 - `Builds/Validation/dice-centered-2/3/4.png`、`dice-personal-centered.png`、`dice-stack-3/4.png`：原生 4K 单骰居中、个人工位和双骰叠放截图。
 - `Builds/Validation/bridge-before-confirm-2/3/4.png`、`bridge-after-confirm-2/3/4.png`、`bridge-single-left-3.png`、`bridge-single-right-2/4.png`：原生 4K 确认前空位、确认后补位及单颗归边截图。
 - `Builds/Validation/action-rows-top.png`、`action-rows-bottom.png`：原生 4K 顶部状态栏移除、三行按钮向上扩展及覆盖版图显示截图。
+- `Builds/Validation/color-tiles-before-detail.png`、`color-tiles-after-detail.png`：原生 4K 卡旁颜色标记修复前后局部对比。
 - `Builds/Validation/reward-resource-choices-top.png`、`reward-resource-choices-bottom.png`：上下玩家个人操作栏中的 BGA 资源图标、数量及实际选择按钮。
 - `Builds/Validation/lantern-start-1.png`、`lantern-start-4.png`、`lantern-start-7.png`：三种起始资源与额外敕令同时叠放的原生 4K 截图。
 - `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。

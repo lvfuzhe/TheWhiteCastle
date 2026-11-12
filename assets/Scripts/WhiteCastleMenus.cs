@@ -397,9 +397,13 @@ namespace WhiteCastle
                     if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: courtier selection changed rules/history");
                 }
                 var target=(RectTransform)boardChoiceButtons[choice.id].transform;ValidateButtonRaycast(boardChoiceButtons[choice.id]);
-                var border=target.Find("LegalGlow").GetComponent<Image>();Color bright=border.color;
-                yield return new WaitForSeconds(.23f);
-                if(Mathf.Abs(border.color.a-bright.a)<.03f) throw new Exception("Smoke: workstation highlight is not visibly pulsing");
+                var border=target.Find("LegalGlow").GetComponent<Image>();float minimum=border.color.a,maximum=minimum;
+                float pulseDeadline=Time.realtimeSinceStartup+1.2f;
+                while(maximum-minimum<.08f && Time.realtimeSinceStartup<pulseDeadline)
+                {
+                    yield return null;minimum=Mathf.Min(minimum,border.color.a);maximum=Mathf.Max(maximum,border.color.a);
+                }
+                if(maximum-minimum<.08f) throw new Exception("Smoke: workstation highlight is not visibly pulsing");
                 if(scenario==0 || scenario==3 || scenario==7 || scenario==8)
                     CaptureValidation(Path.Combine(output,"workstation-"+scenarios[scenario].kind+".png"));
                 InvokeTableChoice(choice);while(motion.IsBusy) yield return null;

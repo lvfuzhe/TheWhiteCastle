@@ -8,6 +8,24 @@ namespace WhiteCastle
 {
     public sealed partial class WhiteCastleApp
     {
+        // BGA die-tile slots on its 900 x 460 board: left/top + half the 20px tile.
+        // State order is three rows per steward room, two per diplomat room, then the well.
+        static readonly Vector2[] dieTileCenters={
+            new Vector2(363,309),new Vector2(363,336),new Vector2(363,364),
+            new Vector2(560,309),new Vector2(560,336),new Vector2(560,364),
+            new Vector2(758,309),new Vector2(758,336),new Vector2(758,364),
+            new Vector2(402,211),new Vector2(402,266),new Vector2(600,210),new Vector2(600,266),
+            new Vector2(340,421),new Vector2(340,447)
+        };
+        Vector2 DieTilePoint(int index)
+        {
+            var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));var center=dieTileCenters[index];
+            return new Vector2((center.x/900f-.5f)*art.x,(.5f-center.y/460f)*art.y);
+        }
+        Vector2 DieTileSize()
+        {
+            var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return Vector2.one*(art.x*20f/900f);
+        }
         IEnumerable<Die> BridgeLayoutDice()
         {
             var state=Game.State;

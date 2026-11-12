@@ -237,7 +237,7 @@ namespace WhiteCastle
             for(int i=0;i<2;i++)
             {
                 string resource=new[]{"coin","resource","food","pearl","iron"}[s.well[i]];
-                var tile=Image(board,"WellTile","Bga/components/base/die-tiles/"+resource,BoardPoint(567,705+i*42),new Vector2(26,26));
+                var tile=Image(board,"WellTile_"+i,"Bga/components/base/die-tiles/"+resource,DieTilePoint(13+i),DieTileSize());
                 HoldCard(tile.rectTransform,"Bga/components/base/die-tiles/"+resource,"水井的额外收益");
             }
             Image(board,"RoundMarker","Bga/original/img/twc-round-marker",BoardPoint(1450,44+(s.round-1)*40),new Vector2(28,36));
@@ -273,7 +273,7 @@ namespace WhiteCastle
                 var card=Image(board,"RoomCard_"+r,Catalog.Cards[s.rooms[r]].Asset,point,BoardSizeMm(CardWidthMm,CardHeightMm));cardRects[r]=card.rectTransform;
                 HoldCard(card.rectTransform,Catalog.Cards[s.rooms[r]].Asset,"房间 "+(r+1));
                 int tile=r<3?r*3:9+(r-3)*2;
-                for(int row=0;row<(r<3?3:2);row++) Image(board,"DieTile","Bga/components/base/die-tiles/"+Catalog.Colors[s.roomColors[tile+row]],point+new Vector2(-49,(r<3?36:25)-row*(r<3?36:54)),new Vector2(20,20));
+                for(int row=0;row<(r<3?3:2);row++) Image(board,"DieTile_"+(tile+row),"Bga/components/base/die-tiles/"+Catalog.Colors[s.roomColors[tile+row]],DieTilePoint(tile+row),DieTileSize());
             }
             var favorCard=Image(board,"Daimyo",Catalog.DaimyoAsset(s.daimyo),BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));
             HoldCard(favorCard.rectTransform,Catalog.DaimyoAsset(s.daimyo),"大名恩惠：每格仅一名家臣");
