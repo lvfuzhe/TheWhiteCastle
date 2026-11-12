@@ -67,6 +67,50 @@ Rules Ready(int count=2,int seed=42)
     }
     Check(r.State.phase==Phase.Playing,"draft finishes");return r;
 }
+Rules CastleRows(int[] colors,int card=102,int seals=2)
+{
+    var rules=Ready(4,712);rules.Current.resources=new[]{0,0,0,30,seals,0,0};rules.State.rooms[0]=card;
+    Array.Copy(colors,rules.State.roomColors,3);
+    var die=rules.Ends().Last(d=>d.color==0);rules.Apply("place:"+die.id+":0");return rules;
+}
+foreach(bool reverse in new[]{false,true})
+{
+    var rules=CastleRows(new[]{1,0,0});int player=rules.State.active;
+    Check(rules.Current.Get(Resource.Iron)==0 && rules.Current.Get(Resource.Influence)==0,"matched card rows wait for explicit selection after placement");
+    Check(rules.Choices().Where(c=>c.id.StartsWith("card-row:")).Select(c=>c.id).SequenceEqual(new[]{"card-row:1","card-row:2"}),"two matching rows retain their printed row IDs");
+    Check(!rules.Choices().Any(c=>c.id=="confirm"),"pending matched rows prevent confirmation");
+    rules.Apply(reverse?"card-row:2":"card-row:1");
+    Check(rules.Choices().Count(c=>c.id.StartsWith("card-row:"))==1,"executing one row leaves the other as a single pending action");
+    Check(rules.State.active==player,"card-row selection does not advance the player");
+    rules.Apply(reverse?"card-row:1":"card-row:2");
+    Check(rules.Current.Get(Resource.Iron)==2 && rules.Current.Get(Resource.Influence)==1,"both matching rows execute exactly once in either order");
+    Check(rules.Choices().Any(c=>c.id=="confirm"),"only completed matched rows expose confirmation");
+    try {rules.Apply("card-row:1");throw new Exception("completed row executed twice");}
+    catch(InvalidOperationException) {Check(true,"completed card row cannot execute again");}
+}
+{
+    var rules=CastleRows(new[]{1,2,0});
+    Check(rules.Current.Get(Resource.Iron)==0,"single card-row reward does not execute automatically");
+    var options=new JsonSerializerOptions{IncludeFields=true};
+    var json=JsonSerializer.Serialize(rules.State,options);
+    rules=new Rules(JsonSerializer.Deserialize<State>(json,options)!);
+    Check(rules.Choices().Count(c=>c.id.StartsWith("card-row:"))==1,"single pending row survives JSON save/load");
+    rules.Apply("card-row:2");Check(rules.Current.Get(Resource.Iron)==2,"single explicit row grants its actual reward");
+}
+{
+    var rules=CastleRows(new[]{0,0,1},101,0);
+    Check(rules.Choices().Where(c=>c.id.StartsWith("card-row:")).Select(c=>c.id).SequenceEqual(new[]{"card-row:1"}),"unaffordable payment row does not count as executable");
+    rules.Apply("card-row:1");rules.Apply("effect:0");rules.Apply("effect:0");
+    Check(rules.Current.Get(Resource.Seal)==1 && rules.Choices().Any(c=>c.id=="card-row:0"),"earlier reward can unlock the remaining payment row");
+    rules.Apply("card-row:0");
+    Check(rules.Current.Get(Resource.Seal)==0 && rules.State.tasks[0].kind=="courtier","selecting a payment row pays once and starts its member action");Drain(rules);
+    Check(rules.Current.Get(Resource.Point)==1 && rules.Choices().Any(c=>c.id=="confirm"),"paid row and other reward both settle before confirmation");
+}
+{
+    var rules=CastleRows(new[]{0,1,2},101,0);
+    Check(rules.Choices().Any(c=>c.id=="skip") && !rules.Choices().Any(c=>c.id.StartsWith("card-row:")),"unaffordable sole row can be skipped");
+    rules.Apply("skip");Check(rules.Choices().Any(c=>c.id=="confirm"),"skipping an unavailable card does not block the turn");
+}
 
 foreach(int count in new[]{2,3,4})
 {

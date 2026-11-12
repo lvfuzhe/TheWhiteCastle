@@ -20,6 +20,7 @@ namespace WhiteCastle
         bool IsAuxiliaryChoice(Choice choice)
         {
             string id=choice.id;
+            if(id.StartsWith("card-row:")) return Game.Choices().Count(c=>c.id.StartsWith("card-row:"))==1;
             if(id=="pay") return !IsBoardEffect(Game.State.tasks[0]);
             if(id=="skip" || id=="stop" || id=="cross" || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
             return id.StartsWith("effect:") && !IsBoardEffect(Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
@@ -105,6 +106,11 @@ namespace WhiteCastle
                 var parts=choice.id.Split(':');int index;
                 switch(parts[0])
                 {
+                    case "card-row":
+                        if(IsAuxiliaryChoice(choice)) break;
+                        var cardTask=s.tasks[0];int cardRoom=Array.IndexOf(s.rooms,cardTask.amount);
+                        int cardKey=cardRoom>=0?cardRoom:s.players[player].actionCard==cardTask.amount?10+player:cardTask.arg;
+                        CardRowAction(choice,cardRects[cardKey],int.Parse(parts[1]),Catalog.Cards[cardTask.amount].rows.Length);break;
                     case "garden":
                         index=int.Parse(parts[1]);
                         BoardAction(choice,board,BoardPoint(80+(index%2)*164,297+(index/2)*213),BoardSizeMm(CardHeightMm,CardWidthMm));break;
@@ -163,6 +169,13 @@ namespace WhiteCastle
         {
             if(IsReplay) return;
             var choices=Game.Choices();
+            var cardRows=choices.Where(c=>c.id.StartsWith("card-row:")).ToArray();
+            foreach(var row in cardRows)
+            {
+                bool onCard=boardChoiceButtons.ContainsKey(row.id),inBar=auxiliaryChoiceButtons.ContainsKey(row.id);
+                if(cardRows.Length>1?(!onCard || inBar):(onCard || (!freeActionsShown && !inBar)))
+                    throw new Exception("Smoke: card actions must use card rows for multiple actions and the personal bar for one");
+            }
             foreach(var entry in boardChoiceButtons.Where(x=>!x.Key.StartsWith("draft:")))
             {
                 if(auxiliaryChoiceButtons.ContainsKey(entry.Key) || entry.Value.transform.IsChildOf(actions))

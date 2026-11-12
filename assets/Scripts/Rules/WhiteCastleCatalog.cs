@@ -111,6 +111,8 @@ namespace WhiteCastle
             switch(e.kind)
             {
                 case "gain": return ResourceName((Resource)e.arg)+" +"+e.amount;
+                case "card-row": return Describe(e.children[0]);
+                case "card-actions": return "选择卡牌行动";
                 case "all": return string.Join("，",e.children.Select(Describe).ToArray());
                 case "pay": return "支付 "+e.amount+ResourceName((Resource)e.arg)+" → "+Describe(e.children[0]);
                 case "courtier": return "家臣行动"; case "audience": return "请求觐见";

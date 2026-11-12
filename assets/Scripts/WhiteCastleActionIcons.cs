@@ -74,6 +74,8 @@ namespace WhiteCastle
                 AddResourceParts(parts,Resource.Seal,resource==Resource.Coin?"1":"2");
                 parts.Add(new ActionButtonPart("→"));AddResourceParts(parts,resource,"1");
             }
+            else if(id.StartsWith("card-row:"))
+                AddEffectParts(parts,Game.State.tasks[0].children.Find(e=>e.amount==int.Parse(id.Split(':')[1])).children[0]);
             else if(id.StartsWith("effect:")) AddEffectParts(parts,Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
             else if(id=="pay") AddEffectParts(parts,Game.State.tasks[0]);
             else if(id=="cross")
@@ -123,7 +125,7 @@ namespace WhiteCastle
                 var row=entry.Value.transform.Find("ActionContent") as RectTransform;
                 if(row==null)
                 {
-                    if(entry.Key.StartsWith("resource:") || entry.Key.StartsWith("effect:") || entry.Key.StartsWith("trade:") || entry.Key=="pay" || entry.Key=="cross")
+                    if(entry.Key.StartsWith("card-row:") || entry.Key.StartsWith("resource:") || entry.Key.StartsWith("effect:") || entry.Key.StartsWith("trade:") || entry.Key=="pay" || entry.Key=="cross")
                         throw new Exception("Smoke: auxiliary reward/exchange button has no inline content: "+entry.Key);
                     continue;
                 }

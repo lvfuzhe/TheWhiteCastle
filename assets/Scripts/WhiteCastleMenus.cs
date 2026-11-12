@@ -540,6 +540,90 @@ namespace WhiteCastle
                 RestoreDefaultSize();
             }
         }
+        IEnumerator SmokeCardActions(string output)
+        {
+            for(int count=2;count<=4;count++) for(int matches=1;matches<=2;matches++)
+            {
+                StartGame(count,7200+count*10+matches);
+                for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
+                    Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+                if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: card-action draft did not finish");
+                Game.Current.resources=new[]{0,0,0,30,2,0,0};Game.State.rooms[0]=102;
+                Array.Copy(matches==1?new[]{1,2,0}:new[]{1,0,0},Game.State.roomColors,3);
+                Recording=new Match();History.Append(Recording,Game.State,"Card action validation");BuildTable();Refresh();
+                if(count==3) {ApplySizeScale(.75f);board.localRotation=Quaternion.Euler(0,0,180);}
+                int player=Game.State.active,die=Game.Ends().Last(d=>d.color==0).id;
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":0"));while(motion.IsBusy) yield return null;
+                yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+                var rows=Game.Choices().Where(c=>c.id.StartsWith("card-row:")).ToArray();
+                if(rows.Length!=matches || Game.Current.Get(Resource.Iron)!=0 || Game.Current.Get(Resource.Influence)!=0)
+                    throw new Exception("Smoke: matched card actions executed automatically or lost a row");
+                foreach(var row in rows)
+                {
+                    var button=matches==1?auxiliaryChoiceButtons[row.id]:boardChoiceButtons[row.id];ValidateButtonRaycast(button);
+                    if(matches==2 && button.transform.parent!=cardRects[0]) throw new Exception("Smoke: matching action highlight is not on the triggering room card");
+                }
+                if(matches==2)
+                {
+                    float until=Time.realtimeSinceStartup+1.2f;
+                    while(boardChoiceButtons[rows[0].id].transform.Find("LegalGlow").GetComponent<Image>().color.a<.85f && Time.realtimeSinceStartup<until)
+                        yield return null;
+                }
+                CaptureValidation(Path.Combine(output,"card-actions-"+matches+"-"+count+".png"));
+                string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
+                InvokeTableChoice(rows.Last());while(motion.IsBusy) yield return null;ValidateEmbeddedActions();
+                if(Game.Current.Get(Resource.Iron)!=2 || Game.State.active!=player || Recording.frames.Count!=frames+1)
+                    throw new Exception("Smoke: card action did not execute its reward exactly once");
+                if(matches==2)
+                {
+                    if(!auxiliaryChoiceButtons.ContainsKey("card-row:1") || boardChoiceButtons.Keys.Any(k=>k.StartsWith("card-row:")))
+                        throw new Exception("Smoke: remaining sole card action did not move to the personal bar");
+                    yield return new WaitForEndOfFrame();ValidateButtonRaycast(auxiliaryChoiceButtons["card-row:1"]);
+                    CaptureValidation(Path.Combine(output,"card-actions-remaining-"+count+".png"));
+                }
+                Undo();yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+                if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: card action undo did not restore pending rows");
+                var saved=History.Autosave();if(saved==null) throw new Exception("Smoke: pending card actions did not save");
+                OpenReplay(saved);Seek(saved.frames.Count-1);ValidateEmbeddedActions();
+                if(boardChoiceButtons.Keys.Any(k=>k.StartsWith("card-row:")) || auxiliaryChoiceButtons.Keys.Any(k=>k.StartsWith("card-row:")))
+                    throw new Exception("Smoke: card-row actions remained interactive in replay");
+                Resume(saved);ValidateEmbeddedActions();
+                for(int action=0;Game.Choices().Any(c=>c.id.StartsWith("card-row:")) && action<3;action++)
+                    InvokeTableChoice(Game.Choices().Last(c=>c.id.StartsWith("card-row:")));
+                if(Game.Current.Get(Resource.Iron)!=2 || Game.Current.Get(Resource.Influence)!=(matches==2?1:0) ||
+                    Game.State.active!=player || !Game.Choices().Any(c=>c.id=="confirm"))
+                    throw new Exception("Smoke: all card rows must settle before the explicit turn confirmation");
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));while(motion.IsBusy) yield return null;
+                if(Game.State.active==player) throw new Exception("Smoke: card-action turn did not advance on confirmation");
+                Debug.Log("WHITE_CASTLE_CARD_ACTIONS_OK: players="+count+"; matchingRows="+matches+"; placement, card/bar location, remaining row, undo, save/replay and confirmation");
+                RestoreDefaultSize();
+            }
+            StartGame(4,7301);
+            for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
+                Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+            Game.Current.resources=new[]{0,0,0,30,0,0,0};Game.State.rooms[0]=101;Array.Copy(new[]{0,0,1},Game.State.roomColors,3);
+            Recording=new Match();History.Append(Recording,Game.State,"Card cost validation");BuildTable();Refresh();
+            int costDie=Game.Ends().Last(d=>d.color==0).id;InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+costDie+":0"));
+            while(motion.IsBusy) yield return null;
+            yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+            if(!auxiliaryChoiceButtons.ContainsKey("card-row:1") || auxiliaryChoiceButtons.ContainsKey("card-row:0") || boardChoiceButtons.Keys.Any(k=>k.StartsWith("card-row:")))
+                throw new Exception("Smoke: an unaffordable row must leave one executable action in the personal bar");
+            string pending=JsonUtility.ToJson(Game.State);SaveProgress();var pendingSave=History.Autosave();
+            if(pendingSave==null || JsonUtility.ToJson(pendingSave.frames.Last().state)!=pending)
+                throw new Exception("Smoke: compound pending card rows lost effects in JSON persistence");
+            Resume(pendingSave);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:1"));
+            for(int step=0;Game.State.tasks.Count>0 && Game.State.tasks[0].kind=="order" && step<10;step++)
+                InvokeTableChoice(Game.Choices().First(c=>c.id.StartsWith("effect:")));
+            yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+            if(Game.Current.Get(Resource.Seal)!=1 || Game.Current.Get(Resource.Point)!=1 || !auxiliaryChoiceButtons.ContainsKey("card-row:0"))
+                throw new Exception("Smoke: the card reward did not unlock its remaining payment action");
+            string beforePay=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:0"));
+            if(Game.Current.Get(Resource.Seal)!=0 || Game.State.tasks[0].kind!="courtier")
+                throw new Exception("Smoke: card-row payment was not applied once before the member action");
+            Undo();yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+            if(JsonUtility.ToJson(Game.State)!=beforePay) throw new Exception("Smoke: payment-row undo did not restore its exact pending action");
+            Debug.Log("WHITE_CASTLE_CARD_COSTS_OK: executable count, compound JSON persistence, reward unlock, single payment and undo");
+        }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -551,6 +635,7 @@ namespace WhiteCastle
             yield return SmokeDiceStacks(output);
             yield return SmokeBridgeDice(output);
             yield return SmokeActionRows(output);
+            yield return SmokeCardActions(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();

@@ -18,17 +18,19 @@
 
 颜色骰子板块归位：2026-11-12（Asia/Shanghai），公共版图卡牌旁的 13 个颜色标记及水井两个板块，改用 BGA 槽位中心坐标和 20 px 等比板块尺寸。逐项解析归档 CSS 的槽位 left / top 并加半块宽高，核对 15 个中心与既有规则行序一致；人工对比原生 4K 截图，房间标记覆盖各自印刷槽位中心。
 
+落骰卡牌动作更新：2026-11-12（Asia/Shanghai），两个可执行动作在对应卡牌行闪烁，单个可执行动作显示个人操作栏按钮并等待点击。2 / 3 / 4 人均覆盖单行、双行、执行一行后切换到单行、撤销、存档 / 回放及最终确定；独立规则检查覆盖两种结算顺序、支付能力与收益解锁支付。
+
 ## 已执行
 
 | 检查 | 结果 |
 | --- | --- |
-| 独立 .NET 8 规则与物理布局回归 | PASS：74,200 项断言 |
-| 完整规则模拟 | PASS：80 种子 × 2 / 3 / 4 人，共 240 局、37,795 次命令；非确定命令不能切换玩家、阶段、轮次或回合 |
+| 独立 .NET 8 规则与物理布局回归 | PASS：77,251 项断言 |
+| 完整规则模拟 | PASS：80 种子 × 2 / 3 / 4 人，共 240 局、39,299 次命令；非确定命令不能切换玩家、阶段、轮次或回合 |
 | 设置随机性回归 | PASS：额外 300 种子，检查菱形槽、房间至少两色及颜色数量 |
 | 迁移素材 | PASS：76 个原文件、73 张原图、142 张卡面、157 张组件、299 次像素裁切比对、372 个浏览页链接 |
 | 团结引擎原生工程验证 | `WHITE_CASTLE_VALIDATION_OK` |
 | Windows 64 位构建 | `WHITE_CASTLE_BUILD_OK` |
-| Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，220 帧记录 |
+| Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，240 帧记录 |
 | Android ARM64 IL2CPP 构建 | `WHITE_CASTLE_ANDROID_BUILD_OK`，独立 APK |
 | APK 完整性 / 清单 / 签名 | `WHITE_CASTLE_APK_VERIFIED`：ZIP CRC、包名、版本、minSdk 23、targetSdk 35、ARM64 IL2CPP 和 apksigner 验证通过 |
 | 原生交互 | 默认区块无重叠、双指轻点转向、大幅拖动的边界 / 碰撞、实际选骰 / 落骰按钮、撤销均通过 |
@@ -44,6 +46,8 @@
 | 版图工位操作 | `WHITE_CASTLE_WORKSTATION_OK` 覆盖 10 类场景：成员选择、园丁、武士、家臣晋升、领地、白底行动、大名恩惠、骰子板块、支付后行动及混合顺序。合法目标金色亮面 / 边框随时间闪烁，所选对象青色；原图无文字按钮覆盖，主要行动未出现在辅助栏。75% 缩放下实际射线命中、执行、撤销、再次点击取消及局面 / 历史一致性通过 |
 | 骰子居中与叠放 | `WHITE_CASTLE_DICE_STACK_OK`：2 / 3 / 4 人实际落骰；第一颗正面居中，3 / 4 人两颗分别绘制并正确排序，侧边 / 投影和 16 mm 正面比例一致。动画直接落到新骰面，静态副本落地前隐藏；个人工位居中、2 人普通工位禁止叠放、75% 缩放、180° 旋转、保存 / 读回 / 回放及撤销后保留第一颗通过 |
 | 卡旁颜色板块居中 | 13 个房间标记与两个水井板块的中心、尺寸及行序与归档 BGA 槽位一致；一层三行、二层两行不再依赖卡牌中心偏移，水井可选位置与实际板块共用中心 / 尺寸。原生 4K 截图核对印刷槽位中心，公共缩放及旋转沿用版图变换 |
+| 落骰卡牌动作数量 | `WHITE_CASTLE_CARD_ACTIONS_OK`：2 / 3 / 4 人各覆盖单动作与双动作，两行在卡牌上可点击且不显示重复个人按钮，剩余单行移到个人栏；单行收益不会自动领取，双方按选定顺序各结算一次，最后仍等待确定。75% 缩放 / 180° 旋转、实际射线命中、撤销、待执行行保存 / 读回和只读回放通过 |
+| 卡牌行动支付与组合收益 | `WHITE_CASTLE_CARD_COSTS_OK`：支付不起的卡牌行不计入可执行数；先领取组合收益后解锁剩余支付行。原生 JSON 完整保留待执行组合效果，领取后金额 / 分数正确，点击支付只扣一次费用并进入成员行动，撤销精确恢复 |
 | 桥梁确认后补位 | `WHITE_CASTLE_BRIDGE_OK`：2 / 3 / 4 人交替取左右骰，确认前的剩余骰不移位；确认后中间骰平滑补位、原另一端固定、剩余一颗归指定边，多个中间骰等距排列。确认只增加规则确认帧；移动结束后可选骰高亮恢复；撤销 / 存档 / 回放保留取骰空位与正确方向 |
 | 顶部玩家收益按钮 | 操作区已移除滚动与所有 Mask，收益按钮完整显示；2 / 3 / 4 人起始选择、旋转 180° 的顶部收益按钮实际射线命中检查通过 |
 | 多行浮动操作按钮 | `WHITE_CASTLE_ACTION_ROWS_OK`：上下座位各 18 项收益自动向上排成三行，固定自由行动 / 撤销 / 确定的位置不变；所有合法按钮无裁切、无横向滚动、无相互重叠，覆盖其他模块仍可命中；随个人区域移动 / 旋转 / 缩放，设置遮罩优先，收益执行与撤销恢复正确 |
@@ -83,6 +87,7 @@
 - `Builds/Validation/bridge-before-confirm-2/3/4.png`、`bridge-after-confirm-2/3/4.png`、`bridge-single-left-3.png`、`bridge-single-right-2/4.png`：原生 4K 确认前空位、确认后补位及单颗归边截图。
 - `Builds/Validation/action-rows-top.png`、`action-rows-bottom.png`：原生 4K 顶部状态栏移除、三行按钮向上扩展及覆盖版图显示截图。
 - `Builds/Validation/color-tiles-before-detail.png`、`color-tiles-after-detail.png`：原生 4K 卡旁颜色标记修复前后局部对比。
+- `Builds/Validation/card-actions-1-2/3/4.png`、`card-actions-2-2/3/4.png`、`card-actions-remaining-2/3/4.png`：原生 4K 单行个人按钮、双行卡牌高亮及执行后剩余单行显示。
 - `Builds/Validation/reward-resource-choices-top.png`、`reward-resource-choices-bottom.png`：上下玩家个人操作栏中的 BGA 资源图标、数量及实际选择按钮。
 - `Builds/Validation/lantern-start-1.png`、`lantern-start-4.png`、`lantern-start-7.png`：三种起始资源与额外敕令同时叠放的原生 4K 截图。
 - `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。

@@ -148,6 +148,16 @@ namespace WhiteCastle
             Action<string,string,string,int> add=(id,label,asset,target)=>options.Add(new Choice(id,label,asset,target));
             switch(task.kind)
             {
+                case "card-actions":
+                    foreach(var row in task.children)
+                    {
+                        var effect=row.children[0];
+                        if(effect.kind=="pay" && p.resources[effect.arg]<effect.amount) continue;
+                        add("card-row:"+row.amount,Catalog.Describe(effect),Catalog.Cards[task.amount].Asset,task.arg);
+                    }
+                    if(options.Count==0 || (task.children.Count==1 && task.children[0].children[0].kind=="pay"))
+                        add("skip","放弃这项行动",null,-1);
+                    return;
                 case "principal-choice":
                     options.Add(new Choice("principal:courtier","家臣行动"));
                     options.Add(new Choice(task.amount==0?"principal:gardener":"principal:warrior",task.amount==0?"园丁行动":"武士行动"));
@@ -254,9 +264,9 @@ namespace WhiteCastle
                     for(int row=0;row<card.rows.Length;row++)
                     {
                         int tile=space.id<3?space.id*3:9+(space.id-3)*2;
-                        if(s.roomColors[tile+row]==die.color) matches.Add(card.rows[row]);
+                        if(s.roomColors[tile+row]==die.color) matches.Add(new Effect("card-row",row,card.id,card.rows[row].Copy()));
                     }
-                    effects.Add(new Effect("all",1,0,matches.ToArray()));
+                    effects.Add(new Effect("card-actions",card.id,space.id,matches.ToArray()));
                 }
                 else if(space.id==5) effects.Add(new Effect("principal-choice",0));
                 else if(space.id==6) effects.Add(new Effect("principal-choice",1));
@@ -280,6 +290,13 @@ namespace WhiteCastle
             if(id=="skip" || id=="stop") return;
             switch(a[0])
             {
+                case "card-row":
+                    var row=task.children.Single(e=>e.amount==int.Parse(a[1]));task.children.Remove(row);
+                    if(task.children.Count>0) Push(task);
+                    var action=row.children[0];
+                    if(action.kind=="pay") {p.resources[action.arg]-=action.amount;Push(action.children[0]);}
+                    else Push(action);
+                    break;
                 case "resource": Gain((Resource)int.Parse(a[1]),1);if(task.amount>1) Push(new Effect("gain",task.amount-1,(int)Resource.Any));break;
                 case "effect":
                     int index=int.Parse(a[1]);var chosen=task.children[index];task.children.RemoveAt(index);
