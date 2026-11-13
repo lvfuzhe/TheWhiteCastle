@@ -86,7 +86,7 @@ namespace WhiteCastle
                 ()=>{freeActionsShown=!freeActionsShown;Refresh();},active && choices.Any(c=>c.id.StartsWith("trade:")));
             free.name="FreeActionsToggle";
             if(active) auxiliaryChoiceButtons["free-toggle"]=free;
-            var undo=Button(controls,"撤销",new Vector2(318,0),new Vector2(118,52),Undo,active && Recording.frames.Count>1);
+            var undo=Button(controls,"撤销",new Vector2(318,0),new Vector2(118,52),Undo,active && CanUndoStep);
             var confirm=Button(controls,"确定",new Vector2(448,0),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
             Glow((RectTransform)free.transform,free.interactable);Glow((RectTransform)undo.transform,undo.interactable);Glow((RectTransform)confirm.transform,confirm.interactable);
         }
@@ -113,7 +113,7 @@ namespace WhiteCastle
             if(!table.gameObject.activeSelf) return;
             var box=Modal(IsReplay?"回放设置":"游戏设置",new Vector2(660,650));
             Button(box,"返回游戏",new Vector2(0,165),new Vector2(460,62),CloseOverlay);
-            Button(box,"撤回上一步",new Vector2(0,80),new Vector2(460,62),()=>{CloseOverlay();Undo();},!IsReplay && Recording!=null && Recording.frames.Count>1);
+            Button(box,"撤销整个回合",new Vector2(0,80),new Vector2(460,62),()=>{CloseOverlay();UndoTurn();},CanUndoTurn);
             Button(box,"恢复桌面布局",new Vector2(0,-5),new Vector2(460,62),()=>{ResetTableLayout();CloseOverlay();});
             Button(box,"尺寸缩放",new Vector2(0,-85),new Vector2(460,62),ShowSizeScaling);
             Button(box,"返回主页",new Vector2(0,-165),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
@@ -243,6 +243,8 @@ namespace WhiteCastle
                     if(button.transform.parent!=controls) throw new Exception("Smoke: undo/confirm must live inside the control panel");
                 if(!IsReplay && controls.GetComponentsInChildren<Button>().Count(b=>b.name=="Button_撤销" || b.name=="Button_确定")!=2)
                     throw new Exception("Smoke: embedded undo/confirm buttons are missing");
+                if(!IsReplay && controls.Find("Button_撤销").GetComponent<Button>().interactable!=(p==Game.State.active && CanUndoStep))
+                    throw new Exception("Smoke: personal undo button does not respect turn/reveal boundaries");
                 var coin=seat.Find("CoinCounter");
                 if(coin==null || coin.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString())
                     throw new Exception("Smoke: board coin counter does not reflect the game state");
@@ -408,8 +410,18 @@ namespace WhiteCastle
                     CaptureValidation(Path.Combine(output,"workstation-"+scenarios[scenario].kind+".png"));
                 InvokeTableChoice(choice);while(motion.IsBusy) yield return null;
                 if(Recording.frames.Count!=frames+1 || Game.State.active!=setup.active) throw new Exception("Smoke: board workstation did not execute exactly one command");
-                ValidateEmbeddedActions();Undo();yield return null;
-                if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: workstation undo did not restore its state");
+                ValidateEmbeddedActions();bool reveal=UndoPolicy.RevealsInformation(setup,Game.State);
+                string executed=JsonUtility.ToJson(Game.State);int afterFrames=Recording.frames.Count;
+                Undo();yield return null;
+                if(reveal)
+                {
+                    if(JsonUtility.ToJson(Game.State)!=executed || Recording.frames.Count!=afterFrames || CanUndoStep)
+                        throw new Exception("Smoke: personal undo crossed a revealed-card action");
+                    ShowSettings();yield return new WaitForEndOfFrame();
+                    overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();
+                    yield return null;
+                }
+                if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: workstation undo did not restore its allowed state");
                 ValidateEmbeddedActions();Debug.Log("WHITE_CASTLE_WORKSTATION_OK: "+scenarios[scenario].kind+"; command="+choice.id);
             }
             RestoreDefaultSize();
@@ -505,6 +517,7 @@ namespace WhiteCastle
                             throw new Exception("Smoke: pending bridge gap did not survive save/load/replay");
                     Resume(saved);if(count==3) board.localRotation=Quaternion.Euler(0,0,180);
                     if(taken==0) {yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-before-confirm-"+count+".png"));}
+                    string pendingRecording=JsonUtility.ToJson(Recording);
                     InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));
                     int changed=dieRects.Count(p=>Vector2.Distance(beforePositions[p.Key],p.Value.anchoredPosition)>.01f);
                     if(motion.FlightCount!=changed || (row.Length>1 && changed==0))
@@ -526,9 +539,13 @@ namespace WhiteCastle
                             throw new Exception("Smoke: confirmation moved an occupied bridge end instead of only its middle dice");
                     }
                     if(taken==0) {yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-after-confirm-"+count+".png"));}
+                    string confirmed=JsonUtility.ToJson(Game.State);int confirmedFrames=Recording.frames.Count;
                     Undo();yield return null;
+                    if(JsonUtility.ToJson(Game.State)!=confirmed || Recording.frames.Count!=confirmedFrames || CanUndoStep)
+                        throw new Exception("Smoke: personal undo crossed the bridge confirmation into the previous turn");
+                    Resume(JsonUtility.FromJson<Match>(pendingRecording));yield return null;
                     if(JsonUtility.ToJson(Game.State)!=pending || Recording.frames.Count!=frames)
-                        throw new Exception("Smoke: undoing confirmation changed the pending bridge state");
+                        throw new Exception("Smoke: pending bridge save did not restore its turn");
                     foreach(var pair in dieRects)
                         if(Vector2.Distance(beforePositions[pair.Key],pair.Value.anchoredPosition)>.01f)
                             throw new Exception("Smoke: undoing confirmation did not restore the bridge gap");
@@ -674,6 +691,85 @@ namespace WhiteCastle
                 RestoreDefaultSize();
             }
         }
+        IEnumerator SmokeUndoBoundaries(string output)
+        {
+            for(int count=2;count<=4;count++)
+            {
+                StartGame(count,7800+count);
+                for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
+                    Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+                if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: undo setup did not finish drafting");
+                Game.Current.resources=new[]{0,0,0,30,5,0,0};
+                Recording=new Match();History.Append(Recording,Game.State,"Undo boundary validation");BuildTable();Refresh();
+                if(count==3) ApplySizeScale(.75f);
+                string turnStart=JsonUtility.ToJson(Game.State);int player=Game.State.active;
+                if(CanUndoStep || CanUndoTurn) throw new Exception("Smoke: initial recorded turn has an undo target");
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));string afterFirst=JsonUtility.ToJson(Game.State);
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+                actions.Find("Button_撤销").GetComponent<Button>().onClick.Invoke();
+                if(JsonUtility.ToJson(Game.State)!=afterFirst || Recording.frames.Count!=2) throw new Exception("Smoke: personal undo did not undo exactly one safe operation");
+                var saved=History.Autosave();if(saved==null) throw new Exception("Smoke: undo boundary did not save");
+                Resume(saved);yield return new WaitForEndOfFrame();
+                actions.Find("Button_撤销").GetComponent<Button>().onClick.Invoke();
+                if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1 || CanUndoStep)
+                    throw new Exception("Smoke: personal undo did not stop at the current turn start after reloading");
+                Undo();if(JsonUtility.ToJson(Game.State)!=turnStart) throw new Exception("Smoke: repeated personal undo crossed its turn start");
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                int die=Game.Ends().Last().id;InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":5"));
+                while(motion.IsBusy) yield return null;
+                for(int step=0;Game.State.tasks.Count>0 && step<50;step++)
+                {InvokeTableChoice(Game.Choices().First(c=>c.id=="skip" || c.id=="stop"));while(motion.IsBusy)yield return null;}
+                if(!Game.Choices().Any(c=>c.id=="confirm")) throw new Exception("Smoke: undo whole-turn setup did not settle");
+                ShowSettings();yield return new WaitForEndOfFrame();
+                var reset=overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合");ValidateButtonRaycast(reset);
+                if(count==4) CaptureValidation(Path.Combine(output,"undo-settings-turn.png"));reset.onClick.Invoke();yield return null;
+                if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1 || CanUndoStep || CanUndoTurn)
+                    throw new Exception("Smoke: settings undo did not remove all operations of the in-progress turn");
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                die=Game.Ends().Last().id;InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":5"));while(motion.IsBusy)yield return null;
+                for(int step=0;Game.State.tasks.Count>0 && step<50;step++)
+                {InvokeTableChoice(Game.Choices().First(c=>c.id=="skip" || c.id=="stop"));while(motion.IsBusy)yield return null;}
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));while(motion.IsBusy)yield return null;
+                string nextTurn=JsonUtility.ToJson(Game.State);int afterConfirm=Recording.frames.Count;
+                Undo();yield return null;ValidateEmbeddedActions();
+                if(Game.State.active==player || JsonUtility.ToJson(Game.State)!=nextTurn || Recording.frames.Count!=afterConfirm || CanUndoStep)
+                    throw new Exception("Smoke: personal undo crossed into the previous confirmed turn");
+                saved=History.Autosave();Resume(saved);yield return null;
+                if(CanUndoStep || !CanUndoTurn) throw new Exception("Smoke: confirmed handoff undo permissions changed after loading");
+                ShowSettings();yield return new WaitForEndOfFrame();
+                overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();yield return null;
+                if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1)
+                    throw new Exception("Smoke: settings at the new turn did not cancel the entire previous turn");
+                var reveal=Game.State.Copy();reveal.placed=true;reveal.players[player].resources=new[]{0,0,7,30,5,0,0};
+                reveal.players[player].courtiers[0]=0;reveal.tasks.Clear();reveal.tasks.Add(Catalog.Do("courtier"));
+                Game=new Rules(reveal);Recording=new Match();History.Append(Recording,Game.State,"Card reveal undo validation");BuildTable();Refresh();
+                string beforeReveal=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="climb:0:1"));
+                string afterReveal=JsonUtility.ToJson(Game.State);int revealFrames=Recording.frames.Count;Undo();
+                if(JsonUtility.ToJson(Game.State)!=afterReveal || Recording.frames.Count!=revealFrames || CanUndoStep)
+                    throw new Exception("Smoke: personal undo cancelled the card reveal during its animation");
+                while(motion.IsBusy)yield return null;
+                yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
+                if(count==4) CaptureValidation(Path.Combine(output,"undo-reveal-locked.png"));
+                SaveProgress();saved=History.Autosave();string revealedRecording=JsonUtility.ToJson(saved);Resume(saved);ValidateEmbeddedActions();
+                if(CanUndoStep) throw new Exception("Smoke: saved revealed-card history lost its undo barrier");
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                if(!CanUndoStep) throw new Exception("Smoke: safe operation after a reveal cannot be undone");
+                Undo();yield return null;ValidateEmbeddedActions();
+                if(JsonUtility.ToJson(Game.State)!=afterReveal || CanUndoStep) throw new Exception("Smoke: personal undo did not stop at the revealed state");
+                Undo();if(JsonUtility.ToJson(Game.State)!=afterReveal) throw new Exception("Smoke: repeated personal undo crossed the revealed card");
+                ShowSettings();yield return new WaitForEndOfFrame();
+                overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();yield return null;
+                if(JsonUtility.ToJson(Game.State)!=beforeReveal || Recording.frames.Count!=1)
+                    throw new Exception("Smoke: explicit settings reset did not cancel the whole reveal turn");
+                saved=JsonUtility.FromJson<Match>(revealedRecording);OpenReplay(saved);Seek(saved.frames.Count-1);Undo();UndoTurn();ShowSettings();yield return new WaitForEndOfFrame();
+                if(overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").interactable ||
+                    JsonUtility.ToJson(Game.State)!=afterReveal || saved.frames.Count!=revealFrames)
+                    throw new Exception("Smoke: either undo mode remained active in replay");
+                CloseOverlay();Debug.Log("WHITE_CASTLE_UNDO_LIMITS_OK: players="+count+"; personal step, handoff, card reveal, safe post-reveal step, settings whole-turn reset, persistence and replay");
+                RestoreDefaultSize();
+            }
+        }
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -687,6 +783,7 @@ namespace WhiteCastle
             yield return SmokeActionRows(output);
             yield return SmokeCardActions(output);
             yield return SmokeOutsideActions(output);
+            yield return SmokeUndoBoundaries(output);
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();

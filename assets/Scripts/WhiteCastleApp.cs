@@ -590,10 +590,23 @@ namespace WhiteCastle
         }
         public void Undo()
         {
-            if(IsReplay || Recording==null || Recording.frames.Count<2) return;
+            if(!CanUndoStep) return;
+            RestoreHistory(UndoPolicy.StepTarget(Recording.frames.Select(f=>f.state).ToArray()));
+        }
+        bool CanUndoStep {get {return !IsReplay && Recording!=null && UndoPolicy.StepTarget(Recording.frames.Select(f=>f.state).ToArray())>=0;}}
+        bool CanUndoTurn {get {return !IsReplay && Recording!=null && UndoPolicy.TurnTarget(Recording.frames.Select(f=>f.state).ToArray())>=0;}}
+        public void UndoTurn()
+        {
+            if(!CanUndoTurn) return;
+            RestoreHistory(UndoPolicy.TurnTarget(Recording.frames.Select(f=>f.state).ToArray()));
+        }
+        void RestoreHistory(int target)
+        {
+            if(target<0 || target>=Recording.frames.Count-1) return;
             bool wasComplete=Recording.complete;
-            motion.DiscardImmediately();Recording.frames.RemoveAt(Recording.frames.Count-1);
-            Game=new Rules(Recording.frames.Last().state);Recording.complete=false;selectedDie=selectedCourtier=-1;finishedSaved=false;Refresh();SaveProgress();
+            motion.DiscardImmediately();Recording.frames.RemoveRange(target+1,Recording.frames.Count-target-1);
+            Game=new Rules(Recording.frames.Last().state);Recording.complete=false;selectedDie=selectedCourtier=-1;
+            freeActionsShown=false;finishedSaved=false;notice="";Refresh();SaveProgress();
             if(wasComplete) History.Save(Recording,false);
         }
     }

@@ -67,6 +67,55 @@ Rules Ready(int count=2,int seed=42)
     }
     Check(r.State.phase==Phase.Playing,"draft finishes");return r;
 }
+{
+    var rules=Ready(4,911);rules.Current.resources[(int)Resource.Seal]=5;
+    var states=new List<State>{rules.State.Copy()};
+    Check(UndoPolicy.StepTarget(states)==-1 && UndoPolicy.TurnTarget(states)==-1,"initial frame cannot be undone");
+    foreach(string id in new[]{"trade:3","trade:3"}) {rules.Apply(id);states.Add(rules.State.Copy());}
+    Check(UndoPolicy.StepTarget(states)==1 && UndoPolicy.TurnTarget(states)==0,"personal undo takes one safe step; settings undo takes all current-turn steps");
+    rules.Apply(rules.Choices().First(c=>c.id.StartsWith("place:") && c.target==5).id);states.Add(rules.State.Copy());
+    while(rules.State.tasks.Count>0) {rules.Apply(rules.Choices().First(c=>c.id=="skip" || c.id=="stop").id);states.Add(rules.State.Copy());}
+    int oldTurnEnd=states.Count-1;rules.Apply("confirm");states.Add(rules.State.Copy());
+    Check(UndoPolicy.StepTarget(states)==-1,"personal undo cannot cross an explicit turn confirmation");
+    Check(UndoPolicy.TurnTarget(states)==0,"settings at fresh handoff removes all prior-turn actions and confirmation");
+    rules.Current.resources[(int)Resource.Seal]=2;rules.Apply("trade:3");states.Add(rules.State.Copy());
+    Check(UndoPolicy.StepTarget(states)==oldTurnEnd+1 && UndoPolicy.TurnTarget(states)==oldTurnEnd+1,"new player can undo only their own current steps");
+    var json=JsonSerializer.Serialize(states,new JsonSerializerOptions{IncludeFields=true});
+    var loaded=JsonSerializer.Deserialize<List<State>>(json,new JsonSerializerOptions{IncludeFields=true});
+    Check(UndoPolicy.StepTarget(loaded)==UndoPolicy.StepTarget(states) && UndoPolicy.TurnTarget(loaded)==UndoPolicy.TurnTarget(states),"undo boundaries survive JSON history reload");
+}
+foreach(bool emptyDeck in new[]{false,true})
+{
+    var rules=Ready(4,912);rules.Current.resources[(int)Resource.Pearl]=7;rules.Current.resources[(int)Resource.Seal]=3;
+    rules.Current.courtiers[0]=0;rules.State.tasks.Add(Catalog.Do("courtier"));
+    if(emptyDeck) rules.State.stewardDeck.Clear();
+    var states=new List<State>{rules.State.Copy()};rules.Apply("climb:0:1");states.Add(rules.State.Copy());
+    Check(UndoPolicy.RevealsInformation(states[0],states[1])!=emptyDeck,"new room refill reveals information; exhausted deck reveals no new card");
+    Check((UndoPolicy.StepTarget(states)==-1)!=emptyDeck,"personal undo stops on an actual reveal, not a known public-card flip");
+    Check(UndoPolicy.TurnTarget(states)==0,"settings whole-turn reset can restore a turn containing a card refill");
+    if(!emptyDeck)
+    {
+        rules.Apply("trade:3");states.Add(rules.State.Copy());
+        Check(UndoPolicy.StepTarget(states)==1,"safe action after a reveal can be undone to the revealed position");
+        states.RemoveAt(states.Count-1);Check(UndoPolicy.StepTarget(states)==-1,"repeated personal undo cannot cross the reveal barrier");
+    }
+}
+{
+    var rules=Rules.NewGame(3,913);var states=new List<State>{rules.State.Copy()};
+    rules.Apply(rules.Choices().First(c=>c.id.StartsWith("draft:")).id);states.Add(rules.State.Copy());
+    Check(UndoPolicy.StepTarget(states)==0,"known starting card fronts and backs do not reveal hidden information");
+    Drain(rules);states.Add(rules.State.Copy());rules.Apply("confirm");states.Add(rules.State.Copy());
+    Check(UndoPolicy.StepTarget(states)==-1 && UndoPolicy.TurnTarget(states)==0,"starting-player confirmation is a turn boundary for both undo modes");
+}
+{
+    var rules=Ready(2,914);rules.State.phase=Phase.RoundEnd;rules.State.placed=true;rules.State.tasks.Clear();rules.State.roundGardeners.Clear();
+    var before=rules.State.Copy();rules.Apply("confirm");
+    Check(!UndoPolicy.SameTurn(before,rules.State) && UndoPolicy.RevealsInformation(before,rules.State),"new-round roll is both a turn boundary and a fresh information barrier");
+    Check(UndoPolicy.StepTarget(new[]{before,rules.State})==-1,"personal undo cannot undo new round dice");
+    rules=Ready(2,915);rules.State.round=3;rules.State.turn=5;rules.State.placed=true;
+    before=rules.State.Copy();rules.Apply("confirm");
+    Check(rules.State.phase==Phase.Finished && UndoPolicy.StepTarget(new[]{before,rules.State})==-1 && UndoPolicy.TurnTarget(new[]{before,rules.State})==0,"finished turn can be reset only through whole-turn settings undo");
+}
 Rules CastleRows(int[] colors,int card=102,int seals=2)
 {
     var rules=Ready(4,712);rules.Current.resources=new[]{0,0,0,30,seals,0,0};rules.State.rooms[0]=card;
