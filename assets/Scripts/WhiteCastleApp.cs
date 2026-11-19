@@ -68,7 +68,6 @@ namespace WhiteCastle
                 Application.logMessageReceived+=(message,stack,type)=>{if(type==LogType.Exception)Application.Quit(1);};
             }
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
-            LoadSizeSettings();
             Screen.orientation=ScreenOrientation.LandscapeLeft;
             font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
             if(font==null) throw new Exception("4K SDF UI font asset is missing");
@@ -95,7 +94,6 @@ namespace WhiteCastle
         }
         void Update()
         {
-            if(sizeSaveAt>=0 && Time.unscaledTime>=sizeSaveAt) SaveSizeSettings();
             if(IsReplay && replayPlaying && Time.unscaledTime>=replayAt)
             {
                 replayAt=Time.unscaledTime+.9f;
@@ -108,7 +106,6 @@ namespace WhiteCastle
         void OnApplicationQuit() { SaveProgress(); }
         void SaveProgress()
         {
-            SaveSizeSettings();
             if(Recording!=null && !IsReplay) History.Save(Recording);
         }
         Sprite Sprite(string path)
@@ -204,13 +201,13 @@ namespace WhiteCastle
             int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
             board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,MainHeightMm*BoardUnitsPerMm),Color.white);
             PlacePhysical(board,physicalLayout.placements[0]);
-            var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure(false);gestures.Add(boardGesture);
+            var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure();gestures.Add(boardGesture);
             actions=null;
             for(int p=0;p<n;p++)
             {
                 var seat=Box(table,"Player_"+p,Vector2.zero,PlayerSizeMm(PlayerBlockWidthMm,PlayerBlockHeightMm),panel);
                 PlacePhysical(seat,physicalLayout.placements[p+1]);seats[p]=seat;
-                var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure(true,(float)physicalLayout.placements[p+1].rotation);gestures.Add(gesture);
+                var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure();gestures.Add(gesture);
                 var outline=seat.gameObject.AddComponent<Outline>();outline.effectColor=clanColors[p];outline.effectDistance=new Vector2(3,-3);
                 var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(outline);seatPulses.Add(pulse);
             }
@@ -218,7 +215,6 @@ namespace WhiteCastle
             var settingsButton=Button(chrome,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
             var chromeBounds=new[]{(RectTransform)settingsButton.transform};
             foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform).Concat(chromeBounds));
-            InitializeSizeRegions();
         }
         Vector2 BoardPoint(float x,float y)
         { var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return new Vector2((x/1500f-.5f)*art.x,(.5f-y/767f)*art.y); }
@@ -458,6 +454,18 @@ namespace WhiteCastle
             if(floating==null) {Clear(inspectLayer);return;}
             floating.RetractTo(inspectionSource==null?Vector2.zero:(Vector2)inspectLayer.InverseTransformPoint(inspectionSource.position),()=>{});
         }
+        RectTransform CaptureFlightSource(RectTransform source,string name)
+        {
+            if(source==null) return null;
+            var corners=new Vector3[4];source.GetWorldCorners(corners);
+            var origin=flightLayer.InverseTransformPoint(corners[0]);
+            float width=Vector3.Distance(origin,flightLayer.InverseTransformPoint(corners[3]));
+            float height=Vector3.Distance(origin,flightLayer.InverseTransformPoint(corners[1]));
+            var anchor=Rect(flightLayer,name,flightLayer.InverseTransformPoint(source.TransformPoint(source.rect.center)),
+                new Vector2(width,height));
+            anchor.rotation=source.rotation;
+            return anchor;
+        }
         public void Choose(string id)
         {
             if(IsReplay || motion.IsBusy) return;
@@ -476,23 +484,8 @@ namespace WhiteCastle
                     draftCardAsset="Bga/cards/base/starting-resources/"+old.draftResources[draftIndex].ToString("00")+"-front";
                 }
             }
-            RectTransform anchor=null;
-            if(source!=null)
-            {
-                float units=PhysicalUnits;
-                anchor=Rect(flightLayer,"FlightSource",flightLayer.InverseTransformPoint(source.position),new Vector2(DieSideMm,DieSideMm)*units);
-                anchor.rotation=source.rotation;
-            }
-            RectTransform draftAnchor=null;
-            if(draftCardSource!=null)
-            {
-                var corners=new Vector3[4];draftCardSource.GetWorldCorners(corners);
-                var a=flightLayer.InverseTransformPoint(corners[0]);var b=flightLayer.InverseTransformPoint(corners[3]);
-                var c=flightLayer.InverseTransformPoint(corners[1]);
-                draftAnchor=Rect(flightLayer,"DraftCardFlightSource",flightLayer.InverseTransformPoint(draftCardSource.TransformPoint(draftCardSource.rect.center)),
-                    new Vector2(Vector3.Distance(a,b),Vector3.Distance(a,c)));
-                draftAnchor.rotation=draftCardSource.rotation;
-            }
+            var anchor=CaptureFlightSource(source,"FlightSource");
+            var draftAnchor=CaptureFlightSource(draftCardSource,"DraftCardFlightSource");
             try
             {
                 Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";

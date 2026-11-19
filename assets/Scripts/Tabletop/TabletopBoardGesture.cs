@@ -1,39 +1,33 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.UI;
 
 // Each board occupies an oriented rectangle in the common table canvas.
 public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, IPointerUpHandler,
     IBeginDragHandler, IDragHandler, IEndDragHandler, IInitializePotentialDragHandler
 {
     private const float Clearance = 6f;
-    private readonly Dictionary<int, PointerEventData> pointers = new Dictionary<int, PointerEventData>();
-    private readonly Dictionary<int, Vector2> positions = new Dictionary<int, Vector2>();
+    private const float MinimumScale = 0.5f;
+    private readonly List<PointerEventData> pointers = new List<PointerEventData>();
     private readonly List<RectTransform> blockers = new List<RectTransform>();
-    private readonly List<TabletopBoardGesture> relays = new List<TabletopBoardGesture>();
     private readonly Vector3[] corners = new Vector3[4];
     private readonly Vector3[] otherCorners = new Vector3[4];
     private RectTransform board, parentRect;
-    private Vector2 defaultPosition, lastPinchVector;
-    private float baseAngle;
-    private bool canRotate;
-    // Keep continuous rotation and also support the reference requirement's two-finger tap.
-    private float twoFingerStarted, twoFingerTravel;
-    private bool twoFingerTap;
+    private Vector2 defaultPosition, lastDragPosition, lastPinchVector;
+    private Quaternion defaultRotation;
+    private Vector3 defaultScale;
+    private bool pinching;
     private bool inputSuspended;
     private TabletopBoardGesture relay;
-    private ScrollRect relayScroll;
-    private bool relayScrollHorizontal, relayScrollVertical;
+    private TabletopBoardGesture Receiver => relay != null ? relay : this;
 
-    public void Configure(bool allowRotation, float initialAngle = 0f)
+    public void Configure()
     {
         board = (RectTransform)transform;
         parentRect = board.parent as RectTransform;
         defaultPosition = board.anchoredPosition;
-        canRotate = allowRotation;
-        baseAngle = initialAngle;
-        ResetLayout();
+        defaultRotation = board.localRotation;
+        defaultScale = board.localScale;
     }
 
     public void SetBlockers(IEnumerable<RectTransform> regions)
@@ -46,150 +40,136 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
     public void SetInputSuspended(bool suspended)
     {
         inputSuspended = suspended;
-        if (!suspended) return;
-        CancelPointers();
-        foreach (var scroll in GetComponentsInChildren<ScrollRect>()) scroll.StopMovement();
+        if (suspended) CancelPointers();
     }
 
     public void ConfigureRelay(TabletopBoardGesture receiver)
     {
         relay = receiver;
-        receiver.relays.Add(this);
-        relayScroll = GetComponentInParent<ScrollRect>();
-        if (relayScroll == null) return;
-        relayScrollHorizontal = relayScroll.horizontal;
-        relayScrollVertical = relayScroll.vertical;
-    }
-
-    public void SetDefaultRotation(float angle)
-    {
-        baseAngle = angle;
     }
 
     public void ResetLayout()
     {
         if (board == null) return;
         board.anchoredPosition = defaultPosition;
-        board.localRotation = Quaternion.Euler(0f, 0f, baseAngle);
+        board.localRotation = defaultRotation;
+        board.localScale = defaultScale;
         CancelPointers();
     }
 
-    public void OnInitializePotentialDrag(PointerEventData e)
-    {
-        e.useDragThreshold = true;
-        if (relayScroll != null && relayScroll.gameObject != gameObject) relayScroll.OnInitializePotentialDrag(e);
-    }
-    public void OnPointerDown(PointerEventData e) { (relay != null ? relay : this).BeginPointer(e); UpdateRelayScroll(); }
-    public void OnPointerUp(PointerEventData e) { (relay != null ? relay : this).EndPointer(e); UpdateRelayScroll(); }
+    public void OnInitializePotentialDrag(PointerEventData e) { e.useDragThreshold = true; }
+    public void OnPointerDown(PointerEventData e) { Receiver.BeginPointer(e); }
+    public void OnPointerUp(PointerEventData e) { Receiver.EndPointer(e); }
     public void OnBeginDrag(PointerEventData e)
     {
         // Buttons and their drag relay share the same object, so UGUI does not
         // cancel this click automatically when pointerPress == pointerDrag.
         e.eligibleForClick = false;
-        if ((relay != null ? relay : this).inputSuspended) return;
-        (relay != null ? relay : this).BeginPointer(e);
-        UpdateRelayScroll();
-        if (relayScroll != null && relayScroll.gameObject != gameObject && relay.pointers.Count == 1) relayScroll.OnBeginDrag(e);
     }
-    public void OnDrag(PointerEventData e)
-    {
-        if ((relay != null ? relay : this).inputSuspended) return;
-        if (relay == null) MovePointer(e);
-        else if (relayScroll != null && relay.pointers.Count == 1)
-        {
-            if (relayScroll.gameObject != gameObject) relayScroll.OnDrag(e);
-            relay.positions[e.pointerId] = e.position;
-        }
-        else relay.MovePointer(e);
-        UpdateRelayScroll();
-    }
-    public void OnEndDrag(PointerEventData e)
-    {
-        if (relayScroll != null && relayScroll.gameObject != gameObject) relayScroll.OnEndDrag(e);
-        (relay != null ? relay : this).EndPointer(e);
-        UpdateRelayScroll();
-    }
+    public void OnDrag(PointerEventData e) { Receiver.Drag(e); }
+    public void OnEndDrag(PointerEventData e) { Receiver.EndPointer(e); }
+
     private void BeginPointer(PointerEventData e)
     {
         if (inputSuspended) { e.eligibleForClick = false; return; }
-        if (pointers.ContainsKey(e.pointerId)) return;
-        pointers[e.pointerId] = e;
-        positions[e.pointerId] = e.position;
-        UpdateRelatedScrolls();
-        if (pointers.Count < 2 || !canRotate) return;
-        foreach (var pointer in pointers.Values) pointer.eligibleForClick = false;
-        lastPinchVector = GetPinchVector();
-        if (pointers.Count == 2) { twoFingerTap = true; twoFingerStarted = Time.unscaledTime; twoFingerTravel = 0f; }
-    }
-    private void MovePointer(PointerEventData e)
-    {
-        if (board == null || inputSuspended) return;
-        if (!positions.ContainsKey(e.pointerId)) BeginPointer(e);
-        var previous = positions[e.pointerId];
-        positions[e.pointerId] = e.position;
-        var delta = Vector2.zero;
-        var angle = 0f;
-        if (pointers.Count >= 2)
+        if (e.button != PointerEventData.InputButton.Left || pointers.Contains(e)) return;
+        pointers.Add(e);
+        if (pointers.Count == 1)
         {
-            twoFingerTravel += Vector2.Distance(previous, e.position);
-            if (twoFingerTravel > 12f) twoFingerTap = false;
-            var vector = GetPinchVector();
-            if (canRotate && lastPinchVector.sqrMagnitude > 1f && vector.sqrMagnitude > 1f)
-                angle = Vector2.SignedAngle(lastPinchVector, vector);
-            lastPinchVector = vector;
+            lastDragPosition = e.position;
+            return;
         }
-        else if (RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, e.position, e.pressEventCamera, out var currentLocal)
-                 && RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, previous, e.pressEventCamera, out var previousLocal))
-            delta = currentLocal - previousLocal;
+        foreach (var pointer in pointers) pointer.eligibleForClick = false;
+        pinching = true;
+        if (pointers.Count == 2) lastPinchVector = GetPinchVector();
+    }
 
-        // Substeps stop fast swipes and rotations at the first obstruction.
-        var steps = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(delta.magnitude / 8f, Mathf.Abs(angle) / 2f)), 1, 512);
+    private void Drag(PointerEventData e)
+    {
+        if (inputSuspended || pinching || pointers.Count != 1 || pointers[0] != e) return;
+        var previous = lastDragPosition;
+        lastDragPosition = e.position;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, e.position, e.pressEventCamera, out var currentLocal)
+            || !RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, previous, e.pressEventCamera, out var previousLocal))
+            return;
+        var delta = currentLocal - previousLocal;
+        var steps = Mathf.Clamp(Mathf.CeilToInt(delta.magnitude / 8f), 1, 512);
         for (var i = 0; i < steps; i++)
         {
             var oldPosition = board.anchoredPosition;
-            var oldRotation = board.localRotation;
             board.anchoredPosition += delta / steps;
-            board.Rotate(0f, 0f, angle / steps, Space.Self);
             ClampToParent();
             if (IsPlacementValid()) continue;
             board.anchoredPosition = oldPosition;
-            board.localRotation = oldRotation;
             break;
         }
     }
-    private void EndPointer(PointerEventData e)
+
+    private void LateUpdate()
     {
-        if (twoFingerTap && pointers.Count == 2 && canRotate && Time.unscaledTime - twoFingerStarted < 0.35f)
+        if (pointers.Count < 2) return;
+        // Sample both positions after the EventSystem has processed the whole touch frame.
+        var previous = lastPinchVector;
+        var current = GetPinchVector();
+        lastPinchVector = current;
+        if (current == previous || current.sqrMagnitude < 64f || previous.sqrMagnitude < 64f) return;
+
+        float scale = board.localScale.x / defaultScale.x;
+        float requested = Mathf.Max(MinimumScale, scale * (current.magnitude / previous.magnitude));
+        // Give a simultaneous inward pinch room to turn, then limit any outward pinch
+        // against the geometry at the new orientation.
+        if (requested < scale) board.localScale = defaultScale * requested;
+        Rotate(Vector2.SignedAngle(previous, current));
+        if (requested > scale) Grow(scale, requested);
+    }
+
+    private void Rotate(float angle)
+    {
+        if (Mathf.Abs(angle) < 0.001f) return;
+        int steps = Mathf.CeilToInt(Mathf.Abs(angle) / 2f);
+        for (int i = 0; i < steps; i++)
         {
             var rotation = board.localRotation;
-            board.Rotate(0f, 0f, 180f, Space.Self);
-            if (!IsPlacementValid()) board.localRotation = rotation;
+            board.Rotate(0f, 0f, angle / steps, Space.Self);
+            if (IsPlacementValid()) continue;
+            board.localRotation = rotation;
+            break;
         }
-        twoFingerTap = false;
-        if (!pointers.Remove(e.pointerId)) return;
-        positions.Remove(e.pointerId);
-        UpdateRelatedScrolls();
-        lastPinchVector = pointers.Count >= 2 ? GetPinchVector() : Vector2.zero;
     }
-    private void UpdateRelayScroll()
+
+    private void Grow(float current, float requested)
     {
-        if (relayScroll == null || relay == null) return;
-        var rotating = relay.pointers.Count >= 2;
-        if (rotating) relayScroll.StopMovement();
-        relayScroll.horizontal = rotating ? false : relayScrollHorizontal;
-        relayScroll.vertical = rotating ? false : relayScrollVertical;
+        board.localScale = defaultScale * requested;
+        if (IsPlacementValid()) return;
+
+        // Increasing size at a fixed centre and orientation only adds occupied area.
+        float low = current, high = requested;
+        for (int i = 0; i < 16; i++)
+        {
+            float middle = (low + high) * .5f;
+            board.localScale = defaultScale * middle;
+            if (IsPlacementValid()) low = middle;
+            else high = middle;
+        }
+        board.localScale = defaultScale * low;
     }
-    private void UpdateRelatedScrolls()
+
+    private void EndPointer(PointerEventData e)
     {
-        foreach (var target in relays) if (target != null) target.UpdateRelayScroll();
+        int index = pointers.IndexOf(e);
+        if (index < 0) return;
+        pointers.RemoveAt(index);
+        if (pointers.Count == 0) pinching = false;
+        if (index < 2 && pointers.Count >= 2) lastPinchVector = GetPinchVector();
     }
+
     private Vector2 GetPinchVector()
     {
-        var first = int.MaxValue; var second = int.MaxValue;
-        foreach (var id in positions.Keys)
-            if (id < first) { second = first; first = id; }
-            else if (id < second) second = id;
-        return second == int.MaxValue ? Vector2.zero : positions[second] - positions[first];
+        var first = pointers[0];
+        var second = pointers[1];
+        return RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, first.position, first.pressEventCamera, out var a)
+            && RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, second.position, second.pressEventCamera, out var b)
+            ? b - a : Vector2.zero;
     }
     public bool IsPlacementValid()
     {
@@ -245,13 +225,11 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
     }
     private void CancelPointers()
     {
-        var receiver = relay != null ? relay : this;
-        foreach (var pointer in receiver.pointers.Values) pointer.eligibleForClick = false;
-        receiver.pointers.Clear(); receiver.positions.Clear(); receiver.lastPinchVector = Vector2.zero;
-        receiver.twoFingerTap = false;
-        receiver.UpdateRelatedScrolls();
+        var receiver = Receiver;
+        foreach (var pointer in receiver.pointers) pointer.eligibleForClick = false;
+        receiver.pointers.Clear();
+        receiver.pinching = false;
     }
-    private void OnDestroy() { if (relay != null) relay.relays.Remove(this); }
     private void OnDisable() { CancelPointers(); }
     private void OnApplicationFocus(bool focused) { if (!focused) CancelPointers(); }
     private void OnApplicationPause(bool paused) { if (paused) CancelPointers(); }

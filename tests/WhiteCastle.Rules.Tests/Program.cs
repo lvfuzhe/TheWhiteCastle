@@ -1,6 +1,6 @@
 using WhiteCastle;
 using System.Text.Json;
-using TabletopReference;
+using Tabletop;
 
 int assertions=0;
 void Check(bool value,string label) { assertions++;if(!value) throw new Exception(label); }

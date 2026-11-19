@@ -75,7 +75,8 @@ namespace WhiteCastle
                 card.GetWorldCorners(corners);
                 float width=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
                 float height=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[1]));
-                if(Mathf.Abs(width-CardWidthMm*PhysicalUnits)>.1f || Mathf.Abs(height-CardHeightMm*PhysicalUnits)>.1f)
+                float units=PhysicalUnits(seat);
+                if(Mathf.Abs(width-CardWidthMm*units)>.1f || Mathf.Abs(height-CardHeightMm*units)>.1f)
                     throw new Exception("Smoke: starting cards do not match table card dimensions");
             }
             var center=seat.InverseTransformPoint(draftPopup.position);

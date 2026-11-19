@@ -78,7 +78,7 @@ namespace WhiteCastle
                 setup.players[player].resources=new[]{0,0,0,3,4,0,0};
                 setup.tasks.Add(new Effect("order",1,0,Enumerable.Range(0,18).Select(i=>Catalog.Gain((Resource)(i%7),i%3+1)).ToArray()));
                 Game=new Rules(setup);Recording=new Match();History.Append(Recording,Game.State,"Action rows validation");BuildTable();Refresh();
-                if(player==1) ApplySizeScale(.75f);
+                if(player==1) seats[player].localScale*=.75f;
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
                 var fixedFree=(RectTransform)auxiliaryChoiceButtons["free-toggle"].transform;
                 var fixedPosition=fixedFree.anchoredPosition;string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
@@ -124,7 +124,7 @@ namespace WhiteCastle
                 if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames)
                     throw new Exception("Smoke: wrapped reward undo did not restore the match");
                 Debug.Log("WHITE_CASTLE_ACTION_ROWS_OK: "+stage+"; three rows, overflow hit testing, rotation, scaling, modal layering and undo");
-                RestoreDefaultSize();
+                ResetTableLayout();
             }
         }
     }

@@ -24,6 +24,8 @@
 
 撤销边界更新：2026-11-13（Asia/Shanghai），个人撤销只能回退本回合内一步，不能跨过确定交接、新卡补位或新轮掷骰；安全操作可撤回到揭示之后。设置改为 **撤销整个回合**，一次回到当前回合起点，刚交接时撤回上一完整回合；该入口用于明确的整回合重置，包含其中的翻牌。2 / 3 / 4 人真实按钮检查、动画中越界拒绝、读档 / 回放及完整四人局回归通过。
 
+区块手势更新（2026-11-19，Asia/Shanghai）。Windows 4K Player 检查覆盖公共版图和四块个人版图的双指旋转与缩放、相邻区块和屏幕边界、设置恢复默认布局及变换后的落骰与撤销。完整回放保留 240 帧。
+
 ## 已执行
 
 | 检查 | 结果 |
@@ -37,20 +39,20 @@
 | Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，240 帧记录 |
 | Android ARM64 IL2CPP 构建 | `WHITE_CASTLE_ANDROID_BUILD_OK`，独立 APK |
 | APK 完整性 / 清单 / 签名 | `WHITE_CASTLE_APK_VERIFIED`：ZIP CRC、包名、版本、minSdk 23、targetSdk 35、ARM64 IL2CPP 和 apksigner 验证通过 |
-| 原生交互 | 默认区块无重叠、双指轻点转向、大幅拖动的边界 / 碰撞、实际选骰 / 落骰按钮、撤销均通过 |
+| 原生交互 | 默认区块无重叠、双指同时旋转和缩放、大幅拖动的边界与碰撞、实际选骰 / 落骰按钮、撤销均通过 |
 | 分步与整回合撤销 | `WHITE_CASTLE_UNDO_LIMITS_OK`：2 / 3 / 4 人各检查个人撤销一步、连续撤销停在本回合起点、确认后禁止跨回合、翻牌后禁止越界、翻牌后的安全操作可撤销；设置一次回退多个操作及已交接回合。读档保留边界，回放两种撤销均禁用。规则回归另覆盖起始选牌、空牌堆无新信息、换轮掷骰和终局确认 |
 | Windows 全屏启动 | 已保存窗口模式启动自动恢复全屏；已保存全屏启动无重复切换；通过实际窗口边界 / 边框和恢复日志检查。早期恢复只执行于 Windows 正式运行，独立截图检查保留其测试窗口 |
 | 测试显示设置隔离 | `WHITE_CASTLE_DISPLAY_PREFS_PRESERVED`：完整 4K Player 检查前后全部既有 Screenmanager 显示偏好完全一致，测试脚本用 `finally` 恢复，避免窗口测试影响正式启动 |
-| 界面清理 | 首页规则速览及底部宣传文字、游戏页右侧规则 / 尺寸入口及底部尺寸说明已移除；人工核对首页和四人桌面截图，尺寸缩放由设置进入 |
-| 65 寸原生 4K 物理布局 | 2 / 3 / 4 人默认保持 1:1；尺寸滑块控制所有区域，主版图 / 卡牌共用比例，中心和旋转不变 |
-| 尺寸缩放 | 单一滑块与恢复默认；超过 100% 的放大受区域碰撞限制；移近 / 移远 / 旋转改变上限；边界停止、恢复、保存及规则状态不变 |
+| 界面清理 | 首页规则速览及底部宣传文字、游戏页右侧规则 / 尺寸入口及底部尺寸说明已移除；设置菜单移除公共缩放入口 |
+| 65 寸原生 4K 物理布局 | 2 / 3 / 4 人默认保持 1:1；各版图及所属组件按固定比例独立缩放 |
+| 版图手势 | 公共和个人版图独立旋转、缩放，放大受区块碰撞与屏幕边界限制，设置恢复默认布局 |
 | BGA 式个人面板 | 顶部状态文字及背景条已删除，保留操作按钮；版图取骰 / 落骰 / 执行动作、栏内收益选择与撤销 / 确认通过完整四人局实际按钮验证；钱币 / 红扇子分数位于大名印右侧，姓名位于右上角旗帜区域 |
 | 4K 文字渲染 | PASS：Noto Sans CJK TextMeshPro 动态 SDFAA 多图集、界面字符覆盖和字体重新加载检查；所有代码生成的 UI 文字已替换，运行时检查无旧版 Text 组件 |
 | 4K 截图验收 | PASS：3840×2160 RenderTexture 直接绘制并读回；核对首页、2 / 3 / 4 人、顶部玩家、75% 缩放、终局和回放截图尺寸及文字细节，无插值放大 |
 | 正常显示与可选提示 | 桥梁骰子关闭状态调色，不可选按钮保留正常颜色 / 透明度，合法骰子及辅助操作通过闪烁边框标记 |
 | 版图工位操作 | `WHITE_CASTLE_WORKSTATION_OK` 覆盖 10 类场景：成员选择、园丁、武士、家臣晋升、领地、白底行动、大名恩惠、骰子板块、支付后行动及混合顺序。合法目标金色亮面 / 边框随时间闪烁，所选对象青色；原图无文字按钮覆盖，主要行动未出现在辅助栏。75% 缩放下实际射线命中、执行、撤销、再次点击取消及局面 / 历史一致性通过 |
 | 骰子居中与叠放 | `WHITE_CASTLE_DICE_STACK_OK`：2 / 3 / 4 人实际落骰；第一颗正面居中，3 / 4 人两颗分别绘制并正确排序，侧边 / 投影和 16 mm 正面比例一致。动画直接落到新骰面，静态副本落地前隐藏；个人工位居中、2 人普通工位禁止叠放、75% 缩放、180° 旋转、保存 / 读回 / 回放及撤销后保留第一颗通过 |
-| 卡旁颜色板块居中 | 13 个房间标记与两个水井板块的中心、尺寸及行序与归档 BGA 槽位一致；一层三行、二层两行不再依赖卡牌中心偏移，水井可选位置与实际板块共用中心 / 尺寸。原生 4K 截图核对印刷槽位中心，公共缩放及旋转沿用版图变换 |
+| 卡旁颜色板块居中 | 13 个房间标记与两个水井板块的中心、尺寸及行序与归档 BGA 槽位一致；一层三行、二层两行不再依赖卡牌中心偏移，水井可选位置与实际板块共用中心 / 尺寸。原生 4K 截图核对印刷槽位中心，跟随公共版图缩放和旋转 |
 | 落骰卡牌动作数量 | `WHITE_CASTLE_CARD_ACTIONS_OK`：2 / 3 / 4 人各覆盖单动作与双动作，两行在卡牌上可点击且不显示重复个人按钮，剩余单行移到个人栏；单行收益不会自动领取，双方按选定顺序各结算一次，最后仍等待确定。75% 缩放 / 180° 旋转、实际射线命中、撤销、待执行行保存 / 读回和只读回放通过 |
 | 卡牌行动支付与组合收益 | `WHITE_CASTLE_CARD_COSTS_OK`：支付不起的卡牌行不计入可执行数；先领取组合收益后解锁剩余支付行。原生 JSON 完整保留待执行组合效果，领取后金额 / 分数正确，点击支付只扣一次费用并进入成员行动，撤销精确恢复 |
 | 墙外骰子两侧选择 | `WHITE_CASTLE_OUTSIDE_ACTIONS_OK`：2 / 3 / 4 人均覆盖左工位园丁 / 家臣、右工位家臣 / 武士；明亮闪烁点击区位于骰子左右的印刷行动图标上，个人版图备用区不再承接二选一，个人栏无重复选项。选择后进入对应行动，撤销 / 读档恢复，回放只读 |
@@ -84,7 +86,7 @@
 - `Builds/Validation/startup-saved-windowed.log`、`startup-relaunch-fullscreen.log`、`startup-window-result.json`：保存窗口偏好后正常启动、全屏再次启动的日志与实际窗口边界采样结果。
 - `Builds/Validation/smoke-result.txt`：运行检查结果。
 - `Builds/Validation/home.png`、`draft-2/3/4.png`、`table-2/3/4.png`、`scores.png`、`replay.png`：3840×2160 原生截图，用于检查界面和字体边缘。
-- `Builds/Validation/table-4-scaled.png`、`size-scaling.png`、`physical-layout-*.json`：尺寸缩放截图 / 几何结果。
+- `Builds/Validation/table-4-transformed.png`、`physical-layout-*.json`：独立调整各版图后的截图和几何结果。
 - `Builds/Validation/draft-top.png`、`draft-top-rewards.png`：顶部玩家起始选牌浮层及收益按钮显示检查。
 - `Builds/Validation/inline-exchanges-top.png`：顶部玩家在个人操作栏内兑换并等待确定。
 - `Builds/Validation/free-actions-expanded-top.png`、`free-actions-expanded-bottom.png`：固定的自由行动入口、展开后的合法兑换和当前大名印 / 钱币显示。
@@ -98,7 +100,6 @@
 - `Builds/Validation/undo-settings-turn.png`、`undo-reveal-locked.png`：整回合撤销入口及补出新卡后个人撤销不可用的原生 4K 截图。
 - `Builds/Validation/reward-resource-choices-top.png`、`reward-resource-choices-bottom.png`：上下玩家个人操作栏中的 BGA 资源图标、数量及实际选择按钮。
 - `Builds/Validation/lantern-start-1.png`、`lantern-start-4.png`、`lantern-start-7.png`：三种起始资源与额外敕令同时叠放的原生 4K 截图。
-- `TabletopFeatureReference/Builds/Reference/TabletopFeatureReference.zip`：加入 4K 物理尺寸规范的可分发参考包。
 - `Builds/Validation/History/`：隔离测试存档，不使用正式玩家存档。
 
 `Builds/`、引擎缓存、临时参考页和测试中间文件均在 `.gitignore` 中。

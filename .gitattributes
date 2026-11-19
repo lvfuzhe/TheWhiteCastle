@@ -6,6 +6,5 @@
 *.ttf binary
 
 # These archives carry byte-level SHA-256 manifests. Preserve original bytes.
-/TabletopFeatureReference/** -text
 /assets/Resources/Bga/** -text
 "/assets/TextMesh Pro/**" -text

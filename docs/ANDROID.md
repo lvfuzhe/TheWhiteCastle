@@ -45,4 +45,4 @@ python tools/verify_apk.py
 
 当前未进行 Android 设备运行或 65 / 75 寸触控桌验收。包验证通过不等于已完成设备运行验收。
 
-源码仓库排除了 APK、工具链、缓存、Gradle 产物及私钥；完整原始素材和 Unity `.meta` 文件随源码提交。`.gitattributes` 保留参考包和 BGA 档案的原始字节，避免 Git 换行转换破坏其哈希清单。
+源码仓库排除了 APK、工具链、缓存、Gradle 产物及私钥；完整原始素材和 Unity `.meta` 文件随源码提交。`.gitattributes` 保留 BGA 档案的原始字节，避免 Git 换行转换破坏其哈希清单。

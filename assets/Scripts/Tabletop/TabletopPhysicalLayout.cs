@@ -1,6 +1,6 @@
 using System;
 
-namespace TabletopReference
+namespace Tabletop
 {
     /// <summary>Physical dimensions in millimetres; independent of Unity and display DPI metadata.</summary>
     [Serializable]

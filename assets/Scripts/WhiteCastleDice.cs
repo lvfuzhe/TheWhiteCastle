@@ -147,7 +147,7 @@ namespace WhiteCastle
                         throw new Exception("Smoke: first die is off-center or a stacked face is incorrect");
                     face.GetWorldCorners(corners);
                     float side=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
-                    if(Mathf.Abs(side-DieSideMm*PhysicalUnits)>.1f || visual.Find("DieSide")==null || visual.Find("DieShadow")==null ||
+                    if(Mathf.Abs(side-DieSideMm*PhysicalUnits((RectTransform)slot.parent))>.1f || visual.Find("DieSide")==null || visual.Find("DieShadow")==null ||
                         (!motion.IsBusy && !visual.gameObject.activeInHierarchy))
                         throw new Exception("Smoke: die scale, depth, shadow or landed visibility is incorrect");
                     if(index>0 && (visual.anchoredPosition==Vector2.zero || visual.GetSiblingIndex()<=placedDieRects[space.dice[index-1].id].parent.GetSiblingIndex()))

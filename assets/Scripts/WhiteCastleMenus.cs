@@ -104,20 +104,18 @@ namespace WhiteCastle
         }
         void CloseOverlay()
         {
-            SaveSizeSettings();
             Clear(overlay);foreach(var g in gestures) g.SetInputSuspended(IsReplay);
             if(Game!=null && table.gameObject.activeSelf) Refresh();
         }
         void ShowSettings()
         {
             if(!table.gameObject.activeSelf) return;
-            var box=Modal(IsReplay?"回放设置":"游戏设置",new Vector2(660,650));
-            Button(box,"返回游戏",new Vector2(0,165),new Vector2(460,62),CloseOverlay);
-            Button(box,"撤销整个回合",new Vector2(0,80),new Vector2(460,62),()=>{CloseOverlay();UndoTurn();},CanUndoTurn);
-            Button(box,"恢复桌面布局",new Vector2(0,-5),new Vector2(460,62),()=>{ResetTableLayout();CloseOverlay();});
-            Button(box,"尺寸缩放",new Vector2(0,-85),new Vector2(460,62),ShowSizeScaling);
-            Button(box,"返回主页",new Vector2(0,-165),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
-            Button(box,"保存并退出",new Vector2(0,-245),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
+            var box=Modal(IsReplay?"回放设置":"游戏设置",new Vector2(660,570));
+            Button(box,"返回游戏",new Vector2(0,125),new Vector2(460,62),CloseOverlay);
+            Button(box,"撤销整个回合",new Vector2(0,45),new Vector2(460,62),()=>{CloseOverlay();UndoTurn();},CanUndoTurn);
+            Button(box,"恢复桌面布局",new Vector2(0,-35),new Vector2(460,62),()=>{ResetTableLayout();CloseOverlay();});
+            Button(box,"返回主页",new Vector2(0,-115),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
+            Button(box,"保存并退出",new Vector2(0,-195),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
         }
         void ShowScores()
         {
@@ -313,7 +311,8 @@ namespace WhiteCastle
                     if(setup.draftResources[4]==resource && top==(resource%2==1)) break;
                 }
                 if(seed==1000) throw new Exception("Smoke: unable to prepare starting resource "+resource);
-                StartGame(4,seed);ApplySizeScale(resource%2==0?.75f:1f);
+                StartGame(4,seed);
+                if(resource%2==0) seats[Game.State.order[2]].localScale*=.75f;
                 int first=Game.State.active;
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="draft:0"));
                 while(motion.IsBusy) yield return null;
@@ -366,9 +365,9 @@ namespace WhiteCastle
                     if(JsonUtility.ToJson(Game.State)!=selected || lanternCardRects[player].Count!=2)
                         throw new Exception("Smoke: resource/decree replay changed the selected state or lost a card");
                 }
-                Debug.Log("WHITE_CASTLE_STARTING_LANTERN_OK: resource="+resource+", visibleCards="+expectedCount+", player="+player+", scale="+sizeScale);
+                Debug.Log("WHITE_CASTLE_STARTING_LANTERN_OK: resource="+resource+", visibleCards="+expectedCount+", player="+player);
             }
-            RestoreDefaultSize();
+            ResetTableLayout();
         }
         IEnumerator SmokeBoardWorkstations(string output)
         {
@@ -384,7 +383,8 @@ namespace WhiteCastle
             {
                 var setup=ready.Copy();setup.tasks.Clear();setup.tasks.Add(scenarios[scenario]);
                 Game=new Rules(setup);Recording=new Match();History.Append(Recording,Game.State,"Workstation validation");
-                selectedDie=selectedCourtier=-1;BuildTable();Refresh();ApplySizeScale(scenario%2==0?1:.75f);
+                selectedDie=selectedCourtier=-1;BuildTable();Refresh();
+                if(scenario%2!=0) board.localScale*=.75f;
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();ValidateNormalDice();
                 var choice=Game.Choices().FirstOrDefault(c=>c.id.StartsWith("climb:"))??
                     Game.Choices().First(c=>c.id!="skip" && !c.id.StartsWith("trade:"));
@@ -424,7 +424,7 @@ namespace WhiteCastle
                 if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: workstation undo did not restore its allowed state");
                 ValidateEmbeddedActions();Debug.Log("WHITE_CASTLE_WORKSTATION_OK: "+scenarios[scenario].kind+"; command="+choice.id);
             }
-            RestoreDefaultSize();
+            ResetTableLayout();
         }
         IEnumerator SmokeDiceStacks(string output)
         {
@@ -436,8 +436,7 @@ namespace WhiteCastle
                 if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: dice stack setup draft did not finish");
                 foreach(var player in Game.State.players) player.resources[(int)Resource.Coin]=30;
                 Recording=new Match();History.Append(Recording,Game.State,"Dice stack validation");BuildTable();Refresh();
-                ApplySizeScale(count==3?.75f:1);
-                if(count==3) board.localRotation=Quaternion.Euler(0,0,180);
+                if(count==3) {board.localScale*=.75f;board.localRotation=Quaternion.Euler(0,0,180);}
                 var first=Game.Choices().First(c=>c.id.StartsWith("place:") && c.target==0);
                 int firstDie=int.Parse(first.id.Split(':')[1]),firstPlayer=Game.State.active;
                 InvokeTableChoice(first);
@@ -456,6 +455,7 @@ namespace WhiteCastle
                 if(count==2)
                 {
                     if(Game.Choices().Any(c=>c.id.StartsWith("place:") && c.target==0)) throw new Exception("Smoke: two-player castle workstation accepted a second die");
+                    seats[Game.State.active].localScale*=.75f;
                     var personal=Game.Choices().First(c=>c.id.StartsWith("place:") && c.target>=8);InvokeTableChoice(personal);
                     while(motion.IsBusy) yield return null;
                     ValidatePlacedDice();yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"dice-personal-centered.png"));
@@ -477,7 +477,7 @@ namespace WhiteCastle
                         throw new Exception("Smoke: stack undo failed to preserve the centered first die");
                 }
                 Debug.Log("WHITE_CASTLE_DICE_STACK_OK: players="+count+"; first face centered; depth, landing, undo and persistence checked");
-                RestoreDefaultSize();
+                ResetTableLayout();
             }
         }
         IEnumerator SmokeBridgeDice(string output)
@@ -490,7 +490,8 @@ namespace WhiteCastle
                 if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: bridge setup draft did not finish");
                 foreach(var player in Game.State.players) player.resources[(int)Resource.Coin]=30;
                 Recording=new Match();History.Append(Recording,Game.State,"Bridge validation");BuildTable();Refresh();
-                ApplySizeScale(count==3?.75f:1);int taken=0;
+                if(count==3) board.localScale*=.75f;
+                int taken=0;
                 while(Game.State.bridge.Any(d=>d.color==0))
                 {
                     if(count==3) board.localRotation=Quaternion.Euler(0,0,180);
@@ -554,7 +555,7 @@ namespace WhiteCastle
                 }
                 if(taken!=count+1) throw new Exception("Smoke: bridge regression missed a remaining-dice count");
                 Debug.Log("WHITE_CASTLE_BRIDGE_OK: players="+count+"; both ends, all counts, pending gaps, confirmation slides, undo and replay");
-                RestoreDefaultSize();
+                ResetTableLayout();
             }
         }
         IEnumerator SmokeCardActions(string output)
@@ -568,7 +569,7 @@ namespace WhiteCastle
                 Game.Current.resources=new[]{0,0,0,30,2,0,0};Game.State.rooms[0]=102;
                 Array.Copy(matches==1?new[]{1,2,0}:new[]{1,0,0},Game.State.roomColors,3);
                 Recording=new Match();History.Append(Recording,Game.State,"Card action validation");BuildTable();Refresh();
-                if(count==3) {ApplySizeScale(.75f);board.localRotation=Quaternion.Euler(0,0,180);}
+                if(count==3) {board.localScale*=.75f;board.localRotation=Quaternion.Euler(0,0,180);}
                 int player=Game.State.active,die=Game.Ends().Last(d=>d.color==0).id;
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":0"));while(motion.IsBusy) yield return null;
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
@@ -613,7 +614,7 @@ namespace WhiteCastle
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));while(motion.IsBusy) yield return null;
                 if(Game.State.active==player) throw new Exception("Smoke: card-action turn did not advance on confirmation");
                 Debug.Log("WHITE_CASTLE_CARD_ACTIONS_OK: players="+count+"; matchingRows="+matches+"; placement, card/bar location, remaining row, undo, save/replay and confirmation");
-                RestoreDefaultSize();
+                ResetTableLayout();
             }
             StartGame(4,7301);
             for(int step=0;Game.State.phase==Phase.Draft && step<300;step++)
@@ -651,7 +652,7 @@ namespace WhiteCastle
                 if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: outside-action draft did not finish");
                 Game.Current.resources=new[]{7,7,7,30,2,0,0};
                 Recording=new Match();History.Append(Recording,Game.State,"Outside action validation");BuildTable();Refresh();
-                if(count==3) {ApplySizeScale(.75f);board.localRotation=Quaternion.Euler(0,0,180);}
+                if(count==3) {board.localScale*=.75f;board.localRotation=Quaternion.Euler(0,0,180);}
                 int die=Game.Ends().Last().id,player=Game.State.active;
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":"+space));
                 while(motion.IsBusy) yield return null;
@@ -688,7 +689,7 @@ namespace WhiteCastle
                 OpenReplay(saved);Seek(saved.frames.Count-1);ValidateEmbeddedActions();
                 if(boardChoiceButtons.Keys.Any(k=>k.StartsWith("principal:"))) throw new Exception("Smoke: outside action remains interactive in replay");
                 Debug.Log("WHITE_CASTLE_OUTSIDE_ACTIONS_OK: players="+count+"; workstation="+space+"; left="+families[0]+"; right="+families[1]+"; placement, hit tests, reload, both actions, undo and replay");
-                RestoreDefaultSize();
+                ResetTableLayout();
             }
         }
         IEnumerator SmokeUndoBoundaries(string output)
@@ -701,7 +702,7 @@ namespace WhiteCastle
                 if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: undo setup did not finish drafting");
                 Game.Current.resources=new[]{0,0,0,30,5,0,0};
                 Recording=new Match();History.Append(Recording,Game.State,"Undo boundary validation");BuildTable();Refresh();
-                if(count==3) ApplySizeScale(.75f);
+                if(count==3) seats[Game.State.active].localScale*=.75f;
                 string turnStart=JsonUtility.ToJson(Game.State);int player=Game.State.active;
                 if(CanUndoStep || CanUndoTurn) throw new Exception("Smoke: initial recorded turn has an undo target");
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));string afterFirst=JsonUtility.ToJson(Game.State);
@@ -767,8 +768,93 @@ namespace WhiteCastle
                     JsonUtility.ToJson(Game.State)!=afterReveal || saved.frames.Count!=revealFrames)
                     throw new Exception("Smoke: either undo mode remained active in replay");
                 CloseOverlay();Debug.Log("WHITE_CASTLE_UNDO_LIMITS_OK: players="+count+"; personal step, handoff, card reveal, safe post-reveal step, settings whole-turn reset, persistence and replay");
-                RestoreDefaultSize();
+                ResetTableLayout();
             }
+        }
+        PointerEventData TestFinger(int id,Vector2 position)
+        {
+            return new PointerEventData(EventSystem.current)
+            {
+                pointerId=id,position=position,eligibleForClick=true,
+                pointerPressRaycast=new RaycastResult{module=root.GetComponent<GraphicRaycaster>()}
+            };
+        }
+        IEnumerator Pinch(TabletopBoardGesture region,float scale,float angle,TabletopBoardGesture relay=null)
+        {
+            var firstTarget=relay==null?region:relay;
+            var center=RectTransformUtility.WorldToScreenPoint(UiEventCamera,region.transform.position);
+            var start=new Vector2(80,0);
+            var first=TestFinger(100,center-start);
+            var second=TestFinger(101,center+start);
+            firstTarget.OnPointerDown(first);region.OnPointerDown(second);
+            if(first.eligibleForClick || second.eligibleForClick)
+                throw new Exception("Smoke: pinch must cancel clicks on both touches");
+            var end=(Vector2)(Quaternion.Euler(0,0,angle)*start)*scale;
+            first.position=center-end;second.position=center+end;
+            yield return new WaitForEndOfFrame();
+            firstTarget.OnPointerUp(first);region.OnPointerUp(second);
+        }
+        IEnumerator SmokeBoardGestures(string output)
+        {
+            var regions=gestures.Select(g=>(RectTransform)g.transform).ToArray();
+            var positions=regions.Select(r=>r.anchoredPosition).ToArray();
+            var angles=regions.Select(r=>r.localRotation).ToArray();
+            var sizes=regions.Select(r=>r.localScale).ToArray();
+            string state=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
+            for(int i=0;i<regions.Length;i++)
+            {
+                float factor=.72f+i*.04f;
+                float twist=i%2==0?12f:-12f;
+                var relay=i==0?cardRects[0].GetComponent<TabletopBoardGesture>():null;
+                yield return Pinch(gestures[i],factor,twist,relay);
+                if(Vector3.Distance(regions[i].localScale,sizes[i]*factor)>.001f ||
+                    Quaternion.Angle(regions[i].localRotation,angles[i]*Quaternion.Euler(0,0,twist))>.05f)
+                    throw new Exception("Smoke: simultaneous rotation and pinch failed on "+regions[i].name);
+                for(int j=i+1;j<regions.Length;j++)
+                    if(regions[j].localScale!=sizes[j] || regions[j].localRotation!=angles[j])
+                        throw new Exception("Smoke: a pinch transformed its neighbours");
+            }
+            if(regions.Where((r,i)=>r.anchoredPosition!=positions[i]).Any())
+                throw new Exception("Smoke: rotation/pinch moved a region centre");
+            ValidatePhysicalGeometry();ValidateEmbeddedActions();
+            CaptureValidation(Path.Combine(output,"table-4-transformed.png"));
+            CloseOverlay();ValidatePhysicalGeometry();
+            if(Vector3.Distance(board.localScale,sizes[0]*.72f)>.001f)
+                throw new Exception("Smoke: UI refresh lost the board scale");
+
+            ShowSettings();
+            if(overlay.GetComponentInChildren<Slider>()!=null || overlay.GetComponentsInChildren<Button>().Length!=6)
+                throw new Exception("Smoke: settings still contain the global size control");
+            overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_恢复桌面布局").onClick.Invoke();
+            for(int i=0;i<regions.Length;i++)
+                if(regions[i].localScale!=sizes[i] || regions[i].localRotation!=angles[i] || regions[i].anchoredPosition!=positions[i])
+                    throw new Exception("Smoke: settings did not restore the default layout");
+
+            var seat=seats[0];var seatGesture=gestures[1];
+            yield return Pinch(seatGesture,3f,0f);
+            if(seat.localScale.x<=sizes[1].x || seat.localScale.x>=sizes[1].x*1.25f || !seatGesture.IsPlacementValid())
+                throw new Exception("Smoke: neighbouring boards did not limit enlargement");
+            var safeSize=seat.localScale;
+            seat.localScale*=1.002f;
+            if(seatGesture.IsPlacementValid()) throw new Exception("Smoke: pinch stopped before the collision boundary");
+            seat.localScale=safeSize;
+            yield return Pinch(seatGesture,.1f,0f);
+            if(Vector3.Distance(seat.localScale,sizes[1]*.5f)>.001f)
+                throw new Exception("Smoke: pinching inward did not recover from the enlargement limit");
+
+            seat.anchoredPosition=new Vector2(table.rect.xMin+seat.rect.width*seat.localScale.x*.5f+5f,0);
+            yield return Pinch(seatGesture,3f,0f);
+            if(seat.localScale.x>=sizes[1].x*.6f || !seatGesture.IsPlacementValid())
+                throw new Exception("Smoke: screen edge did not stop enlargement");
+            var center=RectTransformUtility.WorldToScreenPoint(UiEventCamera,seat.position);
+            var single=TestFinger(102,center);
+            seatGesture.OnPointerDown(single);seatGesture.OnBeginDrag(single);
+            single.position=center+new Vector2(20000,20000);seatGesture.OnDrag(single);seatGesture.OnEndDrag(single);
+            if(!seatGesture.IsPlacementValid()) throw new Exception("Smoke: drag escaped bounds after pinching");
+            ResetTableLayout();
+            if(JsonUtility.ToJson(Game.State)!=state || Recording.frames.Count!=frames)
+                throw new Exception("Smoke: board transformations changed gameplay or history");
+            Debug.Log("WHITE_CASTLE_BOARD_GESTURES_OK: independent pinch, rotation, bounds, collision and settings reset");
         }
         IEnumerator Smoke()
         {
@@ -798,9 +884,9 @@ namespace WhiteCastle
                 if(beforeToggle!=JsonUtility.ToJson(Game.State) || toggleFrames!=Recording.frames.Count) throw new Exception("Smoke: popup visibility changed game state");
                 if(count==4)
                 {
-                    ApplySizeScale(.75f);seats[Game.State.active].localRotation*=Quaternion.Euler(0,0,15);
+                    yield return Pinch(seats[Game.State.active].GetComponent<TabletopBoardGesture>(),.75f,15f);
                     seats[Game.State.active].anchoredPosition+=new Vector2(20,10);ValidateDraftPopup();
-                    ResetTableLayout();RestoreDefaultSize();ValidateDraftPopup();
+                    ResetTableLayout();ValidateDraftPopup();
                 }
                 CaptureValidation(Path.Combine(output,"draft-"+count+".png"));yield return new WaitForSeconds(.2f);
                 while(Game.State.phase==Phase.Draft)
@@ -881,68 +967,9 @@ namespace WhiteCastle
             }
             if(!topRewardsVerified) throw new Exception("Smoke: top-player draft rewards were not exercised");
             if(inlineTradesVerified.Count!=4) throw new Exception("Smoke: not all four inline exchange types were exercised");
-            string beforeScaling=JsonUtility.ToJson(Game.State);int beforeFrames=Recording.frames.Count;
-            var positions=sizeRegions.Select(r=>r.anchoredPosition).ToArray();
-            var rotations=sizeRegions.Select(r=>r.localRotation).ToArray();
-            ShowSizeScaling();
-            if(overlay.GetComponentsInChildren<Slider>().Length!=1 || overlay.GetComponentsInChildren<TMP_InputField>().Length!=0 ||
-                overlay.GetComponentsInChildren<Button>().Length!=2)
-                throw new Exception("Smoke: size panel must contain only a slider, reset and close");
-            var sizeSlider=overlay.GetComponentInChildren<Slider>();sizeSlider.value=.75f;
-            if(Mathf.Abs(sizeScale-.75f)>.00001f) throw new Exception("Smoke: size slider failed to apply live");
-            for(int i=0;i<sizeRegions.Count;i++)
-                if(sizeRegions[i].anchoredPosition!=positions[i] || sizeRegions[i].localRotation!=rotations[i])
-                    throw new Exception("Smoke: resizing moved or rotated a region");
-            ValidatePhysicalGeometry();
-            yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"size-scaling.png"));yield return new WaitForSeconds(.2f);
-            CloseOverlay();
-            var savedSize=JsonUtility.FromJson<WhiteCastleSizeSettings>(File.ReadAllText(SizeSettingsPath()));
-            if(savedSize.scale!=.75f) throw new Exception("Smoke: size settings did not persist");
-            yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"table-4-scaled.png"));yield return new WaitForSeconds(.2f);
-            ShowSizeScaling();sizeSlider=overlay.GetComponentInChildren<Slider>();
-            float defaultMaximum=sizeSlider.maxValue;sizeSlider.value=defaultMaximum;
-            ApplySizeScale(defaultMaximum+.1f);ValidatePhysicalGeometry();
-            if(sizeScale<=1 || Mathf.Abs(sizeScale-defaultMaximum)>.00001f || CanPlaceSizeScale(defaultMaximum+.001f))
-                throw new Exception("Smoke: enlargement must stop at the actual collision, not 100% or an arbitrary cap");
-            ApplySizeScale(.75f);board.anchoredPosition+=new Vector2(0,80);
-            if(!CanPlaceSizeScale(sizeScale) || MaximumSizeScale()>=defaultMaximum-.01f)
-                throw new Exception("Smoke: moving regions closer did not reduce the collision limit");
-            CloseOverlay();ShowSizeScaling();
-            if(overlay.GetComponentInChildren<Slider>().maxValue>=defaultMaximum-.01f)
-                throw new Exception("Smoke: reopening did not recalculate the slider limit");
-            board.anchoredPosition=positions[0];
-            for(int p=0;p<Game.State.players.Length;p++) seats[p].anchoredPosition=positions[p+1]+
-                new Vector2(Mathf.Sign(positions[p+1].x)*80,Mathf.Sign(positions[p+1].y)*50);
-            if(MaximumSizeScale()<=defaultMaximum+.005f)
-                throw new Exception("Smoke: moving regions apart did not increase the collision limit");
-            ResetTableLayout();board.anchoredPosition=positions[0]+new Vector2(0,80);
-            overlay.GetComponentsInChildren<Button>().First(b=>b.name=="Button_恢复默认尺寸").onClick.Invoke();
-            if(Mathf.Abs(sizeScale-1)>.00001f || board.anchoredPosition!=positions[0])
-                throw new Exception("Smoke: restoring default size must resolve collisions");
-            ApplySizeScale(.6f);seats[0].localRotation=Quaternion.Euler(0,0,30);
-            if(!CanPlaceSizeScale(sizeScale) || MaximumSizeScale()>=defaultMaximum-.01f)
-                throw new Exception("Smoke: rotated regions did not constrain the collision limit");
-            RestoreDefaultSize();ApplySizeScale(.75f);
-            seats[0].anchoredPosition=new Vector2(table.rect.xMin+seats[0].rect.width*defaultRegionScales[1].x*.75f/2+5,0);
-            float edgeMaximum=MaximumSizeScale();ApplySizeScale(10);
-            if(edgeMaximum>=.8f || !CanPlaceSizeScale(sizeScale) || CanPlaceSizeScale(edgeMaximum+.001f))
-                throw new Exception("Smoke: screen edge did not stop enlargement");
-            RestoreDefaultSize();CloseOverlay();ValidatePhysicalGeometry();
-            if(JsonUtility.ToJson(Game.State)!=beforeScaling || Recording.frames.Count!=beforeFrames)
-                throw new Exception("Smoke: size scaling changed gameplay or history");
-            // Synthetic pointer events exercise the actual gesture component without a physical touch table.
-            var gesture=seats[0].GetComponent<TabletopBoardGesture>();float angle=seats[0].localEulerAngles.z;
-            var center=RectTransformUtility.WorldToScreenPoint(UiEventCamera,seats[0].position);
-            var pressRaycast=new RaycastResult{module=root.GetComponent<GraphicRaycaster>()};
-            var finger1=new PointerEventData(EventSystem.current){pointerId=100,position=center-new Vector2(40,0),eligibleForClick=true,pointerPressRaycast=pressRaycast};
-            var finger2=new PointerEventData(EventSystem.current){pointerId=101,position=center+new Vector2(40,0),eligibleForClick=true,pointerPressRaycast=pressRaycast};
-            gesture.OnPointerDown(finger1);gesture.OnPointerDown(finger2);gesture.OnPointerUp(finger1);gesture.OnPointerUp(finger2);
-            if(Mathf.Abs(Mathf.DeltaAngle(angle,seats[0].localEulerAngles.z))<170) throw new Exception("Smoke: two-finger tap failed");
-            gesture.ResetLayout();finger1.position=center;gesture.OnPointerDown(finger1);gesture.OnBeginDrag(finger1);
-            finger1.position=center+new Vector2(20000,20000);gesture.OnDrag(finger1);gesture.OnEndDrag(finger1);
-            if(!gesture.IsPlacementValid()) throw new Exception("Smoke: drag collision escaped bounds");gesture.ResetLayout();
-            // Exercise the real UI command boundary, including animation, undo and confirmation.
-            ApplySizeScale(.75f);ValidatePhysicalGeometry();
+            yield return SmokeBoardGestures(output);
+            // Exercise placement and undo while the public board is transformed.
+            yield return Pinch(gestures[0],.75f,12f);ValidatePhysicalGeometry();
             var placement=Game.Choices().First(x=>x.id.StartsWith("place:"));var parts=placement.id.Split(':');
             var beforeDieSelection=JsonUtility.ToJson(Game.State);int dieSelectionFrames=Recording.frames.Count;
             dieRects[int.Parse(parts[1])].GetComponent<Button>().onClick.Invoke();
@@ -958,7 +985,7 @@ namespace WhiteCastle
             yield return new WaitForSeconds(.7f);actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_撤销").onClick.Invoke();
             if(Game.State.placed) throw new Exception("Smoke: undo failed");
             Choose(placement.id);yield return new WaitForSeconds(.7f);
-            RestoreDefaultSize();
+            ResetTableLayout();
             var random=new System.Random(2026);
             for(int step=0;Game.State.phase!=Phase.Finished && step<1800;step++)
             {
