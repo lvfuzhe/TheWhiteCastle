@@ -11,6 +11,7 @@ Builds/
 *.csproj.user
 *.sln
 *.apk
+*.app
 *.aab
 *.keystore
 *.keystore.meta
@@ -27,3 +28,6 @@ tools/rules-*.txt
 tools/search-*.html
 tools/bga-tutorial.html
 tools/bga-help.txt
+.DS_Store
+.codely-cli/
+.codely.packages/
