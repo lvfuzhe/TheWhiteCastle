@@ -26,6 +26,7 @@ namespace WhiteCastle
         readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
         readonly List<TabletopBoardPulse> seatPulses=new List<TabletopBoardPulse>();
         TMP_FontAsset font;
+        Material counterFontMaterial;
         TabletopMotion motion;
         Sprite glowSprite;
         RectTransform inspectionSource;
@@ -104,6 +105,10 @@ namespace WhiteCastle
         void LateUpdate() {UpdateDraftPopupPose();}
         void OnApplicationPause(bool paused) { if(paused) SaveProgress(); }
         void OnApplicationQuit() { SaveProgress(); }
+        void OnDestroy()
+        {
+            if (counterFontMaterial != null) Destroy(counterFontMaterial);
+        }
         void SaveProgress()
         {
             if(Recording!=null && !IsReplay) History.Save(Recording);
@@ -369,9 +374,15 @@ namespace WhiteCastle
         void PlayerIconCounter(RectTransform seat,string name,string icon,int value,Vector2 point)
         {
             var image=Image(seat,name,"Bga/components/base/icons/"+icon,PlayerPoint(point.x,point.y),PlayerSizeMm(15,15));
-            var badge=Box(image.transform,"CounterBadge",Vector2.zero,new Vector2(104,78),new Color(.04f,.08f,.09f,.85f));
-            badge.GetComponent<Graphic>().raycastTarget=false;
-            var text=Label(badge,value.ToString(),Vector2.zero,new Vector2(100,76),52,Color.white);
+            if (counterFontMaterial == null)
+            {
+                counterFontMaterial = new Material(font.material);
+                counterFontMaterial.SetColor(ShaderUtilities.ID_OutlineColor, ink);
+                counterFontMaterial.SetFloat(ShaderUtilities.ID_OutlineWidth, .25f);
+                counterFontMaterial.EnableKeyword("OUTLINE_ON");
+            }
+            var text=Label(image.rectTransform,value.ToString(),Vector2.zero,new Vector2(100,76),52,Color.white);
+            text.fontSharedMaterial = counterFontMaterial;
             text.name="CounterValue";text.fontStyle=FontStyles.Bold;text.enableWordWrapping=false;
             text.enableAutoSizing=true;text.fontSizeMin=24;text.fontSizeMax=52;text.overflowMode=TextOverflowModes.Overflow;
         }

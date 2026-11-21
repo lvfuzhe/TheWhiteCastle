@@ -256,10 +256,12 @@ namespace WhiteCastle
                     throw new Exception("Smoke: gained daimyo seals are missing from the player board");
                 foreach(string counter in new[]{"CoinCounter","PointCounter"})
                 {
-                    var text=seat.Find(counter).GetComponentInChildren<TMP_Text>();text.ForceMeshUpdate();
+                    var icon = seat.Find(counter);
+                    var text = icon.GetComponentInChildren<TMP_Text>();
+                    text.ForceMeshUpdate();
                     if(text.enableWordWrapping || text.textInfo.characterCount==0 || !text.textInfo.characterInfo[0].isVisible ||
-                        text.isTextOverflowing || text.transform.parent.name!="CounterBadge")
-                        throw new Exception("Smoke: player counter number has no visible text geometry");
+                        text.isTextOverflowing || text.transform.parent != icon || icon.childCount != 1)
+                        throw new Exception("Smoke: player counter must show its number directly on the icon");
                 }
                 var points=(RectTransform)seat.Find("PointCounter");var name=(RectTransform)seat.Find("PlayerName");
                 if(points==null || points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
