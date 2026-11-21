@@ -423,17 +423,23 @@ namespace WhiteCastle
                     boardChoiceButtons[source].onClick.Invoke();yield return new WaitForEndOfFrame();
                     if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: courtier selection changed rules/history");
                 }
-                var target=(RectTransform)boardChoiceButtons[choice.id].transform;ValidateButtonRaycast(boardChoiceButtons[choice.id]);
-                var border=target.Find("LegalGlow").GetComponent<Graphic>();float minimum=border.color.a,maximum=minimum;
-                float pulseDeadline=Time.realtimeSinceStartup+1.2f;
-                while(maximum-minimum<.08f && Time.realtimeSinceStartup<pulseDeadline)
+                if (IsAuxiliaryChoice(choice)) ValidateButtonRaycast(auxiliaryChoiceButtons[choice.id]);
+                else
                 {
-                    yield return null;minimum=Mathf.Min(minimum,border.color.a);maximum=Mathf.Max(maximum,border.color.a);
+                    var button=boardChoiceButtons[choice.id];ValidateButtonRaycast(button);
+                    var border=button.transform.Find("LegalGlow").GetComponent<Graphic>();float minimum=border.color.a,maximum=minimum;
+                    float pulseDeadline=Time.realtimeSinceStartup+1.2f;
+                    while(maximum-minimum<.08f && Time.realtimeSinceStartup<pulseDeadline)
+                    {
+                        yield return null;minimum=Mathf.Min(minimum,border.color.a);maximum=Mathf.Max(maximum,border.color.a);
+                    }
+                    if(maximum-minimum<.08f) throw new Exception("Smoke: workstation highlight is not visibly pulsing");
                 }
-                if(maximum-minimum<.08f) throw new Exception("Smoke: workstation highlight is not visibly pulsing");
                 if(scenario==0 || scenario==2 || scenario==3 || scenario==7 || scenario==8)
                     CaptureValidation(Path.Combine(output,"workstation-"+scenarios[scenario].kind+".png"));
                 InvokeTableChoice(choice);while(motion.IsBusy) yield return null;
+                if(choice.id=="pay" && auxiliaryChoiceButtons.ContainsKey("skip"))
+                    throw new Exception("Smoke: the seal payment must dismiss the abandon button");
                 if(Recording.frames.Count!=frames+1 || Game.State.active!=setup.active) throw new Exception("Smoke: board workstation did not execute exactly one command");
                 ValidateEmbeddedActions();bool reveal=UndoPolicy.RevealsInformation(setup,Game.State);
                 string executed=JsonUtility.ToJson(Game.State);int afterFrames=Recording.frames.Count;
@@ -481,6 +487,21 @@ namespace WhiteCastle
             auxiliaryChoiceButtons["cross"].onClick.Invoke();
             if (Game.Current.Get(Resource.Influence) != 6 || Game.Current.Get(Resource.Seal) != 4)
                 throw new Exception("Smoke: the crossing button must charge once and advance the heron");
+
+            setup.gardens[0] = 3;
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Paid garden reward validation");
+            Refresh();
+            InvokeTableChoice(Game.Choices().Single(c => c.id == "garden:0"));
+            if (!auxiliaryChoiceButtons.ContainsKey("pay") || boardChoiceButtons.ContainsKey("pay"))
+                throw new Exception("Smoke: entering the garden must immediately offer its printed payment in the action bar");
+            while(motion.IsBusy) yield return null;
+            yield return new WaitForEndOfFrame();
+            ValidateButtonRaycast(auxiliaryChoiceButtons["pay"]);
+            auxiliaryChoiceButtons["pay"].onClick.Invoke();
+            if (Game.Current.Get(Resource.Coin) != 1 || Game.State.tasks.Single().kind != "courtier")
+                throw new Exception("Smoke: paying the garden reward must charge once and start its printed action");
 
             setup.tasks.Clear();
             setup.tasks.Add(Catalog.Do("warrior"));
@@ -791,7 +812,8 @@ namespace WhiteCastle
             if(Game.Current.Get(Resource.Seal)!=1 || Game.Current.Get(Resource.Point)!=1 || !auxiliaryChoiceButtons.ContainsKey("card-row:0"))
                 throw new Exception("Smoke: the card reward did not unlock its remaining payment action");
             string beforePay=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:0"));
-            if(Game.Current.Get(Resource.Seal)!=0 || Game.State.tasks[0].kind!="courtier")
+            if(Game.Current.Get(Resource.Seal)!=0 || Game.State.tasks[0].kind!="courtier" ||
+                auxiliaryChoiceButtons.ContainsKey("skip") || !boardChoiceButtons.ContainsKey("audience"))
                 throw new Exception("Smoke: card-row payment was not applied once before the member action");
             Undo();yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
             if(JsonUtility.ToJson(Game.State)!=beforePay) throw new Exception("Smoke: payment-row undo did not restore its exact pending action");

@@ -130,6 +130,13 @@ namespace WhiteCastle
                 int player = setup.active;
                 if (scenario.family == 2 && scenario.existing > 0)
                     setup.players[player].warriors[0] = scenario.location;
+                bool grantsCoins = scenario.command == "garden:1";
+                if (grantsCoins)
+                {
+                    setup.gardens[1] = 8;
+                    setup.spaces[7].dice.AddRange(setup.bridge.Where(die => die.color == 0));
+                    setup.bridge.RemoveAll(die => die.color == 0);
+                }
                 Game = new Rules(setup);
                 Recording = new Match();
                 History.Append(Recording, Game.State, "Member landing validation");
@@ -156,7 +163,10 @@ namespace WhiteCastle
                     ValidateButtonRaycast(boardChoiceButtons[scenario.command]);
                 }
 
+                int coins = Game.Current.Get(Resource.Coin);
                 InvokeTableChoice(Game.Choices().Single(choice => choice.id == scenario.command));
+                if (grantsCoins && Game.Current.Get(Resource.Coin) != coins + 3)
+                    throw new Exception("Smoke: a new gardener must grant fixed rewards immediately, even with no bridge dice");
                 string name = BoardMemberName(player, scenario.family, scenario.location);
                 var destination = board.Find(name).GetComponent<Image>();
                 var flying = flightLayer.GetComponentsInChildren<Image>()
@@ -173,6 +183,8 @@ namespace WhiteCastle
                 CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing);
                 while (motion.IsBusy) yield return null;
                 CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing + 1);
+                if (grantsCoins && Game.Current.Get(Resource.Coin) != coins + 3)
+                    throw new Exception("Smoke: a new gardener must grant its placement reward only once");
                 if (scenario.family == 1)
                 {
                     var card = (RectTransform)board.Find("Garden_" + scenario.location);

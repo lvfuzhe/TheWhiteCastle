@@ -152,7 +152,16 @@ foreach(bool reverse in new[]{false,true})
     rules.Apply("card-row:1");
     Check(rules.Current.Get(Resource.Seal)==1 && rules.Choices().Any(c=>c.id=="card-row:0"),"earlier reward can unlock the remaining payment row");
     rules.Apply("card-row:0");
-    Check(rules.Current.Get(Resource.Seal)==0 && rules.State.tasks[0].kind=="courtier","selecting a payment row pays once and starts its member action");Drain(rules);
+    Check(rules.Current.Get(Resource.Seal)==0 && rules.State.tasks[0].kind=="courtier","selecting a payment row pays once and starts its member action");
+    rules.Current.resources[(int)Resource.Pearl]=2;
+    var options=new JsonSerializerOptions{IncludeFields=true};
+    rules=new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(rules.State,options),options)!);
+    Check(rules.Choices().Any(c=>c.id=="audience") && !rules.Choices().Any(c=>c.id=="skip" || c.id=="finish-courtier"),
+        "paid member action survives save/load and requires a first move");
+    rules.Apply("audience");
+    Check(rules.Choices().Any(c=>c.id=="climb:0:1") && !rules.Choices().Any(c=>c.id=="skip"),
+        "after entering the gate, the player may also climb without an abandon button");
+    rules.Apply("finish-courtier");
     Check(rules.Current.Get(Resource.Point)==1 && rules.Choices().Any(c=>c.id=="confirm"),"paid row and other reward both settle before confirmation");
 }
 {
@@ -306,13 +315,16 @@ foreach (int seals in new[] { 3, 4, 5 })
     rules.State.gardens[0] = 1; // Pay four coins to activate a castle row of any color.
     rules.State.placed = true;
     rules.State.tasks.Add(Catalog.Do("gardener"));
-    rules.Current.resources = new[] { 7, 0, 0, 4, 1, 0, 0 };
+    rules.Current.resources = new[] { 7, 0, 0, 5, 2, 0, 0 };
     rules.Apply("garden:0");
-    Check(rules.Choices().Any(c => c.id == "tile:0:0") && !rules.Choices().Any(c => c.id == "pay") &&
-        rules.Current.Get(Resource.Coin) == 4, "the paid garden offers castle rows directly before charging");
+    Check(!rules.Choices().Any(c => c.id == "tile:0:0" || c.id == "pay") && rules.Current.Get(Resource.Coin) == 5,
+        "the seal row stays unavailable if its courtier action cannot be performed after the garden fee");
+    rules.Apply("trade:3");
+    Check(rules.Choices().Any(c => c.id == "tile:0:0"), "a free exchange can enable the row before paying");
     rules.Apply("tile:0:0");
-    Check(rules.Current.Get(Resource.Coin) == 0 && rules.Current.Get(Resource.Seal) == 0 &&
-        rules.State.tasks.Single().kind == "courtier", "one selection pays both printed costs and starts its row action");
+    Check(rules.Current.Get(Resource.Coin) == 2 && rules.Current.Get(Resource.Seal) == 0 &&
+        rules.Choices().Any(c => c.id == "audience") && !rules.Choices().Any(c => c.id == "skip"),
+        "one selection pays both printed costs and requires the member action");
 }
 {
     var r=Ready();var p=r.Current;var s=r.State;p.resources[3]=30;p.resources[2]=7;

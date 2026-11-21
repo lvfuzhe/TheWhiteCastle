@@ -21,8 +21,7 @@ namespace WhiteCastle
         {
             string id=choice.id;
             if(id.StartsWith("card-row:")) return Game.Choices().Count(c=>c.id.StartsWith("card-row:"))==1;
-            if(id=="pay") return !IsBoardEffect(Game.State.tasks[0]);
-            if(id=="skip" || id=="stop" || id=="cross" || id=="claim-seals" ||
+            if(id=="pay" || id=="skip" || id=="finish-courtier" || id=="stop" || id=="cross" || id=="claim-seals" ||
                 id.StartsWith("skip-effect:") || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
             return id.StartsWith("effect:") && !IsBoardEffect(Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
         }
@@ -187,8 +186,6 @@ namespace WhiteCastle
                         CardRowAction(choice,target,int.Parse(parts[1]),Catalog.Cards[cardId].rows.Length);break;
                     case "principal":
                         BoardAction(choice,board,OutsideActionPoint(parts[1]),BoardSizeMm(22,22));break;
-                    case "pay":
-                        if(IsBoardEffect(s.tasks[0])) BoardEffectAction(choice,s.tasks[0]);break;
                     case "effect":
                         var effect=s.tasks[0].children[int.Parse(parts[1])];
                         if(!IsBoardEffect(effect)) break;
