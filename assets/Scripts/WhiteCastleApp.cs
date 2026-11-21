@@ -248,7 +248,7 @@ namespace WhiteCastle
                 {
                     var die=dice[i];int position=Array.FindIndex(layout,d=>d.id==die.id);
                     var pos=BridgeDiePoint(c,position,layout.Length,SingleBridgeDieOnRight(c,bridgeLayout));
-                    var sprite=Image(board,"BridgeDie_"+die.id,"Bga/components/base/dice/"+Catalog.Colors[c]+"-"+die.value,pos,BoardSizeMm(DieSideMm,DieSideMm));
+                    var sprite=DieFace(board,"BridgeDie_"+die.id,die,pos,BoardSizeMm(DieSideMm,DieSideMm));
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
                     var button=sprite.gameObject.AddComponent<Button>();button.transition=Selectable.Transition.None;button.interactable=enabled;
@@ -321,11 +321,7 @@ namespace WhiteCastle
             var nameplate=Box(seat,"PlayerName",PlayerPoint(1750-37.5f-nameWidth*.5f,37.5f+nameHeight*.5f),new Vector2(nameWidth,nameHeight),new Color(1,1,1,.7f));
             var nameText=Label(nameplate,p.name,Vector2.zero,new Vector2(nameWidth-40,nameHeight-15),35,Color.Lerp(clanColors[index],ink,.65f));
             nameText.fontStyle=FontStyles.Bold;nameText.enableAutoSizing=true;nameText.fontSizeMin=20;nameText.fontSizeMax=35;
-            Color[] cubeColors={new Color(.91f,.72f,.26f),new Color(.42f,.51f,.56f),new Color(.93f,.91f,.78f)};
-            for(int r=0;r<3;r++)
-            {
-                Box(seat,"ResourceCube_"+r,PlayerPoint(140+r*150,930-p.resources[r]*80),PlayerSizeMm(6,6),cubeColors[r]);
-            }
+            RenderResourceTrack(seat,p);
             RenderReserveRow(index,0,p.courtiers.Count(x=>x>=0));
             RenderReserveRow(index,1,p.gardeners.Count(x=>x>=0));
             RenderReserveRow(index,2,p.warriors.Count(x=>x>=0));

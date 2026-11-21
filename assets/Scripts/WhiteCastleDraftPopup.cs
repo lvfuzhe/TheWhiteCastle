@@ -103,6 +103,8 @@ namespace WhiteCastle
                 var image=rect.GetComponent<Image>();var button=rect.GetComponent<Button>();
                 if(image.color!=Color.white || button.transition!=Selectable.Transition.None || image.canvasRenderer.GetColor().a<.99f)
                     throw new Exception("Smoke: bridge dice were dimmed based on availability");
+                if(rect.GetComponent<TabletopPieceDepth>()?.IsDie!=true)
+                    throw new Exception("Smoke: bridge die is missing its depth effect");
                 if(rect.GetComponent<TabletopTokenPulse>().IsAvailable!=button.interactable)
                     throw new Exception("Smoke: selectable dice are missing their pulsing highlight");
                 if(!motion.IsBusy && (rect.Find("LegalGlow").GetComponent<Image>().enabled!=button.interactable ||

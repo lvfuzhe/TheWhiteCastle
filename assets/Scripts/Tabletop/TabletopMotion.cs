@@ -36,7 +36,9 @@ public sealed class TabletopMotion : MonoBehaviour
         go.transform.SetParent(transform, false);
         var image = go.GetComponent<Image>();
         image.material = material; image.sprite = sprite; image.raycastTarget = false; image.preserveAspect = true;
-        if (pieceDepth) go.AddComponent<TabletopPieceDepth>();
+        var destinationDepth = target.GetComponent<TabletopPieceDepth>();
+        if (pieceDepth || destinationDepth != null)
+            go.AddComponent<TabletopPieceDepth>().IsDie = destinationDepth != null && destinationDepth.IsDie;
         var rect = image.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
         var worldCorners = new Vector3[4];

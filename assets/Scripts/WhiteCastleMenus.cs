@@ -228,6 +228,7 @@ namespace WhiteCastle
             var corners=new Vector3[4];
             for(int p=0;p<Game.State.players.Length;p++)
             {
+                ValidateResourceTrack(p);
                 var seat=seats[p];var controls=(RectTransform)seat.Find("PlayerActions_"+p);var art=(RectTransform)seat.Find("DomainArt");
                 controls.GetWorldCorners(corners);
                 if(corners.Select(c=>seat.InverseTransformPoint(c)).Any(c=>!seat.rect.Contains(c)))
