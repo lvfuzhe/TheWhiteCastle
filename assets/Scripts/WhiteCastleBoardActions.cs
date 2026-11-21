@@ -33,19 +33,25 @@ namespace WhiteCastle
             Relay((RectTransform)button.transform,(RectTransform)owner.transform);
             return button;
         }
-        // The two printed scrolls on diplomat cards occupy unequal parts of the artwork.
-        static readonly Rect[] DiplomatRowBounds =
+        // Diplomat cards 201-208 have a large lower scroll, while 209-212 have a large upper one.
+        static readonly Rect[] DiplomatLowerTallBounds =
         {
             UnityEngine.Rect.MinMaxRect(0f, .035f, .96f, .34f),
             UnityEngine.Rect.MinMaxRect(0f, .35f, .96f, .95f)
         };
-
-        void CardRowAction(Choice choice,RectTransform card,int row,int count)
+        static readonly Rect[] DiplomatUpperTallBounds =
         {
+            UnityEngine.Rect.MinMaxRect(0f, .035f, .96f, .645f),
+            UnityEngine.Rect.MinMaxRect(0f, .655f, .96f, .95f)
+        };
+
+        void CardRowAction(Choice choice, RectTransform card, int row, int cardId)
+        {
+            int count = Catalog.Cards[cardId].rows.Length;
             if (count == 2)
             {
                 var art = FitArtwork(card.rect.size, card.GetComponent<Image>().sprite.rect.size);
-                var bounds = DiplomatRowBounds[row];
+                var bounds = (cardId <= 208 ? DiplomatLowerTallBounds : DiplomatUpperTallBounds)[row];
                 var center = new Vector2(bounds.center.x - .5f, .5f - bounds.center.y);
                 BoardAction(choice, card, Vector2.Scale(art, center), Vector2.Scale(art, bounds.size));
                 return;
@@ -174,7 +180,7 @@ namespace WhiteCastle
                     case "card-row":
                         var cardTask=s.tasks[0];int cardRoom=Array.IndexOf(s.rooms,cardTask.amount);
                         int cardKey=cardRoom>=0?cardRoom:s.players[player].actionCard==cardTask.amount?10+player:cardTask.arg;
-                        CardRowAction(choice,cardRects[cardKey],int.Parse(parts[1]),Catalog.Cards[cardTask.amount].rows.Length);break;
+                        CardRowAction(choice,cardRects[cardKey],int.Parse(parts[1]),cardTask.amount);break;
                     case "garden":
                         index=int.Parse(parts[1]);
                         BoardAction(choice,board,GardenCardPoint(index),BoardSizeMm(CardHeightMm,CardWidthMm));break;
@@ -192,11 +198,11 @@ namespace WhiteCastle
                     case "tile": case "effect-tile":
                         int roomPart=parts.Length-2;
                         index=int.Parse(parts[roomPart]);
-                        CardRowAction(choice,cardRects[index],int.Parse(parts[roomPart+1]),Catalog.Cards[s.rooms[index]].rows.Length);break;
+                        CardRowAction(choice,cardRects[index],int.Parse(parts[roomPart+1]),s.rooms[index]);break;
                     case "light":
                         int cardId=s.tasks[0].arg>0?s.tasks[0].arg:s.players[player].actionCard;
                         int room=Array.IndexOf(s.rooms,cardId);var target=cardRects[room>=0?room:10+player];
-                        CardRowAction(choice,target,int.Parse(parts[1]),Catalog.Cards[cardId].rows.Length);break;
+                        CardRowAction(choice,target,int.Parse(parts[1]),cardId);break;
                     case "principal":
                         BoardAction(choice,board,OutsideActionPoint(parts[1]),BoardSizeMm(22,22));break;
                     case "effect":

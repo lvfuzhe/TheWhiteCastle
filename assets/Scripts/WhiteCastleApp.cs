@@ -248,7 +248,7 @@ namespace WhiteCastle
             406, 494, 555, 615, 675, 734, 884, 944, 1004, 1064, 1125,
             1280, 1340, 1400, 1461, 1604, 1664, 1725, 1786, 1846, 1906
         };
-        void RenderInfluenceTrack(State state)
+        IEnumerable<(int player, Vector2 point)> InfluenceMarkerPositions(State state)
         {
             var stacks = Enumerable.Range(0, state.players.Length).GroupBy(p => state.players[p].Get(Resource.Influence));
             foreach (var stack in stacks)
@@ -257,11 +257,48 @@ namespace WhiteCastle
                 // Each occupied space starts at the printed center, with later arrivals above it.
                 foreach (int player in stack.OrderBy(p => state.players[p].influenceStamp))
                 {
-                    var point = BoardArtworkPoint(influenceCenters[stack.Key], 133 - depth * 14);
-                    Image(board, "Influence_" + player, "Bga/components/base/pieces/influence-" + Catalog.PlayerColors[player],
-                        point, new Vector2(22,26));
+                    yield return (player, BoardArtworkPoint(influenceCenters[stack.Key], 133 - depth * 14));
                     depth++;
                 }
+            }
+        }
+        void RenderInfluenceTrack(State state)
+        {
+            foreach (var (player, point) in InfluenceMarkerPositions(state))
+                Image(board, "Influence_" + player, "Bga/components/base/pieces/influence-" + Catalog.PlayerColors[player],
+                    point, new Vector2(22, 26));
+        }
+
+        RectTransform InfluenceRewardSource(string id)
+        {
+            if (boardChoiceButtons.TryGetValue(id, out var button) || auxiliaryChoiceButtons.TryGetValue(id, out button))
+                return button.transform as RectTransform;
+            if (id.StartsWith("place:")) return spaceRects[int.Parse(id.Split(':')[2])];
+            return null;
+        }
+
+        void AnimateInfluenceTrack(State before, Vector3? rewardPosition)
+        {
+            var after = Game.State;
+            if (!after.players.Where((player, index) => player.Get(Resource.Influence) != before.players[index].Get(Resource.Influence)).Any()) return;
+
+            var oldPositions = InfluenceMarkerPositions(before).ToDictionary(marker => marker.player, marker => marker.point);
+            foreach (var (player, point) in InfluenceMarkerPositions(after))
+            {
+                var start = oldPositions[player];
+                if (start == point) continue;
+                var marker = (RectTransform)board.Find("Influence_" + player);
+                motion.SlideTo(marker, start, point);
+                if (after.players[player].Get(Resource.Influence) <= before.players[player].Get(Resource.Influence)) continue;
+
+                var size = Vector2.one * 40f;
+                // Round-end rewards can start without a clicked control, so use the recipient's seat.
+                var origin = rewardPosition ?? seats[player].TransformPoint(PlayerPoint(1535, 475));
+                var source = Rect(board, "HeronFlightSource", board.InverseTransformPoint(origin), size);
+                var destination = Rect(board, "HeronFlightDestination", point, size);
+                motion.Fly(Sprite("Bga/components/base/icons/" + ResourceIcon(Resource.Influence)), source, destination, size,
+                    landed: () => Destroy(destination.gameObject));
+                Destroy(source.gameObject);
             }
         }
         static readonly Vector2[] roomPoints={new Vector2(704,557),new Vector2(1030,557),new Vector2(1350,557),new Vector2(745,398),new Vector2(1075,398)};
@@ -548,6 +585,8 @@ namespace WhiteCastle
             try
             {
                 var resourceChanges=Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
+                var rewardSource = InfluenceRewardSource(id);
+                Vector3? influenceOrigin = rewardSource == null ? (Vector3?)null : rewardSource.TransformPoint(rewardSource.rect.center);
                 if(!id.StartsWith("trade:")) freeActionsShown=false;
                 Refresh();
                 if(bridgeSources!=null) AnimateBridgeDice(bridgeSources);
@@ -564,6 +603,7 @@ namespace WhiteCastle
                 AnimateCards(old,draftAnchor,draftCardAsset);
                 AnimateMembers(old);
                 AnimateResourceChanges(resourceChanges);
+                AnimateInfluenceTrack(old, influenceOrigin);
                 if(Game.State.phase==Phase.Finished) {History.Save(Recording,false);History.Save(Recording);finishedSaved=true;ShowScores();}
                 else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
             }

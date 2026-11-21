@@ -398,6 +398,7 @@ namespace WhiteCastle
             yield return SmokeFiveIronYard(ready);
             yield return SmokeYardScrollAndTrack(ready, output);
             yield return SmokeAutomaticRewards(ready);
+            yield return SmokeInfluenceFlight(ready);
             yield return SmokeResourceGains(ready);
             yield return SmokeResourceSpending(ready);
             var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
@@ -542,6 +543,58 @@ namespace WhiteCastle
                 throw new Exception("Smoke: the claim button must settle the final reward within capacity");
             Debug.Log("WHITE_CASTLE_AUTOMATIC_REWARDS_OK");
         }
+        IEnumerator SmokeInfluenceFlight(State ready)
+        {
+            var setup = ready.Copy();
+            setup.placed = true;
+            setup.rooms[3] = 202;
+            setup.tasks.Add(Catalog.Do("tile-light"));
+            int player = setup.active;
+            var peers = Enumerable.Range(0, setup.players.Length).Where(index => index != player).ToArray();
+            foreach (var (index, influence, stamp) in new[] { (player, 4, 1), (peers[0], 4, 2), (peers[1], 5, 3), (peers[2], 6, 4) })
+            {
+                setup.players[index].resources[(int)Resource.Influence] = influence;
+                setup.players[index].influenceStamp = stamp;
+            }
+            setup.stamp = 4;
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Heron flight validation");
+            BuildTable(); Refresh();
+            board.localRotation = Quaternion.Euler(0f, 0f, 180f);
+            board.localScale *= .8f;
+
+            Vector2 start = BoardArtworkPoint(675, 133);
+            Vector2 gate = BoardArtworkPoint(734, 119);
+            var reward = boardChoiceButtons["tile:3:1"];
+            var origin = reward.transform.position;
+            reward.onClick.Invoke();
+            var marker = (RectTransform)board.Find("Influence_" + player);
+            var formerStack = (RectTransform)board.Find("Influence_" + peers[0]);
+            var heron = flightLayer.GetComponentsInChildren<Image>().Single(image => image.sprite ==
+                Sprite("Bga/components/base/icons/action-passage-of-time"));
+            if (Vector3.Distance(heron.transform.position, origin) > .05f || marker.anchoredPosition != start ||
+                formerStack.anchoredPosition != BoardArtworkPoint(675, 119) || Game.Current.Get(Resource.Influence) != 5)
+                throw new Exception("Smoke: the heron must start at the reward while both affected markers start in their old slots");
+
+            do { yield return null; } while (motion.IsBusy && Vector2.Distance(marker.anchoredPosition, start) < .01f);
+            if (!motion.IsBusy || !heron.isActiveAndEnabled || Vector3.Distance(heron.transform.position, origin) < .01f ||
+                Vector2.Distance(marker.anchoredPosition, gate) < .01f)
+                throw new Exception("Smoke: the heron and influence marker must move at the same time");
+            while (motion.IsBusy) yield return null;
+            if (marker.anchoredPosition != gate || formerStack.anchoredPosition != start || !auxiliaryChoiceButtons.ContainsKey("cross"))
+                throw new Exception("Smoke: the marker must land at the unpaid gate and the remaining stack must settle");
+
+            auxiliaryChoiceButtons["cross"].onClick.Invoke();
+            marker = (RectTransform)board.Find("Influence_" + player);
+            if (marker.anchoredPosition != gate || Game.Current.Get(Resource.Influence) != 6)
+                throw new Exception("Smoke: paying the crossing must start a new flight from the gate");
+            while (motion.IsBusy) yield return null;
+            yield return new WaitForEndOfFrame();
+            if (marker.anchoredPosition != BoardArtworkPoint(884, 119) || board.Find("HeronFlightDestination") != null)
+                throw new Exception("Smoke: the crossing must land above the existing influence marker");
+            Debug.Log("WHITE_CASTLE_INFLUENCE_FLIGHT_OK: reward source, simultaneous movement, gate crossing and stacking on a rotated board");
+        }
         IEnumerator SmokeResourceGains(State ready)
         {
             var setup = ready.Copy();
@@ -667,8 +720,8 @@ namespace WhiteCastle
             var setup = ready.Copy();
             setup.placed = true;
             setup.yards[0] = 14;
-            setup.rooms[3] = 201; // Its available scroll is the taller lower one.
-            setup.rooms[4] = 207; // Its available scroll is the shorter upper one.
+            setup.rooms[3] = 208; // Its lower scroll is larger.
+            setup.rooms[4] = 209; // Its upper scroll is larger.
             setup.tasks.Add(Catalog.Do("warrior"));
             setup.players[0].resources[(int)Resource.Influence] = 11;
             setup.players[1].resources[(int)Resource.Influence] = 11;
@@ -705,9 +758,14 @@ namespace WhiteCastle
                     throw new Exception("Smoke: yard scroll must highlight rows on their castle cards");
                 ValidateButtonRaycast(button);
             }
-            ValidateDiplomatScroll("tile:3:1", .36f, .94f);
-            ValidateDiplomatScroll("tile:4:0", .05f, .33f);
+            ValidateDiplomatScroll("tile:3:0", .05f, .33f);
+            ValidateDiplomatScroll("tile:4:0", .05f, .64f);
             CaptureValidation(Path.Combine(output, "yard-scroll-and-track.png"));
+            Game.State.tasks[0] = Catalog.Do("tile-any");
+            Refresh();
+            yield return new WaitForEndOfFrame();
+            ValidateDiplomatScroll("tile:3:1", .36f, .94f);
+            ValidateDiplomatScroll("tile:4:1", .66f, .94f);
             Debug.Log("WHITE_CASTLE_YARD_SCROLL_TRACK_OK");
 
             void ValidateDiplomatScroll(string id, float top, float bottom)
@@ -719,6 +777,7 @@ namespace WhiteCastle
                 float targetBottom = .5f - (target.anchoredPosition.y + target.rect.yMin) / art.y;
                 if (Mathf.Abs(targetTop - top) > .025f || Mathf.Abs(targetBottom - bottom) > .025f)
                     throw new Exception("Smoke: second-floor highlight and hit area must follow each printed scroll");
+                ValidateButtonRaycast(boardChoiceButtons[id]);
             }
         }
         IEnumerator SmokeDiceStacks(string output)
