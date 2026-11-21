@@ -276,11 +276,12 @@ namespace WhiteCastle
             HoldCard(favorCard.rectTransform,Catalog.DaimyoAsset(s.daimyo),"大名恩惠：每格仅一名家臣");
             for(int i=0;i<3;i++) if(s.favorOwners[i]>=0)
                 MemberPiece(board,"FavorCourtier",s.favorOwners[i],0,BoardPoint(705+i*68,251),new Vector2(24,30));
-            for(int tile=0;tile<4;tile++)
+            for (int tile = 0; tile < trainingYardTileBounds.Length; tile++)
             {
-                var pos=BoardPoint(tile<2?1360:tile==2?1140:1225,tile<2?385:235);
-                if(tile<2) pos=BoardPoint(tile==0?1360:1360,tile==0?404:235);
-                var yard=Image(board,"YardTile",Catalog.YardAsset(s.yards[tile]),pos,new Vector2(77,48));HoldCard(yard.rectTransform,Catalog.YardAsset(s.yards[tile]),Catalog.Describe(Catalog.Yard(s.yards[tile])));
+                var bounds = TrainingYardBoardRect(trainingYardTileBounds[tile]);
+                string asset = Catalog.YardAsset(s.yards[tile]);
+                var yard = Image(board, "YardTile_" + tile, asset, bounds.center, bounds.size);
+                HoldCard(yard.rectTransform, asset, Catalog.Describe(Catalog.Yard(s.yards[tile])));
             }
             for(int i=0;i<8;i++)
             {
@@ -304,9 +305,9 @@ namespace WhiteCastle
                 }
                 for(int yard=0;yard<3;yard++) if(player.warriors.Contains(yard))
                 {
-                    var pos=BoardPoint(yard==0?1335:yard==1?1325:1135,yard==0?370:yard==1?191:192);
-                    MemberPiece(board,"Warrior",p,2,pos+new Vector2(p*16,-20),new Vector2(23,28));
-                    Label(board,""+player.warriors.Count(x=>x==yard),pos+new Vector2(p*16,-40),new Vector2(22,20),13,ink);
+                    var pos = WarriorPiecePoint(yard, p);
+                    MemberPiece(board, "Warrior", p, 2, pos, WarriorPieceSize);
+                    Label(board, "" + player.warriors.Count(x => x == yard), pos + new Vector2(0, -20), new Vector2(22, 20), 13, ink);
                 }
             }
             RefreshBoardActions(choices);
@@ -560,11 +561,18 @@ namespace WhiteCastle
             for(int family=0;family<MemberFamilies.Length;family++) for(int piece=0;piece<5;piece++)
             {
                 int location=newPieces[family][piece];if(location<0 || location==oldPieces[family][piece]) continue;
-                Vector2 point;
-                if(family==0) point=location==0?new Vector2(1015,715):location==6?new Vector2(1030,245):roomPoints[location-1]+new Vector2(50,38);
-                else if(family==1) point=new Vector2(80+(location%2)*164,297+(location/2)*213);
-                else point=new Vector2(location==0?1335:location==1?1325:1135,location==0?370:location==1?191:192);
-                var target=Rect(board,"MemberFlightTarget",BoardPoint(point.x,point.y),BoardSizeMm(11,16));
+                Vector2 targetPosition;
+                if (family == 0)
+                {
+                    var point = location == 0 ? new Vector2(1015,715) : location == 6 ? new Vector2(1030,245) : roomPoints[location-1]+new Vector2(50,38);
+                    targetPosition = BoardPoint(point.x, point.y);
+                }
+                else if (family == 1)
+                    targetPosition = BoardPoint(80 + (location % 2) * 164, 297 + (location / 2) * 213);
+                else
+                    targetPosition = WarriorPiecePoint(location, player);
+                var targetSize = family == 2 ? WarriorPieceSize : BoardSizeMm(11,16);
+                var target=Rect(board,"MemberFlightTarget",targetPosition,targetSize);
                 RectTransform source;
                 if(oldPieces[family][piece]<0) source=Rect(seats[player],"MemberFlightSource",ReservePiecePoint(player,family,piece),PlayerSizeMm(11,16));
                 else

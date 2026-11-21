@@ -387,6 +387,24 @@ namespace WhiteCastle
                 selectedDie=selectedCourtier=-1;BuildTable();Refresh();
                 if(scenario%2!=0) board.localScale*=.75f;
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();ValidateNormalDice();
+                if (scenarios[scenario].kind == "warrior")
+                {
+                    for (int yard = 0; yard < trainingYardBounds.Length; yard++)
+                    {
+                        var yardButton = boardChoiceButtons["yard:" + yard];
+                        ValidateButtonRaycast(yardButton);
+                        var action = (RectTransform)yardButton.transform;
+                        var halfSize = action.sizeDelta * .5f + Vector2.one * .01f;
+                        var actionBounds = new Rect(action.anchoredPosition - halfSize, halfSize * 2f);
+                        for (int tile = yard; tile <= (yard == 2 ? 3 : yard); tile++)
+                        {
+                            var tileRect = (RectTransform)board.Find("YardTile_" + tile);
+                            if (!actionBounds.Contains(tileRect.anchoredPosition - tileRect.sizeDelta * .5f) ||
+                                !actionBounds.Contains(tileRect.anchoredPosition + tileRect.sizeDelta * .5f))
+                                throw new Exception("Smoke: a training yard tile is outside its highlighted area");
+                        }
+                    }
+                }
                 var choice=Game.Choices().FirstOrDefault(c=>c.id.StartsWith("climb:"))??
                     Game.Choices().First(c=>c.id!="skip" && !c.id.StartsWith("trade:"));
                 string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
@@ -407,7 +425,7 @@ namespace WhiteCastle
                     yield return null;minimum=Mathf.Min(minimum,border.color.a);maximum=Mathf.Max(maximum,border.color.a);
                 }
                 if(maximum-minimum<.08f) throw new Exception("Smoke: workstation highlight is not visibly pulsing");
-                if(scenario==0 || scenario==3 || scenario==7 || scenario==8)
+                if(scenario==0 || scenario==2 || scenario==3 || scenario==7 || scenario==8)
                     CaptureValidation(Path.Combine(output,"workstation-"+scenarios[scenario].kind+".png"));
                 InvokeTableChoice(choice);while(motion.IsBusy) yield return null;
                 if(Recording.frames.Count!=frames+1 || Game.State.active!=setup.active) throw new Exception("Smoke: board workstation did not execute exactly one command");

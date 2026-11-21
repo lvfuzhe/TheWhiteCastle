@@ -46,6 +46,37 @@ namespace WhiteCastle
             var point=room==0?new Vector2(1015,715):room==6?new Vector2(1030,245):roomPoints[room-1]+new Vector2(50,38);
             return point+new Vector2(player*16,0);
         }
+        // Bounds in the board artwork's 900 × 460 coordinates, ordered by iron cost.
+        static readonly Rect[] trainingYardBounds =
+        {
+            new Rect(751, 188, 112, 82),
+            new Rect(779, 99, 112, 82),
+            new Rect(656, 99, 112, 82)
+        };
+        // The five-iron yard has a front tile in the left slot and a back tile to its right.
+        static readonly Rect[] trainingYardTileBounds =
+        {
+            new Rect(752, 189, 46, 35.47264f),
+            new Rect(780, 100, 46, 35.47264f),
+            new Rect(656, 100, 46, 35.47264f),
+            new Rect(709, 100, 46, 35.47264f)
+        };
+        static readonly Vector2 WarriorPieceSize = new Vector2(23, 28);
+
+        Rect TrainingYardBoardRect(Rect artworkBounds)
+        {
+            var art = FitArtwork(board.sizeDelta, new Vector2(2250, 1150));
+            var scale = art.x / 900f;
+            var bottomLeft = new Vector2(artworkBounds.xMin - 450f, 230f - artworkBounds.yMax) * scale;
+            return new Rect(bottomLeft, artworkBounds.size * scale);
+        }
+
+        Vector2 WarriorPiecePoint(int yard, int player)
+        {
+            var center = TrainingYardBoardRect(trainingYardBounds[yard]).center;
+            return center + new Vector2((player - (Game.State.players.Length - 1) * .5f) * 16f, -13f);
+        }
+
         Vector2 OutsideActionPoint(string family)
         {
             float x=family=="gardener"?710:family=="courtier"?790:870;
@@ -122,7 +153,9 @@ namespace WhiteCastle
                         BoardAction(choice,board,BoardPoint(80+(index%2)*164,297+(index/2)*213),BoardSizeMm(CardHeightMm,CardWidthMm));break;
                     case "yard":
                         index=int.Parse(parts[1]);
-                        BoardAction(choice,board,BoardPoint(index==0?1335:index==1?1325:1135,index==0?370:index==1?191:192),BoardSizeMm(40,30));break;
+                        var yardBounds = TrainingYardBoardRect(trainingYardBounds[index]);
+                        BoardAction(choice, board, yardBounds.center, yardBounds.size);
+                        break;
                     case "audience":
                         BoardAction(choice,board,BoardPoint(1015,715),BoardSizeMm(35,20));break;
                     case "domain":
