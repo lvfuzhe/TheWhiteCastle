@@ -11,7 +11,7 @@ namespace WhiteCastle
         public Player Current { get { return State.players[State.active]; } }
         public const int LastInfluenceSpace = 20;
         const int SealLimit = 5;
-        List<(int player, Resource resource, int amount)> resourceGains;
+        List<(int player, Resource resource, int amount)> resourceChanges;
 
         public Rules(State state, bool resume = false)
         {
@@ -288,16 +288,16 @@ namespace WhiteCastle
             if(!Choices().Any(x=>x.id==id)) throw new InvalidOperationException("非法行动："+id);
             // Roll back every failed command, including compound actions.
             var before=State.Copy();
-            resourceGains = new List<(int, Resource, int)>();
-            try { Execute(id); Pump(); Validate(State); return resourceGains; }
+            resourceChanges = new List<(int, Resource, int)>();
+            try { Execute(id); Pump(); Validate(State); return resourceChanges; }
             catch { State=before;throw; }
-            finally { resourceGains = null; }
+            finally { resourceChanges = null; }
         }
         void Execute(string id)
         {
             var s=State;var p=Current;var a=id.Split(':');
             s.last=Choices().First(x=>x.id==id).label;
-            if(a[0]=="trade") { int r=int.Parse(a[1]);p.resources[4]-=r==3?1:2;Gain((Resource)r,1);return; }
+            if(a[0]=="trade") { int r=int.Parse(a[1]);Spend(Resource.Seal,r==3?1:2);Gain((Resource)r,1);return; }
             if(a[0]=="draft")
             {
                 int i=int.Parse(a[1]);int resource=s.draftResources[i];
@@ -311,7 +311,7 @@ namespace WhiteCastle
             if(a[0]=="place")
             {
                 var die=s.bridge.First(x=>x.id==int.Parse(a[1]));var space=s.spaces.First(x=>x.id==int.Parse(a[2]));
-                bool low=IsLow(die);Gain(Resource.Coin,Difference(die,space));
+                bool low=IsLow(die);ChangeResource(Resource.Coin,Difference(die,space));
                 s.bridge.Remove(die);space.dice.Add(die);s.placed=true;
                 var effects=new List<Effect>();if(low) effects.Add(Catalog.Do("lantern"));
                 if(space.id<5)
@@ -364,10 +364,10 @@ namespace WhiteCastle
                     break;
                 case "pay": PayForAction(task);break;
                 case "cross":
-                    p.resources[4]-=InfluenceCrossingCost(p.Get(Resource.Influence));
+                    Spend(Resource.Seal,InfluenceCrossingCost(p.Get(Resource.Influence)));
                     Gain(Resource.Influence,1);if(task.amount>1) Push(new Effect("influence",task.amount-1));break;
                 case "garden":
-                    int garden=int.Parse(a[1]);p.resources[0]-=Catalog.GardenCost[s.gardens[garden]-1];
+                    int garden=int.Parse(a[1]);Spend(Resource.Food,Catalog.GardenCost[s.gardens[garden]-1]);
                     p.gardeners[Array.IndexOf(p.gardeners,-1)]=garden;
                     // Placement grants an activation even on a bridge with no dice left.
                     Push(Catalog.Garden(s.gardens[garden]));
@@ -377,19 +377,19 @@ namespace WhiteCastle
                     if(task.kind=="warrior")
                     {
                         int yard=Math.Min(tile,2);
-                        p.resources[1]-=YardCost(yard);
+                        Spend(Resource.Iron,YardCost(yard));
                         p.warriors[Array.IndexOf(p.warriors,-1)]=yard;
                         if(yard==2) Push(new Effect("yard-reward",1,tile==2?3:2));
                     }
                     Push(Catalog.Yard(s.yards[tile]));
                     break;
                 case "audience":
-                    p.resources[3]-=2;p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
+                    Spend(Resource.Coin,2);p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
                     ContinueCourtierAction(task, 1);
                     break;
                 case "climb":
                     int piece=int.Parse(a[1]),room=int.Parse(a[2]);int levels=Floor(room)-Floor(p.courtiers[piece]);
-                    p.resources[2]-=levels==1?2:5;p.courtiers[piece]=room;
+                    Spend(Resource.Pearl,levels==1?2:5);p.courtiers[piece]=room;
                     ContinueCourtierAction(task, 2);
                     if(room==6) PushSequence(new[]{Catalog.Do("lantern"),Catalog.Do("favor")});
                     else
@@ -430,7 +430,7 @@ namespace WhiteCastle
         }
         void PayForAction(Effect payment)
         {
-            Current.resources[payment.arg] -= payment.amount;
+            Spend((Resource)payment.arg,payment.amount);
             Push(payment.children[0]);
         }
         bool CanPayForAction(Effect payment, Effect source = null)
@@ -441,7 +441,7 @@ namespace WhiteCastle
         }
         void SelectTileRow(Effect source, int room, int row)
         {
-            if (source.kind == "pay") Current.resources[source.arg] -= source.amount;
+            if (source.kind == "pay") Spend((Resource)source.arg,source.amount);
             var effect = Catalog.Cards[State.rooms[room]].rows[row];
             if (effect.kind == "pay") PayForAction(effect);
             else Push(effect);
@@ -470,14 +470,17 @@ namespace WhiteCastle
                 card.id<=208?(color==0?0:1):(color<2?0:1);
             return new Effect("sequence", 1, 0, Catalog.All(rewards.ToArray()), card.rows[row]);
         }
-        void Gain(Resource r,int amount)
+        void Gain(Resource resource, int amount) => ChangeResource(resource, amount);
+        void Spend(Resource resource, int amount) => ChangeResource(resource, -amount);
+
+        void ChangeResource(Resource r,int amount)
         {
             int cap=r<=Resource.Pearl?7:r==Resource.Seal?SealLimit:r==Resource.Influence?LastInfluenceSpace:int.MaxValue;
             int previous = Current.Get(r);
             int value = Math.Min(cap, previous + amount);
             Current.resources[(int)r] = value;
-            if (r <= Resource.Point && value > previous)
-                resourceGains?.Add((State.active, r, value - previous));
+            if (r <= Resource.Point && value != previous)
+                resourceChanges?.Add((State.active, r, value - previous));
             if(r==Resource.Influence && amount>0) Current.influenceStamp=++State.stamp;
         }
         void Push(Effect effect) { State.tasks.Insert(0,effect.Copy()); }

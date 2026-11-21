@@ -38,42 +38,113 @@ namespace WhiteCastle
             }
         }
 
-        void AnimateResourceGains(IReadOnlyList<(int player, Resource resource, int amount)> gains)
+        Image RenderSeal(RectTransform stock, int index)
         {
-            foreach (var group in gains.GroupBy(gain => (gain.player, gain.resource)))
+            return Image(stock, "Seal_" + index, "Bga/components/base/icons/seal",
+                new Vector2(-360 + index * 180, 0), new Vector2(170, 170));
+        }
+
+        void AnimateResourceChanges(IReadOnlyList<(int player, Resource resource, int amount)> changes)
+        {
+            foreach (var group in changes.GroupBy(change => (change.player, change.resource)))
             {
                 var (player, resource) = group.Key;
                 var seat = seats[player];
-                int amount = group.Sum(gain => gain.amount);
                 int total = Game.State.players[player].Get(resource);
-                int beforeGain = total - amount;
+                int start = total - group.Sum(change => change.amount);
+                var steps = new List<int>();
+                foreach (var change in group)
+                {
+                    int last = steps.Count - 1;
+                    if (last >= 0 && Math.Sign(steps[last]) == Math.Sign(change.amount)) steps[last] += change.amount;
+                    else steps.Add(change.amount);
+                }
+
                 if (resource <= Resource.Pearl)
                 {
                     var marker = (RectTransform)seat.Find("ResourceCube_" + (int)resource);
-                    motion.SlideTo(marker, ResourceSlotPoint((int)resource, beforeGain), marker.anchoredPosition);
+                    int value = start;
+                    for (int step = 0; step < steps.Count; step++)
+                    {
+                        int next = value + steps[step];
+                        motion.SlideTo(marker, ResourceSlotPoint((int)resource, value), ResourceSlotPoint((int)resource, next),
+                            delay: step * TabletopMotion.FlightDuration);
+                        value = next;
+                    }
                     continue;
                 }
 
-                bool seals = resource == Resource.Seal;
-                var stock = (RectTransform)seat.Find(seals ? "SealStock" : resource == Resource.Coin ? "CoinCounter" : "PointCounter");
-                var counter = seals ? null : stock.GetComponentInChildren<TMP_Text>();
-                int displayed = beforeGain;
-                if (counter != null) counter.text = displayed.ToString();
-                var sprite = Sprite("Bga/components/base/icons/" + ResourceIcon(resource));
-                var source = Rect(board, "ResourceFlightSource", BoardPoint(385 + 35 * ((int)resource - (int)Resource.Coin), 757), BoardSizeMm(12, 12));
+                AnimateResourceTokens(seat, resource, start, total, steps);
+            }
+        }
+
+        void AnimateResourceTokens(RectTransform seat, Resource resource, int start, int total, List<int> steps)
+        {
+            bool isSeal = resource == Resource.Seal;
+            var stock = (RectTransform)seat.Find(isSeal ? "SealStock" : resource == Resource.Coin ? "CoinCounter" : "PointCounter");
+            var counter = isSeal ? null : stock.GetComponentInChildren<TMP_Text>();
+            var seals = new List<Image>();
+            if (isSeal)
+            {
+                int peak = start;
+                int value = start;
+                foreach (int step in steps)
+                {
+                    value += step;
+                    peak = Math.Max(peak, value);
+                }
+                for (int slot = 0; slot < peak; slot++)
+                {
+                    var seal = slot < total ? stock.GetChild(slot).GetComponent<Image>() : RenderSeal(stock, slot);
+                    seal.enabled = slot < start;
+                    seals.Add(seal);
+                }
+            }
+
+            int displayed = start;
+            if (counter != null) counter.text = displayed.ToString();
+            var sprite = Sprite("Bga/components/base/icons/" + ResourceIcon(resource));
+            var bank = Rect(board, "ResourceBank", BoardPoint(385 + 35 * ((int)resource - (int)Resource.Coin), 757), BoardSizeMm(12, 12));
+            float delay = 0f;
+            int balance = start;
+            for (int step = 0; step < steps.Count; step++)
+            {
+                bool arriving = steps[step] > 0;
+                int amount = Math.Abs(steps[step]);
                 float stagger = Mathf.Min(.08f, .44f / Mathf.Max(1, amount - 1));
                 for (int unit = 0; unit < amount; unit++)
                 {
-                    var destination = seals ? (RectTransform)stock.Find("Seal_" + (beforeGain + unit)) : stock;
-                    var seal = seals ? destination.GetComponent<Image>() : null;
-                    if (seal != null) seal.enabled = false;
-                    motion.Fly(sprite, source, destination, destination.sizeDelta, delay: unit * stagger, landed: () =>
+                    var seal = isSeal ? seals[arriving ? balance + unit : balance - unit - 1] : null;
+                    var slot = seal == null ? stock : seal.rectTransform;
+                    var source = arriving ? bank : slot;
+                    var destination = arriving ? slot : bank;
+                    bool last = step == steps.Count - 1 && unit == amount - 1;
+                    motion.Fly(sprite, source, destination, destination.sizeDelta, delay: delay + unit * stagger, departed: () =>
                     {
-                        if (seal != null) seal.enabled = true;
-                        if (counter != null) counter.text = (++displayed).ToString();
+                        if (arriving) return;
+                        if (seal != null) seal.enabled = false;
+                        if (counter != null) counter.text = (--displayed).ToString();
+                    }, landed: () =>
+                    {
+                        if (arriving)
+                        {
+                            if (seal != null) seal.enabled = true;
+                            if (counter != null) counter.text = (++displayed).ToString();
+                        }
+                        if (last)
+                        {
+                            Destroy(bank.gameObject);
+                            for (int extra = total; extra < seals.Count; extra++)
+                            {
+                                seals[extra].gameObject.SetActive(false);
+                                seals[extra].transform.SetParent(null);
+                                Destroy(seals[extra].gameObject);
+                            }
+                        }
                     });
                 }
-                Destroy(source.gameObject);
+                balance += steps[step];
+                delay += TabletopMotion.FlightDuration + (amount - 1) * stagger;
             }
         }
 

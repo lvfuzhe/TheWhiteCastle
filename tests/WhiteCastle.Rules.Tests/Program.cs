@@ -446,6 +446,20 @@ foreach (bool fromGarden in new[] { false, true })
 }
 {
     var r = Ready();
+    int player = r.State.active;
+    r.State.placed = true;
+    r.Current.resources = new[] { 2, 3, 2, 4, 4, 0, 0 };
+    r.State.yards[1] = 11; // Costs three iron and opens the well.
+    r.State.well = new[] { 0, 4 };
+    r.State.tasks.Add(Catalog.Do("warrior"));
+    var changes = r.Apply("yard:1");
+    Check(changes.Where(change => change.resource == Resource.Iron).SequenceEqual(new[] { (player, Resource.Iron, -3), (player, Resource.Iron, 1) }),
+        "iron spent entering the yard and iron from the well are separate ordered movements");
+    Check(r.Apply("trade:0").SequenceEqual(new[] { (player, Resource.Seal, -2), (player, Resource.Food, 1) }),
+        "an exchange reports outgoing seals and incoming food");
+}
+{
+    var r = Ready();
     r.State.yards[1] = 7; // Three-color die with the Personal Domain symbol.
     r.State.domainMask = 1;
     r.Current.resources[(int)Resource.Iron] = 3;

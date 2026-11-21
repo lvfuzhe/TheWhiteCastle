@@ -369,9 +369,7 @@ namespace WhiteCastle
             RenderReserveRow(index,2,p.warriors.Count(x=>x>=0));
             // BGA: coin stock left=368, top=14, side=50 on a 700-wide board.
             var seals=Rect(seat,"SealStock",PlayerPoint(465,97.5f),new Vector2(890,170));
-            int sealCount=p.Get(Resource.Seal);float sealStep=sealCount<=5?180:720f/(sealCount-1);
-            for(int seal=0;seal<sealCount;seal++)
-                Image(seals,"Seal_"+seal,"Bga/components/base/icons/seal",new Vector2(-360+seal*sealStep,0),new Vector2(170,170));
+            for(int seal=0;seal<p.Get(Resource.Seal);seal++) RenderSeal(seals,seal);
             PlayerIconCounter(seat,"CoinCounter","coin",p.Get(Resource.Coin),new Vector2(982.5f,97.5f));
             PlayerIconCounter(seat,"PointCounter","vp",p.Get(Resource.Point),new Vector2(1115,97.5f));
             var actionCard=p.actionCard==0?null:Catalog.Cards[p.actionCard];
@@ -549,7 +547,7 @@ namespace WhiteCastle
             var draftAnchor=CaptureFlightSource(draftCardSource,"DraftCardFlightSource");
             try
             {
-                var gains=Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
+                var resourceChanges=Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
                 if(!id.StartsWith("trade:")) freeActionsShown=false;
                 Refresh();
                 if(bridgeSources!=null) AnimateBridgeDice(bridgeSources);
@@ -565,7 +563,7 @@ namespace WhiteCastle
                 }
                 AnimateCards(old,draftAnchor,draftCardAsset);
                 AnimateMembers(old);
-                AnimateResourceGains(gains);
+                AnimateResourceChanges(resourceChanges);
                 if(Game.State.phase==Phase.Finished) {History.Save(Recording,false);History.Save(Recording);finishedSaved=true;ShowScores();}
                 else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
             }

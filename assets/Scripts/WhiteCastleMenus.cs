@@ -252,7 +252,7 @@ namespace WhiteCastle
                 if(coin==null || (!motion.IsBusy && coin.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString()))
                     throw new Exception("Smoke: board coin counter does not reflect the game state");
                 var seals=seat.Find("SealStock");
-                if(seals==null || seals.childCount!=Game.State.players[p].Get(Resource.Seal) ||
+                if(seals==null || (!motion.IsBusy && seals.childCount!=Game.State.players[p].Get(Resource.Seal)) ||
                     seals.GetComponentsInChildren<Image>().Any(i=>i.sprite!=Sprite("Bga/components/base/icons/seal") || (!motion.IsBusy && !i.enabled)))
                     throw new Exception("Smoke: gained daimyo seals are missing from the player board");
                 foreach(string counter in new[]{"CoinCounter","PointCounter"})
@@ -399,6 +399,7 @@ namespace WhiteCastle
             yield return SmokeYardScrollAndTrack(ready, output);
             yield return SmokeAutomaticRewards(ready);
             yield return SmokeResourceGains(ready);
+            yield return SmokeResourceSpending(ready);
             var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
                 Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"),Catalog.Pay(Resource.Seal,1,Catalog.Do("courtier")),
                 new Effect("order",1,0,Catalog.All(Catalog.Gain(Resource.Seal),Catalog.Do("courtier")),Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"))};
@@ -494,6 +495,7 @@ namespace WhiteCastle
                 throw new Exception("Smoke: a paid any-color tile must open castle workstations directly");
             ValidateButtonRaycast(row);
             row.onClick.Invoke();
+            while (motion.IsBusy) yield return null;
             yield return new WaitForEndOfFrame();
             if (Game.Current.Get(Resource.Coin) != 0 || Game.Current.Get(Resource.Influence) != 5 ||
                 Game.Current.Get(Resource.Seal) != 5)
@@ -502,6 +504,7 @@ namespace WhiteCastle
             auxiliaryChoiceButtons["cross"].onClick.Invoke();
             if (Game.Current.Get(Resource.Influence) != 6 || Game.Current.Get(Resource.Seal) != 4)
                 throw new Exception("Smoke: the crossing button must charge once and advance the heron");
+            while (motion.IsBusy) yield return null;
 
             setup.gardens[0] = 3;
             Game = new Rules(setup);
@@ -517,6 +520,7 @@ namespace WhiteCastle
             auxiliaryChoiceButtons["pay"].onClick.Invoke();
             if (Game.Current.Get(Resource.Coin) != 1 || Game.State.tasks.Single().kind != "courtier")
                 throw new Exception("Smoke: paying the garden reward must charge once and start its printed action");
+            while (motion.IsBusy) yield return null;
 
             setup.tasks.Clear();
             setup.tasks.Add(Catalog.Do("warrior"));
@@ -577,6 +581,50 @@ namespace WhiteCastle
             ValidateResourceTrack(player);
             Debug.Log("WHITE_CASTLE_RESOURCE_FLIGHTS_OK: tracks, coin, seal and fan land on a rotated player board");
         }
+        IEnumerator SmokeResourceSpending(State ready)
+        {
+            var setup = ready.Copy();
+            setup.placed = true;
+            int player = setup.active;
+            setup.players[player].resources = new[] { 3, 3, 3, 4, 4, 0, 0 };
+            // Simultaneous payments and an iron reward in the same command.
+            setup.tasks.Add(new Effect("order", 1, 0, new Effect("sequence", 1, 0,
+                Catalog.Gain(Resource.Food, -1), Catalog.Gain(Resource.Iron, -2), Catalog.Gain(Resource.Pearl, -1),
+                Catalog.Gain(Resource.Coin, -2), Catalog.Gain(Resource.Seal, -2), Catalog.Gain(Resource.Iron))));
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Resource spending validation");
+            BuildTable(); Refresh();
+            var seat = seats[player];
+            seat.localRotation = Quaternion.Euler(0, 0, 180);
+            seat.localScale *= .75f;
+            InvokeTableChoice(Game.Choices().Single(choice => choice.id == "effect:0"));
+
+            var markers = Enumerable.Range(0, 3).Select(index => (RectTransform)seat.Find("ResourceCube_" + index)).ToArray();
+            var coin = seat.Find("CoinCounter").GetComponentInChildren<TMP_Text>();
+            var seals = seat.Find("SealStock");
+            var tokens = flightLayer.GetComponentsInChildren<Image>();
+            var coinFlights = tokens.Where(image => image.sprite == Sprite("Bga/components/base/icons/coin")).ToArray();
+            if (coinFlights.Length != 2 || tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/seal")) != 2 ||
+                Vector2.Distance(coinFlights[0].rectTransform.position, coin.transform.parent.position) > .05f ||
+                coin.text != "3" || seals.GetComponentsInChildren<Image>().Count(image => image.enabled) != 3 ||
+                markers.Where((marker, index) => marker.anchoredPosition != ResourceSlotPoint(index, 3)).Any())
+                throw new Exception("Smoke: payments must fly out from the stock and slides must start at the old slots");
+
+            do { yield return null; } while (motion.IsBusy && markers[0].anchoredPosition == ResourceSlotPoint(0, 3));
+            if (markers.Where((marker, index) => marker.anchoredPosition.y >= ResourceSlotPoint(index, 3).y).Any())
+                throw new Exception("Smoke: the three spent resource markers must move down the rotated tracks");
+            bool sawIronDrop = false;
+            while (motion.IsBusy)
+            {
+                sawIronDrop |= markers[1].anchoredPosition.y < ResourceSlotPoint(1, 2).y;
+                yield return null;
+            }
+            if (!sawIronDrop || coin.text != "2" || seals.childCount != 2 || seals.GetComponentsInChildren<Image>().Any(image => !image.enabled))
+                throw new Exception("Smoke: spending and then regaining iron must visit the lower slot before returning; outgoing stock must settle");
+            ValidateResourceTrack(player);
+            Debug.Log("WHITE_CASTLE_RESOURCE_SPENDING_OK: descending tracks, outgoing coins and seals, and mixed changes on a rotated player board");
+        }
         IEnumerator SmokeFiveIronYard(State ready)
         {
             foreach(int first in new[]{2,3})
@@ -619,6 +667,8 @@ namespace WhiteCastle
             var setup = ready.Copy();
             setup.placed = true;
             setup.yards[0] = 14;
+            setup.rooms[3] = 201; // Its available scroll is the taller lower one.
+            setup.rooms[4] = 207; // Its available scroll is the shorter upper one.
             setup.tasks.Add(Catalog.Do("warrior"));
             setup.players[0].resources[(int)Resource.Influence] = 11;
             setup.players[1].resources[(int)Resource.Influence] = 11;
@@ -655,8 +705,21 @@ namespace WhiteCastle
                     throw new Exception("Smoke: yard scroll must highlight rows on their castle cards");
                 ValidateButtonRaycast(button);
             }
+            ValidateDiplomatScroll("tile:3:1", .36f, .94f);
+            ValidateDiplomatScroll("tile:4:0", .05f, .33f);
             CaptureValidation(Path.Combine(output, "yard-scroll-and-track.png"));
             Debug.Log("WHITE_CASTLE_YARD_SCROLL_TRACK_OK");
+
+            void ValidateDiplomatScroll(string id, float top, float bottom)
+            {
+                var target = (RectTransform)boardChoiceButtons[id].transform;
+                var card = (RectTransform)target.parent;
+                var art = FitArtwork(card.rect.size, card.GetComponent<Image>().sprite.rect.size);
+                float targetTop = .5f - (target.anchoredPosition.y + target.rect.yMax) / art.y;
+                float targetBottom = .5f - (target.anchoredPosition.y + target.rect.yMin) / art.y;
+                if (Mathf.Abs(targetTop - top) > .025f || Mathf.Abs(targetBottom - bottom) > .025f)
+                    throw new Exception("Smoke: second-floor highlight and hit area must follow each printed scroll");
+            }
         }
         IEnumerator SmokeDiceStacks(string output)
         {

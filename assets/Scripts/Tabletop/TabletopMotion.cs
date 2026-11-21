@@ -60,14 +60,14 @@ public sealed class TabletopMotion : MonoBehaviour
         Render(flight, 0f);
     }
 
-    public void SlideTo(RectTransform marker, Vector2 start, Vector2 destination)
+    public void SlideTo(RectTransform marker, Vector2 start, Vector2 destination, float delay = 0f)
     {
         void Move(float progress)
         {
             if (marker != null) marker.anchoredPosition = Vector2.Lerp(start, destination, progress);
         }
-        flights.Add(new Flight { duration = FlightDuration, move = Move, landed = () => Move(1f) });
-        Move(0f);
+        flights.Add(new Flight { delay = delay, duration = FlightDuration, move = Move, landed = () => Move(1f) });
+        if (delay <= 0f) Move(0f);
     }
 
     public void WhenFinished(Action callback) { finished = callback; }
@@ -87,14 +87,14 @@ public sealed class TabletopMotion : MonoBehaviour
     private void Advance(float deltaTime)
     {
         if (!IsBusy) return;
-        for (var i = flights.Count - 1; i >= 0; i--)
+        for (var i = 0; i < flights.Count;)
         {
             var flight = flights[i];
             flight.elapsed += deltaTime;
             if (flight.elapsed >= flight.delay) Depart(flight);
             var progress = Mathf.Clamp01((flight.elapsed - flight.delay) / flight.duration);
             Render(flight, progress);
-            if (progress < 1f) continue;
+            if (progress < 1f) { i++; continue; }
             flights.RemoveAt(i);
             if (flight.image != null)
             {
@@ -109,7 +109,11 @@ public sealed class TabletopMotion : MonoBehaviour
     private void Render(Flight flight, float progress)
     {
         var smooth = progress * progress * (3f - 2f * progress);
-        if (flight.move != null) { flight.move(smooth); return; }
+        if (flight.move != null)
+        {
+            if (flight.hasDeparted) flight.move(smooth);
+            return;
+        }
         if (flight.target == null || flight.image == null) return;
         var target = flight.target;
         var end = (Vector2)layer.InverseTransformPoint(target.TransformPoint(target.rect.center + flight.offset));

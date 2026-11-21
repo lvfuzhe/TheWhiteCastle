@@ -33,8 +33,23 @@ namespace WhiteCastle
             Relay((RectTransform)button.transform,(RectTransform)owner.transform);
             return button;
         }
+        // The two printed scrolls on diplomat cards occupy unequal parts of the artwork.
+        static readonly Rect[] DiplomatRowBounds =
+        {
+            UnityEngine.Rect.MinMaxRect(0f, .035f, .96f, .34f),
+            UnityEngine.Rect.MinMaxRect(0f, .35f, .96f, .95f)
+        };
+
         void CardRowAction(Choice choice,RectTransform card,int row,int count)
         {
+            if (count == 2)
+            {
+                var art = FitArtwork(card.rect.size, card.GetComponent<Image>().sprite.rect.size);
+                var bounds = DiplomatRowBounds[row];
+                var center = new Vector2(bounds.center.x - .5f, .5f - bounds.center.y);
+                BoardAction(choice, card, Vector2.Scale(art, center), Vector2.Scale(art, bounds.size));
+                return;
+            }
             float height=card.rect.height/count;
             BoardAction(choice,card,new Vector2(0,card.rect.height*.5f-(row+.5f)*height),new Vector2(card.rect.width,height));
         }
