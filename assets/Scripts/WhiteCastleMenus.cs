@@ -105,7 +105,10 @@ namespace WhiteCastle
         void CloseOverlay()
         {
             Clear(overlay);foreach(var g in gestures) g.SetInputSuspended(IsReplay);
-            if(Game!=null && table.gameObject.activeSelf) Refresh();
+            if (Game == null || !table.gameObject.activeSelf) return;
+            // Escape can close the overlay mid-flight. Keep the landing views until the pieces arrive.
+            if (motion.IsBusy) motion.WhenFinished(Refresh);
+            else Refresh();
         }
         void ShowSettings()
         {
@@ -377,6 +380,7 @@ namespace WhiteCastle
                 Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
             if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: workstation setup draft did not finish");
             var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
+            yield return SmokeMemberLandings(ready);
             var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
                 Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"),Catalog.Pay(Resource.Seal,1,Catalog.Do("courtier")),
                 new Effect("order",1,0,Catalog.All(Catalog.Gain(Resource.Seal),Catalog.Do("courtier")),Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"))};

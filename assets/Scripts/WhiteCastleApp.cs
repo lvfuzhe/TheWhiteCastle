@@ -195,6 +195,7 @@ namespace WhiteCastle
         }
         void BuildTable()
         {
+            motion.DiscardImmediately();
             freeActionsOwner=-1;freeActionsShown=false;
             draftOwner=-1;draftShown=true;ClearDraftPopup();
             Array.Clear(reserveRowsRaised,0,reserveRowsRaised.Length);
@@ -261,7 +262,7 @@ namespace WhiteCastle
                     var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,BoardSizeMm(CardHeightMm,CardWidthMm));
                     HoldCard(card.rectTransform,Catalog.GardenAsset(s.gardens[garden]),"花园 "+(garden+1)+"："+Catalog.Describe(Catalog.Garden(s.gardens[garden])));
                     for(int p=0;p<s.players.Length;p++) if(s.players[p].gardeners.Contains(garden))
-                        MemberPiece(board,"Gardener",p,1,pos+new Vector2(5+p*15,-19),new Vector2(22,30));
+                        RenderBoardMember(p, 1, garden, 1);
                 }
             }
             for(int r=0;r<5;r++)
@@ -297,18 +298,10 @@ namespace WhiteCastle
                 var player=s.players[p];RefreshSeat(p,choices);
                 var inf=player.Get(Resource.Influence);float x=inf==0?270:inf<6?328+(inf-1)*40:inf<11?589+(inf-6)*40:inf<16?830+(inf-11)*40:1069+(inf-16)*40;
                 Image(board,"Influence","Bga/components/base/pieces/influence-"+Catalog.PlayerColors[p],BoardPoint(x,84+p*6),new Vector2(22,26));
-                foreach(int room in player.courtiers.Where(x=>x>=0).Distinct())
-                {
-                    Vector2 pos=CourtierPiecePoint(room,p);
-                    MemberPiece(board,"Courtier",p,0,BoardPoint(pos.x,pos.y),new Vector2(19,27));
-                    Label(board,""+player.courtiers.Count(x=>x==room),BoardPoint(pos.x,pos.y+25),new Vector2(25,18),13,ink);
-                }
-                for(int yard=0;yard<3;yard++) if(player.warriors.Contains(yard))
-                {
-                    var pos = WarriorPiecePoint(yard, p);
-                    MemberPiece(board, "Warrior", p, 2, pos, WarriorPieceSize);
-                    Label(board, "" + player.warriors.Count(x => x == yard), pos + new Vector2(0, -20), new Vector2(22, 20), 13, ink);
-                }
+                foreach (var room in player.courtiers.Where(x => x >= 0).GroupBy(x => x))
+                    RenderBoardMember(p, 0, room.Key, room.Count());
+                foreach (var yard in player.warriors.Where(x => x >= 0).GroupBy(x => x))
+                    RenderBoardMember(p, 2, yard.Key, yard.Count());
             }
             RefreshBoardActions(choices);
             foreach(var g in gestures) g.SetInputSuspended(IsReplay || overlay.childCount>0);
@@ -504,7 +497,11 @@ namespace WhiteCastle
                 if(Game.State.phase==Phase.Finished) {History.Save(Recording,false);History.Save(Recording);finishedSaved=true;ShowScores();}
                 else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
             }
-            catch(Exception e) {notice=e.Message;Debug.LogException(e);Refresh();}
+            catch(Exception e)
+            {
+                motion.DiscardImmediately();
+                notice=e.Message;Debug.LogException(e);Refresh();
+            }
             finally
             {
                 if(anchor!=null) Destroy(anchor.gameObject);
@@ -552,37 +549,6 @@ namespace WhiteCastle
                 motion.Fly(Sprite(Catalog.Cards[Game.State.rooms[room]].Asset),deck,source,source.sizeDelta,delay:.2f,flip:true,
                     back:Sprite("Bga/cards/base/"+Catalog.Cards[Game.State.rooms[room]].family+"/shared-back"));
                 Destroy(deck.gameObject);
-            }
-        }
-        void AnimateMembers(State old)
-        {
-            int player=old.active;var before=old.players[player];var after=Game.State.players[player];
-            int[][] oldPieces={before.courtiers,before.gardeners,before.warriors};int[][] newPieces={after.courtiers,after.gardeners,after.warriors};
-            for(int family=0;family<MemberFamilies.Length;family++) for(int piece=0;piece<5;piece++)
-            {
-                int location=newPieces[family][piece];if(location<0 || location==oldPieces[family][piece]) continue;
-                Vector2 targetPosition;
-                if (family == 0)
-                {
-                    var point = location == 0 ? new Vector2(1015,715) : location == 6 ? new Vector2(1030,245) : roomPoints[location-1]+new Vector2(50,38);
-                    targetPosition = BoardPoint(point.x, point.y);
-                }
-                else if (family == 1)
-                    targetPosition = BoardPoint(80 + (location % 2) * 164, 297 + (location / 2) * 213);
-                else
-                    targetPosition = WarriorPiecePoint(location, player);
-                var targetSize = family == 2 ? WarriorPieceSize : BoardSizeMm(11,16);
-                var target=Rect(board,"MemberFlightTarget",targetPosition,targetSize);
-                RectTransform source;
-                if(oldPieces[family][piece]<0) source=Rect(seats[player],"MemberFlightSource",ReservePiecePoint(player,family,piece),PlayerSizeMm(11,16));
-                else
-                {
-                    int previous=oldPieces[family][piece];var beforePoint=previous==0?new Vector2(1015,715):previous==6?new Vector2(1030,245):roomPoints[previous-1]+new Vector2(50,38);
-                    source=Rect(board,"MemberFlightSource",BoardPoint(beforePoint.x,beforePoint.y),BoardSizeMm(11,16));
-                }
-                motion.Fly(Sprite(MemberAsset(player,family)),source,target,target.sizeDelta,
-                    landed:()=>{if(target!=null)Destroy(target.gameObject);},pieceDepth:true);
-                Destroy(source.gameObject);
             }
         }
         public void Undo()
