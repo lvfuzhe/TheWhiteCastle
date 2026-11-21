@@ -742,6 +742,22 @@ namespace WhiteCastle
                 Mathf.Abs(upper.anchoredPosition.x - lower.anchoredPosition.x) > .01f ||
                 upper.anchoredPosition.y <= lower.anchoredPosition.y || upper.GetSiblingIndex() <= lower.GetSiblingIndex())
                 throw new Exception("Smoke: influence markers must stack up from each printed center in arrival order");
+            // The widest opaque corner of the influence token is 44.5 px from the center of its 81 px sprite.
+            float influenceRadius = single.rect.width * 44.5f / 81f;
+            if (influenceRadius < BoardArtworkSize(new Vector2(26, 0)).x || influenceRadius > BoardArtworkSize(new Vector2(28, 0)).x)
+                throw new Exception("Smoke: the influence marker must fill the printed circle");
+            for (int i = 0; i < setup.order.Length; i++)
+            {
+                var heron = (RectTransform)board.Find("TurnOrder_" + i);
+                var baseCenter = heron.anchoredPosition + Vector2.Scale(heron.rect.size, new Vector2(-2f / 170f, -54f / 153f));
+                var printedCenter = turnOrderCenters[i];
+                var baseSize = Vector2.Scale(heron.rect.size, new Vector2(114f / 170f, 44f / 153f));
+                var inner = BoardArtworkSize(new Vector2(81, 30));
+                var outer = BoardArtworkSize(new Vector2(89, 37));
+                if (Vector2.Distance(baseCenter, BoardArtworkPoint(printedCenter.x, printedCenter.y)) > 1f ||
+                    baseSize.x < inner.x || baseSize.y < inner.y || baseSize.x > outer.x || baseSize.y > outer.y)
+                    throw new Exception("Smoke: the heron base must sit centered and fill its printed turn-order space");
+            }
             var coin = seats[setup.active].Find("CoinCounter").GetComponentInChildren<TMP_Text>();
             if (coin.color != Color.white || (coin.fontStyle & FontStyles.Bold) == 0 || coin.fontSizeMax < 60)
                 throw new Exception("Smoke: coin count needs readable bold white numerals");
@@ -880,17 +896,18 @@ namespace WhiteCastle
                     string pendingRecording=JsonUtility.ToJson(Recording);
                     InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));
                     int changed=dieRects.Count(p=>Vector2.Distance(beforePositions[p.Key],p.Value.anchoredPosition)>.01f);
-                    if(motion.FlightCount!=changed || (row.Length>1 && changed==0))
-                        throw new Exception("Smoke: confirmation did not slide each displaced bridge die to its new position");
+                    if(motion.FlightCount!=changed || (row.Length>2 ? changed==0 : changed!=0))
+                        throw new Exception("Smoke: confirmation must slide only when at least one middle die can fill the gap");
                     while(motion.IsBusy) yield return null;
                     ValidateBridgeDice();ValidateNormalDice();
                     var remaining=Game.State.bridge.Where(d=>d.color==0).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
                     if(remaining.Length==1)
                     {
-                        var expected=BoardPoint(taken%2==0?75.8333f:250.8333f,178.3333f);
+                        bool rightEnd = taken % 2 == 0;
+                        var expected=BoardPoint(rightEnd?250.8333f:75.8333f,178.3333f);
                         if(Vector2.Distance(dieRects[remaining[0].id].anchoredPosition,expected)>.01f)
-                            throw new Exception("Smoke: the final bridge die did not fill the side just taken");
-                        yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-single-"+(taken%2==0?"left":"right")+"-"+count+".png"));
+                            throw new Exception("Smoke: the final bridge die moved from its original end");
+                        yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-single-"+(rightEnd?"right":"left")+"-"+count+".png"));
                     }
                     else if(remaining.Length>1)
                     {
@@ -903,6 +920,14 @@ namespace WhiteCastle
                     Undo();yield return null;
                     if(JsonUtility.ToJson(Game.State)!=confirmed || Recording.frames.Count!=confirmedFrames || CanUndoStep)
                         throw new Exception("Smoke: personal undo crossed the bridge confirmation into the previous turn");
+                    if(remaining.Length==1)
+                    {
+                        var confirmedSave = History.Autosave();
+                        OpenReplay(confirmedSave);Seek(confirmedSave.frames.Count-1);
+                        ValidateLastBridgeEnd();
+                        Resume(confirmedSave);
+                        ValidateLastBridgeEnd();
+                    }
                     Resume(JsonUtility.FromJson<Match>(pendingRecording));yield return null;
                     if(JsonUtility.ToJson(Game.State)!=pending || Recording.frames.Count!=frames)
                         throw new Exception("Smoke: pending bridge save did not restore its turn");
@@ -911,6 +936,13 @@ namespace WhiteCastle
                             throw new Exception("Smoke: undoing confirmation did not restore the bridge gap");
                     InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));while(motion.IsBusy) yield return null;
                     ValidateBridgeDice();taken++;
+
+                    void ValidateLastBridgeEnd()
+                    {
+                        int last = remaining[0].id;
+                        if(Vector2.Distance(dieRects[last].anchoredPosition,beforePositions[last])>.01f)
+                            throw new Exception("Smoke: the remaining bridge end changed after replaying or reopening a confirmed turn");
+                    }
                 }
                 if(taken!=count+1) throw new Exception("Smoke: bridge regression missed a remaining-dice count");
                 Debug.Log("WHITE_CASTLE_BRIDGE_OK: players="+count+"; both ends, all counts, pending gaps, confirmation slides, undo and replay");

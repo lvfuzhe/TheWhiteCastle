@@ -51,7 +51,7 @@ namespace WhiteCastle
             {
                 var before=frames[i].state.bridge.Where(d=>d.color==color).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
                 if(before.Length==2 && before.Any(d=>d.id==row[0].id))
-                    return before[0].id==row[0].id; // The other (right) end was taken.
+                    return before[1].id==row[0].id; // Keep the surviving die on its original end.
             }
             return false;
         }

@@ -238,12 +238,15 @@ namespace WhiteCastle
         { var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return new Vector2((x/1500f-.5f)*art.x,(.5f-y/767f)*art.y); }
         Vector2 BoardArtworkPoint(float x, float y)
         { return BoardPoint(x * 1500f / 2250f, y * 767f / 1150f); }
+        Vector2 BoardArtworkSize(Vector2 size)
+        { return size * (FitArtwork(board.sizeDelta, new Vector2(2250, 1150)).x / 2250f); }
         static readonly Vector2[] turnOrderCenters = {
             new Vector2(310,55), new Vector2(227,97), new Vector2(145,138), new Vector2(66,178)
         };
-        static readonly Vector2 TurnOrderMarkerSize = new Vector2(30, 27);
-        // Center of the rectangular base relative to the sprite's center.
-        static readonly Vector2 TurnOrderBaseOffset = Vector2.Scale(TurnOrderMarkerSize, new Vector2(-.025f, -.36f));
+        // The heron's rectangular base fills the printed space while its body rises above it.
+        static readonly Vector2 TurnOrderMarkerArtworkSize = new Vector2(126, 113.4f);
+        static readonly Vector2 TurnOrderBaseFraction = new Vector2(-.012f, -.35f);
+        static readonly Vector2 InfluenceMarkerArtworkSize = new Vector2(50, 50f * 78 / 81);
         static readonly int[] influenceCenters = {
             406, 494, 555, 615, 675, 734, 884, 944, 1004, 1064, 1125,
             1280, 1340, 1400, 1461, 1604, 1664, 1725, 1786, 1846, 1906
@@ -264,9 +267,10 @@ namespace WhiteCastle
         }
         void RenderInfluenceTrack(State state)
         {
+            var size = BoardArtworkSize(InfluenceMarkerArtworkSize);
             foreach (var (player, point) in InfluenceMarkerPositions(state))
                 Image(board, "Influence_" + player, "Bga/components/base/pieces/influence-" + Catalog.PlayerColors[player],
-                    point, new Vector2(22, 26));
+                    point, size);
         }
 
         RectTransform InfluenceRewardSource(string id)
@@ -320,11 +324,13 @@ namespace WhiteCastle
                 HoldCard(tile.rectTransform,"Bga/components/base/die-tiles/"+resource,"水井的额外收益");
             }
             Image(board,"RoundMarker","Bga/original/img/twc-round-marker",BoardPoint(1450,44+(s.round-1)*40),new Vector2(28,36));
+            var turnOrderMarkerSize = BoardArtworkSize(TurnOrderMarkerArtworkSize);
+            var turnOrderBaseOffset = Vector2.Scale(turnOrderMarkerSize, TurnOrderBaseFraction);
             for(int i=0;i<s.order.Length;i++)
             {
                 var center = turnOrderCenters[i];
                 Image(board, "TurnOrder_" + i, "Bga/components/base/pieces/heron-" + Catalog.PlayerColors[s.order[i]],
-                    BoardArtworkPoint(center.x, center.y) - TurnOrderBaseOffset, TurnOrderMarkerSize);
+                    BoardArtworkPoint(center.x, center.y) - turnOrderBaseOffset, turnOrderMarkerSize);
             }
             RenderInfluenceTrack(s);
             var bridgeLayout=BridgeLayoutDice();
