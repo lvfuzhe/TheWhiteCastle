@@ -277,10 +277,46 @@ for(int seed=1;seed<=300;seed++)
     var r=Ready();var p=r.Current;var s=r.State;p.resources[0]=7;s.tasks.Add(Catalog.Do("gardener"));
     r.Apply("garden:0");Drain(r);p.resources[0]=7;s.tasks.Add(Catalog.Do("gardener"));
     Check(!r.Choices().Any(x=>x.id=="garden:0"),"one gardener per clan per garden");Drain(r);
-    p.resources[1]=7;s.tasks.Add(Catalog.Do("warrior"));r.Apply("yard:2");
-    Check(p.warriors[0]==2 && p.resources[1]==2,"warrior cost");Drain(r);
     s.tasks.Add(Catalog.Do("domain"));r.Apply("domain:0");Drain(r);s.tasks.Add(Catalog.Do("domain"));
     Check(!r.Choices().Any(x=>x.id=="domain:0"),"indirect domain at most once per turn");Drain(r);
+}
+foreach(bool actionFirst in new[]{true,false})
+{
+    var r=Ready();var s=r.State;var p=r.Current;
+    s.placed=true;s.yards[2]=2;s.yards[3]=13; // Gardener action and five coins.
+    p.resources[(int)Resource.Food]=7;p.resources[(int)Resource.Iron]=4;
+    int coins=p.Get(Resource.Coin);
+    const string actionTile="yard:2",coinTile="yard:3";
+    s.tasks.Add(Catalog.Do("warrior"));
+    Check(!r.Choices().Any(c=>c.id==actionTile || c.id==coinTile),"both five-iron tiles require five iron");
+    p.resources[(int)Resource.Iron]=5;
+    Check(r.Choices().Count(c=>c.id==actionTile || c.id==coinTile)==2,"either five-iron tile can be selected first");
+
+    r.Apply(actionFirst?actionTile:coinTile);
+    Check(p.warriors.Count(i=>i==2)==1 && p.Get(Resource.Iron)==0,"first tile deploys one warrior for five iron");
+    if(actionFirst)
+    {
+        Check(p.Get(Resource.Coin)==coins && r.Choices().Any(c=>c.id=="garden:0"),"action tile opens its own gardener action");
+        Check(!r.Choices().Any(c=>c.id==coinTile || c.id=="confirm"),"remaining tile waits for the first action to settle");
+        r.Apply("skip");
+    }
+    else Check(p.Get(Resource.Coin)==coins+5,"coin tile pays its reward immediately when chosen first");
+
+    var options=new JsonSerializerOptions{IncludeFields=true};
+    r=new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(s,options),options)!);
+    string remaining=actionFirst?coinTile:actionTile;
+    Check(r.Choices().Where(c=>!c.id.StartsWith("trade:")).Select(c=>c.id).SequenceEqual(new[]{remaining}),
+        "only the remaining tile is available after restoring the game");
+    r.Apply(remaining);
+    if(!actionFirst)
+    {
+        Check(r.Choices().Any(c=>c.id=="garden:0"),"action tile still opens the gardener action after the coin tile");
+        r.Apply("skip");
+    }
+    p=r.Current;
+    Check(p.warriors.Count(i=>i>=0)==1 && p.Get(Resource.Iron)==0 && p.Get(Resource.Coin)==coins+5,
+        "both tiles settle with one payment and one deployment");
+    Check(r.Choices().Any(c=>c.id=="confirm"),"can confirm after resolving both tiles");
 }
 {
     var r=Ready();var p=r.Current;var s=r.State;

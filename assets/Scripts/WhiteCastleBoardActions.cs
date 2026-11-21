@@ -77,26 +77,22 @@ namespace WhiteCastle
             return center + new Vector2((player - (Game.State.players.Length - 1) * .5f) * 16f, -13f);
         }
 
-        void TrainingYardAction(Choice choice, int yard)
+        void TrainingYardAction(Choice choice, int tile)
         {
-            int lastTile = yard == 2 ? 3 : yard;
-            for (int tile = yard; tile <= lastTile; tile++)
-            {
-                var artwork = (RectTransform)board.Find("YardTile_" + tile);
-                artwork.GetComponent<Image>().raycastTarget = false;
-                var outline = Rect(artwork, "LegalGlow", Vector2.zero, artwork.sizeDelta)
-                    .gameObject.AddComponent<TabletopYardOutline>();
-                var pulse = artwork.gameObject.AddComponent<TabletopTokenPulse>();
-                pulse.Configure(outline, boardTarget: true, expand: false);
-                pulse.SetAvailable(true);
+            var artwork = (RectTransform)board.Find("YardTile_" + tile);
+            artwork.GetComponent<Image>().raycastTarget = false;
+            var outline = Rect(artwork, "LegalGlow", Vector2.zero, artwork.sizeDelta)
+                .gameObject.AddComponent<TabletopYardOutline>();
+            var pulse = artwork.gameObject.AddComponent<TabletopTokenPulse>();
+            pulse.Configure(outline, boardTarget: true, expand: false);
+            pulse.SetAvailable(true);
 
-                var button = artwork.gameObject.AddComponent<Button>();
-                button.targetGraphic = outline;
-                button.transition = Selectable.Transition.None;
-                button.navigation = new Navigation { mode = Navigation.Mode.None };
-                button.onClick.AddListener(() => Choose(choice.id));
-                if (tile == yard) boardChoiceButtons[choice.id] = button;
-            }
+            var button = artwork.gameObject.AddComponent<Button>();
+            button.targetGraphic = outline;
+            button.transition = Selectable.Transition.None;
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            button.onClick.AddListener(() => Choose(choice.id));
+            boardChoiceButtons[choice.id] = button;
         }
 
         Vector2 OutsideActionPoint(string family)

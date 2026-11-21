@@ -382,6 +382,7 @@ namespace WhiteCastle
             if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: workstation setup draft did not finish");
             var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
             yield return SmokeMemberLandings(ready);
+            yield return SmokeFiveIronYard(ready);
             var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
                 Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"),Catalog.Pay(Resource.Seal,1,Catalog.Do("courtier")),
                 new Effect("order",1,0,Catalog.All(Catalog.Gain(Resource.Seal),Catalog.Do("courtier")),Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"))};
@@ -394,19 +395,16 @@ namespace WhiteCastle
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();ValidateNormalDice();
                 if (scenarios[scenario].kind == "warrior")
                 {
-                    for (int yard = 0; yard < trainingYardBounds.Length; yard++)
+                    for (int tile = 0; tile < setup.yards.Length; tile++)
                     {
-                        for (int tile = yard; tile <= (yard == 2 ? 3 : yard); tile++)
-                        {
-                            var tileRect = (RectTransform)board.Find("YardTile_" + tile);
-                            var outline = tileRect.GetComponentInChildren<TabletopYardOutline>();
-                            ValidateButtonRaycast(tileRect.GetComponent<Button>());
-                            var corner = tileRect.TransformPoint(new Vector2(tileRect.rect.xMin + 2f, tileRect.rect.yMax - 2f));
-                            var point = RectTransformUtility.WorldToScreenPoint(UiEventCamera, corner);
-                            if (outline == null || !outline.enabled || outline.rectTransform.rect.size != tileRect.rect.size ||
-                                outline.IsRaycastLocationValid(point, UiEventCamera))
-                                throw new Exception("Smoke: training yard highlight does not follow the tile silhouette");
-                        }
+                        var tileRect = (RectTransform)board.Find("YardTile_" + tile);
+                        var outline = tileRect.GetComponentInChildren<TabletopYardOutline>();
+                        ValidateButtonRaycast(tileRect.GetComponent<Button>());
+                        var corner = tileRect.TransformPoint(new Vector2(tileRect.rect.xMin + 2f, tileRect.rect.yMax - 2f));
+                        var point = RectTransformUtility.WorldToScreenPoint(UiEventCamera, corner);
+                        if (outline == null || !outline.enabled || outline.rectTransform.rect.size != tileRect.rect.size ||
+                            outline.IsRaycastLocationValid(point, UiEventCamera))
+                            throw new Exception("Smoke: training yard highlight does not follow the tile silhouette");
                     }
                 }
                 var choice=Game.Choices().FirstOrDefault(c=>c.id.StartsWith("climb:"))??
@@ -448,6 +446,43 @@ namespace WhiteCastle
                 ValidateEmbeddedActions();Debug.Log("WHITE_CASTLE_WORKSTATION_OK: "+scenarios[scenario].kind+"; command="+choice.id);
             }
             ResetTableLayout();
+        }
+        IEnumerator SmokeFiveIronYard(State ready)
+        {
+            foreach(int first in new[]{2,3})
+            {
+                var setup=ready.Copy();setup.placed=true;setup.yards[2]=2;setup.yards[3]=13;
+                setup.tasks.Clear();setup.tasks.Add(Catalog.Do("warrior"));
+                setup.players[setup.active].resources[(int)Resource.Iron]=5;
+                Game=new Rules(setup);Recording=new Match();History.Append(Recording,Game.State,"Five-iron yard validation");
+                selectedDie=selectedCourtier=-1;BuildTable();Refresh();yield return new WaitForEndOfFrame();
+
+                Button YardButton(int tile) => board.Find("YardTile_"+tile).GetComponent<Button>();
+                int second=first==2?3:2;
+                int coins=Game.Current.Get(Resource.Coin),deployed=Game.Current.warriors.Count(i=>i>=0);
+                ValidateButtonRaycast(YardButton(first));ValidateButtonRaycast(YardButton(second));
+                YardButton(first).onClick.Invoke();while(motion.IsBusy) yield return null;
+                if(Game.Current.Get(Resource.Coin)!=coins+(first==3?5:0) || Game.Current.Get(Resource.Iron)!=0 ||
+                    Game.Current.warriors.Count(i=>i==2)!=1 || YardButton(first)!=null)
+                    throw new Exception("Smoke: first five-iron tile must resolve its own action and deploy once");
+                if(first==2)
+                {
+                    if(YardButton(second)!=null || !boardChoiceButtons.ContainsKey("garden:0"))
+                        throw new Exception("Smoke: the second yard tile must wait for the gardener action");
+                    InvokeTableChoice(Game.Choices().Single(c=>c.id=="skip"));
+                }
+                yield return new WaitForEndOfFrame();
+                ValidateButtonRaycast(YardButton(second));YardButton(second).onClick.Invoke();
+                if(second==2)
+                {
+                    if(!boardChoiceButtons.ContainsKey("garden:0")) throw new Exception("Smoke: the second yard tile must open its own action");
+                    InvokeTableChoice(Game.Choices().Single(c=>c.id=="skip"));
+                }
+                if(Game.Current.Get(Resource.Coin)!=coins+5 || Game.Current.Get(Resource.Iron)!=0 ||
+                    Game.Current.warriors.Count(i=>i>=0)!=deployed+1 || !Game.Choices().Any(c=>c.id=="confirm"))
+                    throw new Exception("Smoke: both yard tiles must resolve for one payment and deployment");
+                Debug.Log("WHITE_CASTLE_FIVE_IRON_YARD_OK: first tile="+first);
+            }
         }
         IEnumerator SmokeDiceStacks(string output)
         {

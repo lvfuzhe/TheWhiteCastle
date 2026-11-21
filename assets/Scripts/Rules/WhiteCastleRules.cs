@@ -181,9 +181,17 @@ namespace WhiteCastle
                         add("garden:"+i,"花园 "+(i+1)+" · 支付 "+Catalog.GardenCost[s.gardens[i]-1]+" 粮食 · "+Catalog.Describe(Catalog.Garden(s.gardens[i])),Catalog.GardenAsset(s.gardens[i]),i);
                     break;
                 case "warrior":
-                    if(p.warriors.Contains(-1)) for(int yard=0;yard<3;yard++) if(p.Get(Resource.Iron)>=YardCost(yard))
-                        add("yard:"+yard,"训练场 "+(yard+1)+" · 支付 "+YardCost(yard)+" 铁"+(yard==2?" · 双倍终局乘数":""),null,yard);
+                    if(p.warriors.Contains(-1)) for(int tile=0;tile<s.yards.Length;tile++)
+                    {
+                        int yard=Math.Min(tile,2),cost=YardCost(yard);
+                        if(p.Get(Resource.Iron)>=cost)
+                            add("yard:"+tile,"训练场 "+(yard+1)+" · 支付 "+cost+" 铁"+
+                                (yard==2?" · 双倍终局乘数 · "+Catalog.Describe(Catalog.Yard(s.yards[tile])):""),null,yard);
+                    }
                     break;
+                case "yard-reward":
+                    add("yard:"+task.arg,"训练场收益 · "+Catalog.Describe(Catalog.Yard(s.yards[task.arg])),null,2);
+                    return;
                 case "audience": case "climb": case "courtier":
                     if(task.kind!="climb" && (task.arg&1)==0 && p.courtiers.Contains(-1) && p.Get(Resource.Coin)>=2)
                         add("audience","支付 2 钱币 · 家臣进入城门",null,0);
@@ -309,8 +317,16 @@ namespace WhiteCastle
                     int garden=int.Parse(a[1]);p.resources[0]-=Catalog.GardenCost[s.gardens[garden]-1];
                     p.gardeners[Array.IndexOf(p.gardeners,-1)]=garden;Push(Catalog.Garden(s.gardens[garden]));break;
                 case "yard":
-                    int yard=int.Parse(a[1]);p.resources[1]-=YardCost(yard);p.warriors[Array.IndexOf(p.warriors,-1)]=yard;
-                    Push(yard==2?Catalog.All(Catalog.Yard(s.yards[2]),Catalog.Yard(s.yards[3])):Catalog.Yard(s.yards[yard]));break;
+                    int tile=int.Parse(a[1]);
+                    if(task.kind=="warrior")
+                    {
+                        int yard=Math.Min(tile,2);
+                        p.resources[1]-=YardCost(yard);
+                        p.warriors[Array.IndexOf(p.warriors,-1)]=yard;
+                        if(yard==2) Push(new Effect("yard-reward",1,tile==2?3:2));
+                    }
+                    Push(Catalog.Yard(s.yards[tile]));
+                    break;
                 case "audience":
                     p.resources[3]-=2;p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
                     if(task.kind=="courtier" && (task.arg|1)!=3) Push(new Effect("courtier",1,task.arg|1));break;
