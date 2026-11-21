@@ -194,6 +194,14 @@ namespace WhiteCastle.Editor
             if(report.summary.result!=BuildResult.Succeeded) throw new Exception("Windows build failed: "+report.summary.result);
             Debug.Log("WHITE_CASTLE_BUILD_OK: "+report.summary.totalSize+" bytes");
         }
+        [MenuItem("White Castle/Build Mac")]
+        public static void BuildMac()
+        {
+            Validate();Directory.CreateDirectory("Builds/Mac");
+            var report=BuildPipeline.BuildPlayer(EditorBuildSettings.scenes,"Builds/Mac/TheWhiteCastle.app",BuildTarget.StandaloneOSX,BuildOptions.None);
+            if(report.summary.result!=BuildResult.Succeeded) throw new Exception("Mac build failed: "+report.summary.result);
+            Debug.Log("WHITE_CASTLE_MAC_BUILD_OK: "+report.summary.totalSize+" bytes");
+        }
         [MenuItem("White Castle/Build Android")]
         public static void BuildAndroid()
         {

@@ -14,7 +14,9 @@ def essential_archive(root: Path, editor: Path | None) -> bytes:
         return cached.read_bytes()
     if editor is None:
         raise FileNotFoundError("Unity TextMeshPro 3.0.9 is not in PackageCache; pass the editor path")
-    package_root = editor.resolve().parent / "Data/Resources/PackageManager/Editor"
+    editor_dir = editor.resolve().parent
+    resources = editor_dir.parent / "Resources" if editor_dir.name == "MacOS" else editor_dir / "Data/Resources"
+    package_root = resources / "PackageManager/Editor"
     bundles = sorted(package_root.glob("com.unity.textmeshpro-*.tgz"))
     if not bundles:
         raise FileNotFoundError("The selected Unity installation does not bundle TextMeshPro")

@@ -862,6 +862,7 @@ namespace WhiteCastle
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
+            yield return SmokeReserveRows(output);
             yield return SmokeStartingLanterns(output);
             yield return SmokeBoardWorkstations(output);
             yield return SmokeDiceStacks(output);

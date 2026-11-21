@@ -30,12 +30,13 @@ public sealed class TabletopMotion : MonoBehaviour
     public void Configure(Material uiMaterial) { layer = (RectTransform)transform; material = uiMaterial; }
 
     public void Fly(Sprite sprite, RectTransform source, RectTransform target, Vector2 size,
-        float delay = 0f, float duration = 0.48f, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false)
+        float delay = 0f, float duration = 0.48f, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false, bool pieceDepth=false)
     {
         var go = new GameObject("FlyingPiece", typeof(RectTransform), typeof(Image));
         go.transform.SetParent(transform, false);
         var image = go.GetComponent<Image>();
         image.material = material; image.sprite = sprite; image.raycastTarget = false; image.preserveAspect = true;
+        if (pieceDepth) go.AddComponent<TabletopPieceDepth>();
         var rect = image.rectTransform;
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
         var worldCorners = new Vector3[4];

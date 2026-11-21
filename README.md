@@ -5,14 +5,15 @@
 ## 运行
 
 - 使用 **团结引擎 1.6.13 / 2022.3.61t14** 打开本目录，打开 `assets/Scenes/WhiteCastle.unity`，点击 Play。首次导入会自动创建和配置场景。
+- `White Castle > Build Mac` 输出 `Builds/Mac/TheWhiteCastle.app`。
 - `White Castle > Build Windows` 输出 `Builds/Windows/TheWhiteCastle.exe`。默认 3840×2160 无边框全屏，**实际 Canvas 参考分辨率为 3840×2160**。
 - `White Castle > Build Android` 输出 `Builds/Android/TheWhiteCastle.apk`：ARM64、Android 6.0+，独立 APK，使用本地调试密钥签名。构建与校验步骤见 [Android 说明](docs/ANDROID.md)。实体触控桌尚未验收。
 
 ```powershell
 # 规则测试 + 素材完整性
 powershell -ExecutionPolicy Bypass -File tools/run_checks.ps1
-# 原生工程验证与 Windows 构建（可传 -EnginePath）
-powershell -ExecutionPolicy Bypass -File tools/build_project.ps1 -Target Windows
+# 原生工程验证与 Windows 构建（可传 --editor）
+python tools/build_project.py
 # Android：先在团结 Hub 安装匹配版本的 Android Build Support
 python tools/setup_android.py --accept-licenses
 powershell -ExecutionPolicy Bypass -File tools/build_project.ps1 -Target Android
@@ -21,12 +22,15 @@ python tools/verify_apk.py
 powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 ```
 
+在 macOS 上运行 `python3 tools/build_project.py`，会验证工程并构建 macOS 应用。
+
 ## 功能
 
 - 2 / 3 / 4 人主页、姓名、随机先手和顺时针座位；顶排玩家版图旋转 180°。
 - 三轮九回合、起始组合逆序选择、双人牌库、桥梁两端取骰、灯笼、点差钱币、叠骰和颜色限制。
 - 家臣、园丁、武士、行动牌交换、个人领地、水井、自由兑换、跨季自选支付和轮末结算；连锁行动及收益顺序可选。
 - 合法行动及当前玩家闪烁，区块单指拖动、双指旋转与捏合缩放、旋转矩形碰撞，长按卡牌，骰子 / 棋子 / 抽牌 / 翻面动效。
+- 家臣、园丁和武士棋子带立体侧缘和阴影。点击个人版图中的任意一枚棋子，整排上移一格露出下方收益，再点一次复位。
 - 全 UI 文字使用 Noto Sans CJK TextMeshPro SDF 动态多图集字体；3840×2160 画布下随版图缩放和旋转仍保持清晰笔画。验证截图以原生 4K 采集，不放大低分辨率画面。
 - 骰子和不可选行动保持原样显示，以闪烁边框标记可选项。起始选牌从当前玩家个人版图正上方弹出，卡牌保持 44×68 mm，与玩家同向并随其移动 / 旋转 / 缩放；操作栏提供显示 / 隐藏入口。
 - 个人面板顶部使用 BGA 式横向操作栏，包含当前提示、自由兑换、收益选择和撤销 / 确定，随玩家区整体移动、旋转和缩放；取骰、落骰及执行动作通过版图上的高亮位置操作。兑换选项直接显示在栏内。

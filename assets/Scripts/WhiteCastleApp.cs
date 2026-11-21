@@ -197,6 +197,7 @@ namespace WhiteCastle
         {
             freeActionsOwner=-1;freeActionsShown=false;
             draftOwner=-1;draftShown=true;ClearDraftPopup();
+            Array.Clear(reserveRowsRaised,0,reserveRowsRaised.Length);
             home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
             int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
             board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,MainHeightMm*BoardUnitsPerMm),Color.white);
@@ -260,7 +261,7 @@ namespace WhiteCastle
                     var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,BoardSizeMm(CardHeightMm,CardWidthMm));
                     HoldCard(card.rectTransform,Catalog.GardenAsset(s.gardens[garden]),"花园 "+(garden+1)+"："+Catalog.Describe(Catalog.Garden(s.gardens[garden])));
                     for(int p=0;p<s.players.Length;p++) if(s.players[p].gardeners.Contains(garden))
-                        Image(board,"Gardener","Bga/components/base/pieces/gardener-"+Catalog.PlayerColors[p],pos+new Vector2(5+p*15,-19),new Vector2(22,30));
+                        MemberPiece(board,"Gardener",p,1,pos+new Vector2(5+p*15,-19),new Vector2(22,30));
                 }
             }
             for(int r=0;r<5;r++)
@@ -273,7 +274,8 @@ namespace WhiteCastle
             }
             var favorCard=Image(board,"Daimyo",Catalog.DaimyoAsset(s.daimyo),BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));
             HoldCard(favorCard.rectTransform,Catalog.DaimyoAsset(s.daimyo),"大名恩惠：每格仅一名家臣");
-            for(int i=0;i<3;i++) if(s.favorOwners[i]>=0) Image(board,"FavorCourtier","Bga/components/base/pieces/courtier-"+Catalog.PlayerColors[s.favorOwners[i]],BoardPoint(705+i*68,251),new Vector2(24,30));
+            for(int i=0;i<3;i++) if(s.favorOwners[i]>=0)
+                MemberPiece(board,"FavorCourtier",s.favorOwners[i],0,BoardPoint(705+i*68,251),new Vector2(24,30));
             for(int tile=0;tile<4;tile++)
             {
                 var pos=BoardPoint(tile<2?1360:tile==2?1140:1225,tile<2?385:235);
@@ -297,13 +299,13 @@ namespace WhiteCastle
                 foreach(int room in player.courtiers.Where(x=>x>=0).Distinct())
                 {
                     Vector2 pos=CourtierPiecePoint(room,p);
-                    Image(board,"Courtier","Bga/components/base/pieces/courtier-"+Catalog.PlayerColors[p],BoardPoint(pos.x,pos.y),new Vector2(19,27));
+                    MemberPiece(board,"Courtier",p,0,BoardPoint(pos.x,pos.y),new Vector2(19,27));
                     Label(board,""+player.courtiers.Count(x=>x==room),BoardPoint(pos.x,pos.y+25),new Vector2(25,18),13,ink);
                 }
                 for(int yard=0;yard<3;yard++) if(player.warriors.Contains(yard))
                 {
                     var pos=BoardPoint(yard==0?1335:yard==1?1325:1135,yard==0?370:yard==1?191:192);
-                    Image(board,"Warrior","Bga/components/base/pieces/warrior-"+Catalog.PlayerColors[p],pos+new Vector2(p*16,-20),new Vector2(23,28));
+                    MemberPiece(board,"Warrior",p,2,pos+new Vector2(p*16,-20),new Vector2(23,28));
                     Label(board,""+player.warriors.Count(x=>x==yard),pos+new Vector2(p*16,-40),new Vector2(22,20),13,ink);
                 }
             }
@@ -324,11 +326,9 @@ namespace WhiteCastle
             {
                 Box(seat,"ResourceCube_"+r,PlayerPoint(140+r*150,930-p.resources[r]*80),PlayerSizeMm(6,6),cubeColors[r]);
             }
-            int[] deployed={p.courtiers.Count(x=>x>=0),p.gardeners.Count(x=>x>=0),p.warriors.Count(x=>x>=0)};
-            string[] kinds={"courtier","gardener","warrior"};
-            for(int family=0;family<3;family++) for(int piece=deployed[family];piece<5;piece++)
-                Image(seat,"Reserve_"+kinds[family]+"_"+piece,"Bga/components/base/pieces/"+kinds[family]+"-"+Catalog.PlayerColors[index],
-                    PlayerPoint(905+88*piece,285+190*family),PlayerSizeMm(11,16));
+            RenderReserveRow(index,0,p.courtiers.Count(x=>x>=0));
+            RenderReserveRow(index,1,p.gardeners.Count(x=>x>=0));
+            RenderReserveRow(index,2,p.warriors.Count(x=>x>=0));
             // BGA: coin stock left=368, top=14, side=50 on a 700-wide board.
             var seals=Rect(seat,"SealStock",PlayerPoint(465,97.5f),new Vector2(890,170));
             int sealCount=p.Get(Resource.Seal);float sealStep=sealCount<=5?180:720f/(sealCount-1);
@@ -561,8 +561,7 @@ namespace WhiteCastle
         {
             int player=old.active;var before=old.players[player];var after=Game.State.players[player];
             int[][] oldPieces={before.courtiers,before.gardeners,before.warriors};int[][] newPieces={after.courtiers,after.gardeners,after.warriors};
-            string[] families={"courtier","gardener","warrior"};
-            for(int family=0;family<3;family++) for(int piece=0;piece<5;piece++)
+            for(int family=0;family<MemberFamilies.Length;family++) for(int piece=0;piece<5;piece++)
             {
                 int location=newPieces[family][piece];if(location<0 || location==oldPieces[family][piece]) continue;
                 Vector2 point;
@@ -571,13 +570,14 @@ namespace WhiteCastle
                 else point=new Vector2(location==0?1335:location==1?1325:1135,location==0?370:location==1?191:192);
                 var target=Rect(board,"MemberFlightTarget",BoardPoint(point.x,point.y),BoardSizeMm(11,16));
                 RectTransform source;
-                if(oldPieces[family][piece]<0) source=Rect(seats[player],"MemberFlightSource",PlayerPoint(905+88*piece,285+190*family),PlayerSizeMm(11,16));
+                if(oldPieces[family][piece]<0) source=Rect(seats[player],"MemberFlightSource",ReservePiecePoint(player,family,piece),PlayerSizeMm(11,16));
                 else
                 {
                     int previous=oldPieces[family][piece];var beforePoint=previous==0?new Vector2(1015,715):previous==6?new Vector2(1030,245):roomPoints[previous-1]+new Vector2(50,38);
                     source=Rect(board,"MemberFlightSource",BoardPoint(beforePoint.x,beforePoint.y),BoardSizeMm(11,16));
                 }
-                motion.Fly(Sprite("Bga/components/base/pieces/"+families[family]+"-"+Catalog.PlayerColors[player]),source,target,target.sizeDelta,landed:()=>{if(target!=null)Destroy(target.gameObject);});
+                motion.Fly(Sprite(MemberAsset(player,family)),source,target,target.sizeDelta,
+                    landed:()=>{if(target!=null)Destroy(target.gameObject);},pieceDepth:true);
                 Destroy(source.gameObject);
             }
         }
