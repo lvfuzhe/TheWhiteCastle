@@ -206,7 +206,8 @@ namespace WhiteCastle
             if(root.GetComponentsInChildren<Text>(true).Length!=0) throw new Exception("Smoke: legacy bitmap UI text remains");
             foreach(var text in root.GetComponentsInChildren<TMP_Text>())
             {
-                if(text.font!=font) throw new Exception("Smoke: UI text is not using the Chinese SDF font");
+                if(text.font!=font && text.fontSharedMaterial!=coinFontMaterial)
+                    throw new Exception("Smoke: UI text is not using an approved SDF font");
                 text.ForceMeshUpdate();
             }
             Canvas.ForceUpdateCanvases();validationCamera.Render();
@@ -383,6 +384,7 @@ namespace WhiteCastle
             var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
             yield return SmokeMemberLandings(ready);
             yield return SmokeFiveIronYard(ready);
+            yield return SmokeYardScrollAndTrack(ready, output);
             var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
                 Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"),Catalog.Pay(Resource.Seal,1,Catalog.Do("courtier")),
                 new Effect("order",1,0,Catalog.All(Catalog.Gain(Resource.Seal),Catalog.Do("courtier")),Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"))};
@@ -483,6 +485,50 @@ namespace WhiteCastle
                     throw new Exception("Smoke: both yard tiles must resolve for one payment and deployment");
                 Debug.Log("WHITE_CASTLE_FIVE_IRON_YARD_OK: first tile="+first);
             }
+        }
+        IEnumerator SmokeYardScrollAndTrack(State ready, string output)
+        {
+            var setup = ready.Copy();
+            setup.placed = true;
+            setup.yards[0] = 14;
+            setup.tasks.Add(Catalog.Do("warrior"));
+            setup.players[0].resources[(int)Resource.Influence] = 11;
+            setup.players[1].resources[(int)Resource.Influence] = 11;
+            setup.players[2].resources[(int)Resource.Influence] = 15;
+            setup.players[0].influenceStamp = 6;
+            setup.players[1].influenceStamp = 5;
+            setup.stamp = 6;
+            Game = new Rules(setup);
+            Recording = new Match(); History.Append(Recording, Game.State, "Yard scroll validation");
+            selectedDie = selectedCourtier = -1; BuildTable(); Refresh();
+            yield return new WaitForEndOfFrame();
+
+            var upper = (RectTransform)board.Find("Influence_0");
+            var lower = (RectTransform)board.Find("Influence_1");
+            var single = (RectTransform)board.Find("Influence_2");
+            if (Vector2.Distance(lower.anchoredPosition, BoardArtworkPoint(1280, 133)) > .01f ||
+                Vector2.Distance(single.anchoredPosition, BoardArtworkPoint(1604, 133)) > .01f ||
+                Mathf.Abs(upper.anchoredPosition.x - lower.anchoredPosition.x) > .01f ||
+                upper.anchoredPosition.y <= lower.anchoredPosition.y || upper.GetSiblingIndex() <= lower.GetSiblingIndex())
+                throw new Exception("Smoke: influence markers must stack up from each printed center in arrival order");
+            var coin = seats[setup.active].Find("CoinCounter").GetComponentInChildren<TMP_Text>();
+            if (coin.color != Color.white || (coin.fontStyle & FontStyles.Bold) == 0 || coin.fontSizeMax < 60)
+                throw new Exception("Smoke: coin count needs readable bold white numerals");
+
+            boardChoiceButtons["yard:0"].onClick.Invoke();
+            while (motion.IsBusy) yield return null;
+            var choices = Game.Choices().Where(c => c.id.StartsWith("tile:")).ToArray();
+            if (choices.Length != 8 || boardChoiceButtons.Count != 8)
+                throw new Exception("Smoke: yard scroll must offer the eight light castle actions");
+            foreach (var choice in choices)
+            {
+                var button = boardChoiceButtons[choice.id];
+                if (button.transform.parent != cardRects[choice.target])
+                    throw new Exception("Smoke: yard scroll must highlight rows on their castle cards");
+                ValidateButtonRaycast(button);
+            }
+            CaptureValidation(Path.Combine(output, "yard-scroll-and-track.png"));
+            Debug.Log("WHITE_CASTLE_YARD_SCROLL_TRACK_OK");
         }
         IEnumerator SmokeDiceStacks(string output)
         {

@@ -9,7 +9,20 @@ namespace WhiteCastle
     {
         public State State { get; private set; }
         public Player Current { get { return State.players[State.active]; } }
-        public Rules(State state) { State = state.Copy(); Validate(State); }
+        public const int LastInfluenceSpace = 20;
+
+        public Rules(State state)
+        {
+            Validate(state);
+            State = state.Copy();
+            if(State.version == 1)
+            {
+                // The old track had an extra space at the end of the third season.
+                foreach(var player in State.players)
+                    if(player.Get(Resource.Influence) >= 15) player.resources[(int)Resource.Influence]--;
+                State.version = 2;
+            }
+        }
         public static Rules NewGame(int count, int seed, string[] names = null)
         {
             if(count<2 || count>4) throw new ArgumentOutOfRangeException("count");
@@ -173,7 +186,7 @@ namespace WhiteCastle
                     if(p.resources[task.arg]>=task.amount) add("pay",Catalog.Describe(task),null,-1);
                     break;
                 case "influence":
-                    int position=p.Get(Resource.Influence);int price=position==5?1:position==10?2:3;
+                    int price=InfluenceCrossingCost(p.Get(Resource.Influence));
                     if(p.Get(Resource.Seal)>=price) add("cross","支付 "+price+" 大名印，进入下一季",null,-1);
                     add("stop","停在关口，放弃剩余影响力",null,-1);return;
                 case "gardener":
@@ -205,7 +218,7 @@ namespace WhiteCastle
                             add("climb:"+piece+":"+room,"家臣 "+(piece+1)+" → "+RoomName(room)+" · 支付 "+(levels==1?2:5)+" 珍珠",null,room);
                     }
                     break;
-                case "domain":
+                case "domain": case "tile-color": // The old name for the three-color Personal Domain icon.
                     for(int c=0;c<3;c++) if((s.domainMask&(1<<c))==0)
                         add("domain:"+c,Catalog.ColorNames[c]+"色领地 · "+Catalog.Describe(DomainReward(c)),null,8+s.active*3+c);
                     break;
@@ -227,11 +240,13 @@ namespace WhiteCastle
                             for(int row=0;row<ca.rows.Length;row++)
                             {
                                 int color=s.roomColors[tile+row];
-                                if(task.kind=="tile-any" || task.kind=="tile-color" || task.kind=="tile-"+Catalog.Colors[color])
-                                    add("tile:"+room+":"+row,"房间 "+(room+1)+" · "+Catalog.ColorNames[color]+" · "+Catalog.Describe(ca.rows[row]),ca.Asset,room);
+                                var effect=ca.rows[row];
+                                bool eligible=task.kind=="tile-light"?row!=ca.darkRow:
+                                    task.kind=="tile-any" || task.kind=="tile-"+Catalog.Colors[color];
+                                if(eligible && (effect.kind!="pay" || p.resources[effect.arg]>=effect.amount))
+                                    add("tile:"+room+":"+row,"房间 "+(room+1)+" · "+Catalog.Describe(effect),ca.Asset,room);
                             }
                         }
-                        if(task.kind=="tile-any") for(int i=0;i<2;i++) add("well-tile:"+i,"水井板块 · "+Catalog.Describe(WellTile(i)),null,7);
                     }
                     break;
             }
@@ -311,7 +326,7 @@ namespace WhiteCastle
                     if(task.children.Count>0) Push(task);Push(chosen);break;
                 case "pay": p.resources[task.arg]-=task.amount;Push(task.children[0]);break;
                 case "cross":
-                    int pos=p.Get(Resource.Influence);p.resources[4]-=pos==5?1:pos==10?2:3;
+                    p.resources[4]-=InfluenceCrossingCost(p.Get(Resource.Influence));
                     Gain(Resource.Influence,1);if(task.amount>1) Push(new Effect("influence",task.amount-1));break;
                 case "garden":
                     int garden=int.Parse(a[1]);p.resources[0]-=Catalog.GardenCost[s.gardens[garden]-1];
@@ -352,7 +367,6 @@ namespace WhiteCastle
                 case "favor":
                     int favor=int.Parse(a[1]);s.favorOwners[favor]=s.active;Push(Catalog.Favors(s.daimyo)[favor]);break;
                 case "tile": Push(Catalog.Cards[s.rooms[int.Parse(a[1])]].rows[int.Parse(a[2])]);break;
-                case "well-tile": Push(WellTile(int.Parse(a[1])));break;
                 case "principal": Push(Catalog.Do(a[1]));break;
                 default: throw new InvalidOperationException(id);
             }
@@ -360,6 +374,7 @@ namespace WhiteCastle
         public static int Floor(int room) { return room<=0?0:room<=3?1:room<=5?2:3; }
         public static string RoomName(int room) { return room==0?"城门":room==6?"大名房间":room<=3?"一层房间 "+room:"二层房间 "+(room-3); }
         public static int YardCost(int yard) { return yard==0?1:yard==1?3:5; }
+        public static int InfluenceCrossingCost(int position) { return position==5?1:position==10?2:position==14?3:0; }
         Effect WellTile(int i)
         {
             return Catalog.Gain(new[]{Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron}[State.well[i]]);
@@ -380,7 +395,7 @@ namespace WhiteCastle
         }
         void Gain(Resource r,int amount)
         {
-            int cap=r<=Resource.Pearl?7:r==Resource.Seal?5:r==Resource.Influence?21:int.MaxValue;
+            int cap=r<=Resource.Pearl?7:r==Resource.Seal?5:r==Resource.Influence?LastInfluenceSpace:int.MaxValue;
             Current.resources[(int)r]=Math.Min(cap,Current.resources[(int)r]+amount);
             if(r==Resource.Influence && amount>0) Current.influenceStamp=++State.stamp;
         }
@@ -406,8 +421,8 @@ namespace WhiteCastle
                         break;
                     case "influence":
                         int position=Current.Get(Resource.Influence);
-                        if(position==21 || task.amount<=0) break;
-                        if(position==5 || position==10 || position==15) { forced=false;break; }
+                        if(position==LastInfluenceSpace || task.amount<=0) break;
+                        if(InfluenceCrossingCost(position)>0) { forced=false;break; }
                         Gain(Resource.Influence,1);task.amount--;
                         if(task.amount>0) continue;
                         break;
@@ -462,7 +477,7 @@ namespace WhiteCastle
             {
                 var p=s.players[i];int inf=p.Get(Resource.Influence);
                 var score=new Score {player=i,earned=p.Get(Resource.Point),resources=(p.Get(Resource.Coin)+p.Get(Resource.Seal))/5,
-                    influence=inf<6?0:inf<11?3:inf<16?6:inf-6};
+                    influence=inf<6?0:inf<11?3:inf<15?6:inf-5};
                 for(int r=0;r<3;r++) score.resources+=p.resources[r]==7?2:p.resources[r]>=3?1:0;
                 foreach(int room in p.courtiers) if(room>=0) score.castle+=new[]{1,3,6,10}[Floor(room)];
                 foreach(int garden in p.gardeners) if(garden>=0) score.garden+=Catalog.GardenPoints[s.gardens[garden]-1];
@@ -474,7 +489,8 @@ namespace WhiteCastle
         }
         public static void Validate(State s)
         {
-            if(s==null || s.version!=1 || s.players==null || s.players.Length<2 || s.players.Length>4) throw new InvalidOperationException("无效局面版本 / 人数");
+            if(s==null || (s.version!=1 && s.version!=2) || s.players==null || s.players.Length<2 || s.players.Length>4)
+                throw new InvalidOperationException("无效局面版本 / 人数");
             int count=s.players.Length;
             if(s.order==null || s.order.Length!=count || !s.order.OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,count)) || s.active<0 || s.active>=count)
                 throw new InvalidOperationException("无效行动顺序");
@@ -484,9 +500,10 @@ namespace WhiteCastle
             if(s.spaces==null || s.spaces.Count!=8+count*3 || !s.spaces.Select(x=>x.id).SequenceEqual(Enumerable.Range(0,8+count*3))) throw new InvalidOperationException("无效放置区");
             if(s.roomColors==null || s.roomColors.Length!=13 || s.roomColors.Any(x=>x<0 || x>2) || s.well==null || s.well.Length!=2 || s.well.Any(x=>x<0 || x>4) ||
                 s.yards==null || s.yards.Length!=4 || s.yards.Any(x=>x<0 || x>15) || s.daimyo<1 || s.daimyo>9) throw new InvalidOperationException("无效板块");
+            int influenceCap=s.version==1?21:LastInfluenceSpace;
             foreach(var p in s.players)
             {
-                if(p.resources==null || p.resources.Length!=7 || p.resources.Any(x=>x<0) || p.resources.Take(3).Any(x=>x>7) || p.resources[4]>5 || p.resources[6]>21)
+                if(p.resources==null || p.resources.Length!=7 || p.resources.Any(x=>x<0) || p.resources.Take(3).Any(x=>x>7) || p.resources[4]>5 || p.resources[6]>influenceCap)
                     throw new InvalidOperationException("无效资源");
                 if(p.courtiers==null || p.courtiers.Length!=5 || p.courtiers.Any(x=>x< -1 || x>6) || p.gardeners==null || p.gardeners.Length!=5 ||
                     p.gardeners.Any(x=>x< -1 || x>5) || p.gardeners.Where(x=>x>=0).Distinct().Count()!=p.gardeners.Count(x=>x>=0) ||

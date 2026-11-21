@@ -66,7 +66,7 @@ namespace WhiteCastle
             return new[] {
                 Pay(Resource.Coin,4,Do("tile-any")), Pay(Resource.Coin,3,Do("gardener")),
                 Pay(Resource.Coin,3,Do("courtier")), Pay(Resource.Coin,3,Do("warrior")),
-                Pay(Resource.Coin,4,Do("tile-color")), Gain(Resource.Any,2),
+                Pay(Resource.Coin,4,Do("domain")), Gain(Resource.Any,2),
                 Do("domain"), Gain(Resource.Coin,3), Gain(Resource.Seal,2), Do("well")
             }[id-1].Copy();
         }
@@ -74,9 +74,9 @@ namespace WhiteCastle
         {
             bool back = tile >= 8; int id = tile%8;
             return (back ? new[] { Gain(Resource.Pearl,3),Gain(Resource.Influence,2),Gain(Resource.Food,3),Do("well"),
-                Gain(Resource.Seal,2),Gain(Resource.Coin,5),Do("domain"),Gain(Resource.Point,2) } :
+                Gain(Resource.Seal,2),Gain(Resource.Coin,5),Do("tile-light"),Gain(Resource.Point,2) } :
                 new[] { Do("courtier"),Do("warrior"),Do("gardener"),Do("tile-red"),Do("tile-white"),
-                    Do("tile-black"),Do("tile-any"),Do("tile-color") })[id].Copy();
+                    Do("tile-black"),Do("tile-any"),Do("domain") })[id].Copy();
         }
         public static Effect[] Favors(int id)
         {
@@ -117,8 +117,10 @@ namespace WhiteCastle
                 case "pay": return "支付 "+e.amount+ResourceName((Resource)e.arg)+" → "+Describe(e.children[0]);
                 case "courtier": return "家臣行动"; case "audience": return "请求觐见";
                 case "climb": return "晋升家臣"; case "gardener": return "园丁行动"; case "warrior": return "武士行动";
-                case "lantern": return "灯笼收益"; case "well": return "水井收益"; case "domain": return "个人领地行动";
-                case "tile-any": return "任意骰子板块"; case "tile-color": return "任意彩色骰子板块";
+                case "lantern": return "灯笼收益"; case "well": return "水井收益";
+                case "domain": case "tile-color": return "个人领地行动";
+                case "tile-any": return "城堡任意骰子板块";
+                case "tile-light": return "城堡任意白底行动";
                 case "tile-red": return "红色骰子板块"; case "tile-black": return "黑色骰子板块";
                 case "tile-white": return "白色骰子板块"; case "favor": return "选择大名恩惠";
                 case "light": return "选择新卡的白底行动"; case "influence": return "推进影响力";

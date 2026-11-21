@@ -66,7 +66,7 @@ namespace WhiteCastle
     [Serializable]
     public sealed class State
     {
-        public int version = 1;
+        public int version = 2;
         public uint random;
         public Phase phase;
         public int round = 1, turn, active, draftIndex, stamp, nextDie;

@@ -319,8 +319,83 @@ foreach(bool actionFirst in new[]{true,false})
     Check(r.Choices().Any(c=>c.id=="confirm"),"can confirm after resolving both tiles");
 }
 {
+    // Compare all 16 base-game faces with their printed icons in sprite order.
+    var printed = new[] { "courtier", "warrior", "gardener", "tile-red", "tile-white", "tile-black", "tile-any", "domain",
+        "Pearl:3", "Influence:2", "Food:3", "well", "Seal:2", "Coin:5", "tile-light", "Point:2" };
+    for (int face = 0; face < printed.Length; face++)
+    {
+        var reward = Catalog.Yard(face);
+        string actual = reward.kind == "gain" ? $"{(Resource)reward.arg}:{reward.amount}" : reward.kind;
+        Check(actual == printed[face], $"yard face {face} resolves the effect on its artwork");
+    }
+    Check(Catalog.Garden(5).children[0].kind == "domain", "the same three-color Domain icon on a garden grants a Domain action");
+}
+{
+    var r = Ready();
+    r.State.yards[0] = 14; // White scroll.
+    r.State.rooms = new[] { 101, 102, 103, 201, 207 };
+    r.Current.resources[(int)Resource.Iron] = 1;
+    r.State.placed = true;
+    r.State.tasks.Add(Catalog.Do("warrior"));
+    r.Apply("yard:0");
+    var scrollChoices = r.Choices().Where(c => c.id != "skip" && !c.id.StartsWith("trade:")).Select(c => c.id).ToArray();
+    Check(scrollChoices.SequenceEqual(new[] { "tile:0:1", "tile:0:2", "tile:1:1", "tile:1:2", "tile:2:1", "tile:2:2", "tile:3:1", "tile:4:0" }),
+        "white scroll selects exactly one light row across the five castle cards");
+    r.Apply("tile:1:2");
+    Check(r.Current.Get(Resource.Iron) == 2 && r.Choices().Any(c => c.id == "confirm"), "clicking the scroll's castle row resolves that reward once");
+}
+{
+    var r = Ready();
+    r.State.yards[1] = 7; // Three-color die with the Personal Domain symbol.
+    r.State.domainMask = 1;
+    r.Current.resources[(int)Resource.Iron] = 3;
+    r.State.tasks.Add(Catalog.Do("warrior"));
+    r.Apply("yard:1");
+    Check(r.Choices().Where(c => c.id != "skip" && !c.id.StartsWith("trade:")).Select(c => c.id).SequenceEqual(new[] { "domain:1", "domain:2" }),
+        "the Domain tile only highlights eligible rows on the personal board");
+    r.Apply("domain:1");
+    Check(r.State.domainMask == 3, "the selected Domain row is consumed for the turn");
+}
+foreach (int face in new[] { 3, 4, 5, 6 })
+{
+    var r = Ready();
+    r.State.yards[1] = face;
+    r.State.rooms = new[] { 101, 102, 103, 201, 207 };
+    r.State.roomColors = new[] { 2, 2, 0, 0, 1, 2, 1, 2, 1, 1, 0, 0, 2 };
+    r.Current.resources[(int)Resource.Iron] = 3;
+    r.Current.resources[(int)Resource.Seal] = 1;
+    r.State.tasks.Add(Catalog.Do("warrior"));
+    r.Apply("yard:1");
+    var choices = r.Choices().Where(c => c.id != "skip" && !c.id.StartsWith("trade:")).ToArray();
+    Check(choices.All(c => c.id.StartsWith("tile:")) && choices.Length == (face == 6 ? 13 : face == 4 ? 5 : 4),
+        "die faces offer only matching castle rows, and the any-color face excludes the well");
+    if (face == 4)
+    {
+        Check(choices.Select(c => c.id).SequenceEqual(new[] { "tile:0:0", "tile:0:1", "tile:1:2", "tile:2:1", "tile:4:1" }),
+            "white die can select a matching dark row or either of two matching rows from the same card");
+        r.Apply("tile:1:2");
+        Check(r.Current.Get(Resource.Iron) == 2 && r.State.tasks.Count == 0, "only the selected white die row resolves");
+    }
+}
+{
+    var r = Ready();
+    var s = r.State;
+    s.version = 1;
+    r.Current.resources[(int)Resource.Influence] = 15;
+    s.players[1 - s.active].resources[(int)Resource.Influence] = 21;
+    r.Current.resources[(int)Resource.Seal] = 3;
+    s.tasks.Add(new Effect("influence", 1));
+    var restored = new Rules(s);
+    Check(restored.Current.Get(Resource.Influence) == 14 && restored.Scores().Single(x => x.player != s.active).influence == 15,
+        "old saves retain the third checkpoint and the final score");
+    restored.Apply("cross");
+    Check(restored.Current.Get(Resource.Influence) == 15 && restored.Current.Get(Resource.Seal) == 0 &&
+        restored.Scores().Single(x => x.player == s.active).influence == 10,
+        "paying three seals at the printed checkpoint reaches the first winter space");
+}
+{
     var r=Ready();var p=r.Current;var s=r.State;
-    p.resources=new[]{7,6,2,8,2,11,21};p.courtiers=new[]{0,1,4,6,-1};p.warriors=new[]{0,1,2,-1,-1};p.gardeners=new[]{0,-1,-1,-1,-1};
+    p.resources=new[]{7,6,2,8,2,11,Rules.LastInfluenceSpace};p.courtiers=new[]{0,1,4,6,-1};p.warriors=new[]{0,1,2,-1,-1};p.gardeners=new[]{0,-1,-1,-1,-1};
     var score=r.Scores().First(x=>x.player==s.active);
     Check(score.resources==5,"coins and seals combined; resource thresholds");
     Check(score.castle==20 && score.warrior==12,"castle excludes gate from warrior multiplier");

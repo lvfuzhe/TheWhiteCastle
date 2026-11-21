@@ -50,12 +50,13 @@ namespace WhiteCastle
                 case "gardener":icon="action-gardener";break;
                 case "garden-repeat":icon="action-gardener";break;
                 case "warrior":icon="action-warrior";break;
-                case "domain":icon="action-personal-domain";break;
+                case "domain":case "tile-color":icon="action-personal-domain";break;
                 case "influence":icon="action-passage-of-time";break;
-                case "tile-any":case "tile-color":icon="action-any-die-tile";break;
+                case "tile-any":icon="action-any-die-tile";break;
                 case "tile-red":icon="action-red-die-tile";break;
                 case "tile-black":icon="action-black-die-tile";break;
                 case "tile-white":icon="action-white-die-tile";break;
+                case "tile-light":icon="action-light-background";break;
             }
             if(icon!=null) parts.Add(new ActionButtonPart(icon:icon));
             parts.Add(new ActionButtonPart(Catalog.Describe(effect)));
@@ -81,7 +82,7 @@ namespace WhiteCastle
             else if(id=="cross")
             {
                 parts.Add(new ActionButtonPart("支付"));int influence=Game.Current.Get(Resource.Influence);
-                AddResourceParts(parts,Resource.Seal,(influence==5?1:influence==10?2:3).ToString());
+                AddResourceParts(parts,Resource.Seal,Rules.InfluenceCrossingCost(influence).ToString());
                 parts.Add(new ActionButtonPart("→"));parts.Add(new ActionButtonPart(icon:"action-passage-of-time"));
                 parts.Add(new ActionButtonPart("下一季"));
             }

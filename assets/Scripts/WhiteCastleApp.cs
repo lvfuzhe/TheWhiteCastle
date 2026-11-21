@@ -25,8 +25,8 @@ namespace WhiteCastle
         readonly Dictionary<int,List<RectTransform>> lanternCardRects=new Dictionary<int,List<RectTransform>>();
         readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
         readonly List<TabletopBoardPulse> seatPulses=new List<TabletopBoardPulse>();
-        TMP_FontAsset font;
-        Material counterFontMaterial;
+        TMP_FontAsset font, coinFont;
+        Material counterFontMaterial, coinFontMaterial;
         TabletopMotion motion;
         Sprite glowSprite;
         RectTransform inspectionSource;
@@ -72,6 +72,7 @@ namespace WhiteCastle
             Screen.orientation=ScreenOrientation.LandscapeLeft;
             font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
             if(font==null) throw new Exception("4K SDF UI font asset is missing");
+            coinFont=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF") ?? font;
             if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));
             var canvas=new GameObject("WhiteCastleCanvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             canvas.GetComponent<Canvas>().renderMode=RenderMode.ScreenSpaceOverlay;
@@ -108,6 +109,7 @@ namespace WhiteCastle
         void OnDestroy()
         {
             if (counterFontMaterial != null) Destroy(counterFontMaterial);
+            if (coinFontMaterial != null) Destroy(coinFontMaterial);
         }
         void SaveProgress()
         {
@@ -234,6 +236,31 @@ namespace WhiteCastle
         }
         Vector2 BoardPoint(float x,float y)
         { var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return new Vector2((x/1500f-.5f)*art.x,(.5f-y/767f)*art.y); }
+        Vector2 BoardArtworkPoint(float x, float y)
+        { return BoardPoint(x * 1500f / 2250f, y * 767f / 1150f); }
+        static readonly Vector2[] turnOrderCenters = {
+            new Vector2(310,55), new Vector2(227,97), new Vector2(145,138), new Vector2(66,178)
+        };
+        static readonly int[] influenceCenters = {
+            406, 494, 555, 615, 675, 734, 884, 944, 1004, 1064, 1125,
+            1280, 1340, 1400, 1461, 1604, 1664, 1725, 1786, 1846, 1906
+        };
+        void RenderInfluenceTrack(State state)
+        {
+            var stacks = Enumerable.Range(0, state.players.Length).GroupBy(p => state.players[p].Get(Resource.Influence));
+            foreach (var stack in stacks)
+            {
+                int depth = 0;
+                // Each occupied space starts at the printed center, with later arrivals above it.
+                foreach (int player in stack.OrderBy(p => state.players[p].influenceStamp))
+                {
+                    var point = BoardArtworkPoint(influenceCenters[stack.Key], 133 - depth * 14);
+                    Image(board, "Influence_" + player, "Bga/components/base/pieces/influence-" + Catalog.PlayerColors[player],
+                        point, new Vector2(22,26));
+                    depth++;
+                }
+            }
+        }
         static readonly Vector2[] roomPoints={new Vector2(704,557),new Vector2(1030,557),new Vector2(1350,557),new Vector2(745,398),new Vector2(1075,398)};
         // Centers of the printed workstations, matching the BGA 900px board slots.
         static readonly Vector2[] slotPoints={new Vector2(548.3333f,558.3333f),new Vector2(875,558.3333f),new Vector2(1205,558.3333f),
@@ -253,7 +280,15 @@ namespace WhiteCastle
                 HoldCard(tile.rectTransform,"Bga/components/base/die-tiles/"+resource,"水井的额外收益");
             }
             Image(board,"RoundMarker","Bga/original/img/twc-round-marker",BoardPoint(1450,44+(s.round-1)*40),new Vector2(28,36));
-            for(int i=0;i<s.order.Length;i++) Image(board,"TurnOrder","Bga/components/base/pieces/heron-"+Catalog.PlayerColors[s.order[i]],BoardPoint(208-i*54,40+i*26),new Vector2(30,27));
+            var artworkSize = FitArtwork(board.sizeDelta, new Vector2(2250, 1150));
+            var turnOrderMarkerSize = new Vector2(44, 32) * (artworkSize.x / 2250f);
+            for(int i=0;i<s.order.Length;i++)
+            {
+                var center = turnOrderCenters[i];
+                Image(board, "TurnOrder_" + i, "Bga/components/base/pieces/heron-" + Catalog.PlayerColors[s.order[i]],
+                    BoardArtworkPoint(center.x, center.y), turnOrderMarkerSize);
+            }
+            RenderInfluenceTrack(s);
             var bridgeLayout=BridgeLayoutDice();
             for(int c=0;c<3;c++)
             {
@@ -310,8 +345,6 @@ namespace WhiteCastle
             for(int p=0;p<s.players.Length;p++)
             {
                 var player=s.players[p];RefreshSeat(p,choices);
-                var inf=player.Get(Resource.Influence);float x=inf==0?270:inf<6?328+(inf-1)*40:inf<11?589+(inf-6)*40:inf<16?830+(inf-11)*40:1069+(inf-16)*40;
-                Image(board,"Influence","Bga/components/base/pieces/influence-"+Catalog.PlayerColors[p],BoardPoint(x,84+p*6),new Vector2(22,26));
                 foreach (var room in player.courtiers.Where(x => x >= 0).GroupBy(x => x))
                     RenderBoardMember(p, 0, room.Key, room.Count());
                 foreach (var yard in player.warriors.Where(x => x >= 0).GroupBy(x => x))
@@ -383,17 +416,30 @@ namespace WhiteCastle
         void PlayerIconCounter(RectTransform seat,string name,string icon,int value,Vector2 point)
         {
             var image=Image(seat,name,"Bga/components/base/icons/"+icon,PlayerPoint(point.x,point.y),PlayerSizeMm(15,15));
-            if (counterFontMaterial == null)
+            bool coin = icon == "coin";
+            int maxSize = coin ? 66 : 52;
+            var text = Label(image.rectTransform, value.ToString(), Vector2.zero, new Vector2(100,76), maxSize, Color.white);
+            if (coin)
             {
-                counterFontMaterial = new Material(font.material);
-                counterFontMaterial.SetColor(ShaderUtilities.ID_OutlineColor, ink);
-                counterFontMaterial.SetFloat(ShaderUtilities.ID_OutlineWidth, .25f);
-                counterFontMaterial.EnableKeyword("OUTLINE_ON");
+                if (coinFontMaterial == null) coinFontMaterial = CounterMaterial(coinFont, Color.black, .12f);
+                text.font = coinFont;
+                text.fontSharedMaterial = coinFontMaterial;
             }
-            var text=Label(image.rectTransform,value.ToString(),Vector2.zero,new Vector2(100,76),52,Color.white);
-            text.fontSharedMaterial = counterFontMaterial;
+            else
+            {
+                if (counterFontMaterial == null) counterFontMaterial = CounterMaterial(font, ink, .25f);
+                text.fontSharedMaterial = counterFontMaterial;
+            }
             text.name="CounterValue";text.fontStyle=FontStyles.Bold;text.enableWordWrapping=false;
-            text.enableAutoSizing=true;text.fontSizeMin=24;text.fontSizeMax=52;text.overflowMode=TextOverflowModes.Overflow;
+            text.enableAutoSizing=true;text.fontSizeMin=24;text.fontSizeMax=maxSize;text.overflowMode=TextOverflowModes.Overflow;
+        }
+        static Material CounterMaterial(TMP_FontAsset counterFont, Color outline, float width)
+        {
+            var material = new Material(counterFont.material);
+            material.SetColor(ShaderUtilities.ID_OutlineColor, outline);
+            material.SetFloat(ShaderUtilities.ID_OutlineWidth, width);
+            material.EnableKeyword("OUTLINE_ON");
+            return material;
         }
         static bool HasStartingLantern(int resource)
         { return resource>0; }

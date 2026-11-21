@@ -138,7 +138,7 @@ namespace WhiteCastle
             {foreach(var child in effect.children.Where(IsBoardEffect)) BoardEffectAction(choice,child,band,bands);return;}
             switch(effect.kind)
             {
-                case "domain":
+                case "domain": case "tile-color":
                     for(int row=0;row<3;row++) BoardAction(choice,seats[player],PlayerDomainPoint(row),PlayerSizeMm(22,22));break;
                 case "favor":
                     BoardAction(choice,board,BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));break;
@@ -187,8 +187,6 @@ namespace WhiteCastle
                         int cardId=s.tasks[0].arg>0?s.tasks[0].arg:s.players[player].actionCard;
                         int room=Array.IndexOf(s.rooms,cardId);var target=cardRects[room>=0?room:10+player];
                         CardRowAction(choice,target,int.Parse(parts[1]),Catalog.Cards[cardId].rows.Length);break;
-                    case "well-tile":
-                        BoardAction(choice,board,DieTilePoint(13+int.Parse(parts[1])),DieTileSize());break;
                     case "principal":
                         BoardAction(choice,board,OutsideActionPoint(parts[1]),BoardSizeMm(22,22));break;
                     case "pay":
