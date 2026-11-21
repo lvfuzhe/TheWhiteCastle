@@ -24,16 +24,16 @@ namespace WhiteCastle
         {
             const float gap=6,padding=6;
             float width=choices.Length*CardWidthMm+(choices.Length-1)*gap+2*padding;
-            float height=2*CardHeightMm+gap+24;
-            draftPopup=Box(draftLayer,"StartingCombinations",Vector2.zero,PlayerSizeMm(width,height),new Color(.06f,.13f,.15f,1));
-            Label(draftPopup,"选择起始资源与行动牌",PlayerSizeMm(0,height*.5f-12),PlayerSizeMm(width-8,12),Mathf.RoundToInt(5*PlayerUnitsPerMm),accent);
+            float pairHeight = 2 * CardHeightMm + gap;
+            draftPopup = Box(draftLayer, "StartingCombinations", Vector2.zero, PlayerSizeMm(width, pairHeight + 2 * padding),
+                new Color(.06f, .13f, .15f, 1));
             for(int i=0;i<choices.Length;i++)
             {
                 var choice=choices[i];int index=int.Parse(choice.id.Split(':')[1]);
-                var pair=Button(draftPopup,"",PlayerSizeMm((i-(choices.Length-1)*.5f)*(CardWidthMm+gap),-6),
-                    PlayerSizeMm(CardWidthMm,2*CardHeightMm+gap),()=>Choose(choice.id),true,Color.clear);
+                var pair = Button(draftPopup, "", PlayerSizeMm((i - (choices.Length - 1) * .5f) * (CardWidthMm + gap), 0),
+                    PlayerSizeMm(CardWidthMm, pairHeight), () => Choose(choice.id), true, Color.clear);
                 pair.name="BoardAction_"+choice.id;boardChoiceButtons[choice.id]=pair;
-                Glow((RectTransform)pair.transform,true);Relay((RectTransform)pair.transform,seats[Game.State.active]);
+                Relay((RectTransform)pair.transform, seats[Game.State.active]);
                 float cardY=(CardHeightMm+gap)*.5f;
                 var resources=Image(pair.transform,"Resources",choice.asset,PlayerSizeMm(0,cardY),PlayerSizeMm(CardWidthMm,CardHeightMm));
                 var action=Image(pair.transform,"StartingAction",Catalog.Cards[Game.State.draftActions[index]].Asset,
