@@ -156,12 +156,12 @@ foreach(bool reverse in new[]{false,true})
     rules.Current.resources[(int)Resource.Pearl]=2;
     var options=new JsonSerializerOptions{IncludeFields=true};
     rules=new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(rules.State,options),options)!);
-    Check(rules.Choices().Any(c=>c.id=="audience") && !rules.Choices().Any(c=>c.id=="skip" || c.id=="finish-courtier"),
-        "paid member action survives save/load and requires a first move");
+    Check(rules.Choices().Any(c=>c.id=="audience") && rules.Choices().Any(c=>c.id=="skip"),
+        "a paid member action can still be skipped after save/load");
     rules.Apply("audience");
-    Check(rules.Choices().Any(c=>c.id=="climb:0:1") && !rules.Choices().Any(c=>c.id=="skip"),
-        "after entering the gate, the player may also climb without an abandon button");
-    rules.Apply("finish-courtier");
+    Check(rules.Choices().Any(c=>c.id=="climb:0:1") && rules.Choices().Any(c=>c.id=="skip"),
+        "after entering the gate, the player can climb or skip the remaining step");
+    rules.Apply("skip");
     Check(rules.Current.Get(Resource.Point)==1 && rules.Choices().Any(c=>c.id=="confirm"),"paid row and other reward both settle before confirmation");
 }
 {
@@ -316,16 +316,16 @@ foreach (int seals in new[] { 3, 4, 5 })
     rules.State.gardens[0] = 1; // Pay four coins to activate a castle row of any color.
     rules.State.placed = true;
     rules.State.tasks.Add(Catalog.Do("gardener"));
-    rules.Current.resources = new[] { 7, 0, 0, 5, 2, 0, 0 };
+    rules.Current.resources = new[] { 7, 0, 0, 4, 1, 0, 0 };
     rules.Apply("garden:0");
-    Check(!rules.Choices().Any(c => c.id == "tile:0:0" || c.id == "pay") && rules.Current.Get(Resource.Coin) == 5,
-        "the seal row stays unavailable if its courtier action cannot be performed after the garden fee");
-    rules.Apply("trade:3");
-    Check(rules.Choices().Any(c => c.id == "tile:0:0"), "a free exchange can enable the row before paying");
+    Check(rules.Choices().Any(c => c.id == "tile:0:0") && !rules.Choices().Any(c => c.id == "pay"),
+        "the garden still offers the castle row directly before paying");
     rules.Apply("tile:0:0");
-    Check(rules.Current.Get(Resource.Coin) == 2 && rules.Current.Get(Resource.Seal) == 0 &&
-        rules.Choices().Any(c => c.id == "audience") && !rules.Choices().Any(c => c.id == "skip"),
-        "one selection pays both printed costs and requires the member action");
+    Check(rules.Current.Get(Resource.Coin) == 0 && rules.Current.Get(Resource.Seal) == 0 &&
+        rules.Choices().Any(c => c.id == "skip"), "one selection pays both costs and the action can still be skipped");
+    rules.Apply("skip");
+    Check(rules.Choices().Any(c => c.id == "confirm") && rules.Current.Get(Resource.Seal) == 0,
+        "skipping advances the turn to confirmation without refunding the action cost");
 }
 {
     var r=Ready();var p=r.Current;var s=r.State;p.resources[3]=30;p.resources[2]=7;
@@ -421,6 +421,30 @@ foreach(bool actionFirst in new[]{true,false})
         "the Domain tile only highlights eligible rows on the personal board");
     r.Apply("domain:1");
     Check(r.State.domainMask == 3, "the selected Domain row is consumed for the turn");
+}
+foreach (int color in new[] { 0, 1, 2 })
+for (int deployed = 0; deployed <= 5; deployed++)
+{
+    var rules = Ready();
+    var player = rules.Current;
+    player.actionCard = 301;
+    player.resources = new[] { 0, 0, 0, 20, 0, 0, 0 };
+    player.lantern = new List<Effect> { Catalog.Gain(Resource.Point) };
+    for (int i = 0; i < deployed; i++)
+    {
+        if (color == 0) player.courtiers[i] = 0;
+        else if (color == 1) player.gardeners[i] = i;
+        else player.warriors[i] = 0;
+    }
+    var die = rules.Ends().Last(d => d.color == color);
+    var space = rules.State.spaces[8 + rules.State.active * 3 + color];
+    int expectedCoins = 20 + rules.Difference(die, space) + (color == 0 && deployed >= 3 || color == 1 && deployed == 5 ? 2 : 0);
+    int expectedSeals = color == 0 && deployed == 5 || color == 2 && deployed >= 3 ? 1 : 0;
+    int expectedPoints = color == 1 && deployed >= 3 || color == 2 && deployed == 5 ? 1 : 0;
+    rules.Apply($"place:{die.id}:{space.id}");
+    Check(player.resources[color] == new[] { 1, 2, 3, 3, 4, 4 }[deployed] &&
+        player.Get(Resource.Coin) == expectedCoins && player.Get(Resource.Seal) == expectedSeals && player.Get(Resource.Point) == expectedPoints &&
+        rules.State.tasks.Single().kind == "courtier", $"domain row {color} with {deployed} deployed pays its visible icons before the card action");
 }
 foreach (int face in new[] { 3, 4, 5, 6 })
 {

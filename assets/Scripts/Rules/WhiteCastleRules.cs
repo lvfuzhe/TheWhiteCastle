@@ -158,7 +158,7 @@ namespace WhiteCastle
             return options;
         }
 
-        void AddTaskChoices(List<Choice> options,Effect task,int reservedCoins=0)
+        void AddTaskChoices(List<Choice> options,Effect task)
         {
             var p=Current;var s=State;
             Action<string,string,string,int> add=(id,label,asset,target)=>options.Add(new Choice(id,label,asset,target));
@@ -224,7 +224,7 @@ namespace WhiteCastle
                     add("yard:"+task.arg,"训练场收益 · "+Catalog.Describe(Catalog.Yard(s.yards[task.arg])),null,2);
                     return;
                 case "audience": case "climb": case "courtier":
-                    if(task.kind!="climb" && (task.arg&1)==0 && p.courtiers.Contains(-1) && p.Get(Resource.Coin)-reservedCoins>=2)
+                    if(task.kind!="climb" && (task.arg&1)==0 && p.courtiers.Contains(-1) && p.Get(Resource.Coin)>=2)
                         add("audience","支付 2 钱币 · 家臣进入城门",null,0);
                     if(task.kind!="audience" && (task.arg&2)==0)
                     for(int piece=0;piece<5;piece++)
@@ -252,10 +252,7 @@ namespace WhiteCastle
                     if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
                     break;
             }
-            if (!task.committed)
-                options.Add(new Choice("skip","放弃这项行动"));
-            else if (task.kind == "courtier" && task.arg != 0 && options.Count > 0)
-                options.Add(new Choice("finish-courtier","结束家臣行动"));
+            options.Add(new Choice("skip","放弃这项行动"));
         }
         static Effect CastleTileEffect(Effect effect)
         {
@@ -343,7 +340,7 @@ namespace WhiteCastle
                 return;
             }
             var task=s.tasks[0];s.tasks.RemoveAt(0);
-            if(id=="skip" || id=="stop" || id=="finish-courtier") return;
+            if(id=="skip" || id=="stop") return;
             switch(a[0])
             {
                 case "card-row":
@@ -426,34 +423,18 @@ namespace WhiteCastle
         {
             int completed = task.arg | completedStep;
             if (task.kind == "courtier" && completed != 3)
-                Push(new Effect("courtier", 1, completed) { committed = task.committed });
+                Push(new Effect("courtier", 1, completed));
         }
         void PayForAction(Effect payment)
         {
             Current.resources[payment.arg] -= payment.amount;
             Push(payment.children[0]);
-            State.tasks[0].committed = IsSealMemberPayment(payment);
-        }
-        static bool IsSealMemberPayment(Effect payment)
-        {
-            string kind = payment.children[0].kind;
-            return payment.arg == (int)Resource.Seal && (kind == "courtier" || kind == "warrior" || kind == "gardener");
         }
         bool CanPayForAction(Effect payment, Effect source = null)
         {
             int remaining = Current.resources[payment.arg];
-            bool hasFee = source != null && source.kind == "pay";
-            if (hasFee && source.arg == payment.arg) remaining -= source.amount;
-            if (remaining < payment.amount) return false;
-            if (!IsSealMemberPayment(payment)) return true;
-
-            // Free exchanges can enable the action before the player commits the seal.
-            var action = payment.children[0].Copy();
-            action.committed = true;
-            var options = new List<Choice>();
-            int coinFee = hasFee && source.arg == (int)Resource.Coin ? source.amount : 0;
-            AddTaskChoices(options, action, coinFee);
-            return options.Count > 0;
+            if (source != null && source.kind == "pay" && source.arg == payment.arg) remaining -= source.amount;
+            return remaining >= payment.amount;
         }
         void SelectTileRow(Effect source, int room, int row)
         {
@@ -472,17 +453,19 @@ namespace WhiteCastle
         }
         public Effect DomainReward(int color)
         {
-            var p=Current;int deployed=color==0?p.courtiers.Count(x=>x>=0):color==1?p.gardeners.Count(x=>x>=0):p.warriors.Count(x=>x>=0);
-            var effects=new List<Effect>();Resource res=color==0?Resource.Food:color==1?Resource.Iron:Resource.Pearl;
-            // Left-to-right exposed clan spaces, then the always-visible final icon, then the action card.
-            for(int i=0;i<deployed;i++) effects.Add(i==3?(color==0?Catalog.Gain(Resource.Coin,2):color==1?Catalog.Do("lantern"):Catalog.Gain(Resource.Seal)):Catalog.Gain(res));
-            effects.Add(color==0?Catalog.Gain(Resource.Seal):color==1?Catalog.Gain(Resource.Coin,2):Catalog.Do("lantern"));
-            var card=Catalog.Cards[p.actionCard];
+            var player = Current;
+            var members = color == 0 ? player.courtiers : color == 1 ? player.gardeners : player.warriors;
+            int deployed = members.Count(location => location >= 0);
+            var resource = Catalog.Gain(color == 0 ? Resource.Food : color == 1 ? Resource.Iron : Resource.Pearl);
+            var third = color == 0 ? Catalog.Gain(Resource.Coin, 2) : color == 1 ? Catalog.Do("lantern") : Catalog.Gain(Resource.Seal);
+            var fifth = color == 0 ? Catalog.Gain(Resource.Seal) : color == 1 ? Catalog.Gain(Resource.Coin, 2) : Catalog.Do("lantern");
+            // The resource outside the reserve is always visible. Members uncover the five slots from left to right.
+            var rewards = new List<Effect> { resource };
+            rewards.AddRange(new[] { resource, resource, third, resource, fifth }.Take(deployed));
+            var card=Catalog.Cards[player.actionCard];
             int row=card.rows.Length==1?0:card.rows.Length==3?color:
                 card.id<=208?(color==0?0:1):(color<2?0:1);
-            effects.Add(card.rows[row]);
-            var action=effects[effects.Count-1];effects.RemoveAt(effects.Count-1);
-            return new Effect("sequence",1,0,new Effect("all",1,0,effects.ToArray()),action);
+            return new Effect("sequence", 1, 0, Catalog.All(rewards.ToArray()), card.rows[row]);
         }
         void Gain(Resource r,int amount)
         {
@@ -574,15 +557,7 @@ namespace WhiteCastle
                     case "principal-choice": forced=false;break;
                     case "garden-repeat":
                         State.tasks.RemoveAt(0);Push(Catalog.Garden(State.gardens[task.arg]));continue;
-                    default:
-                        forced = false;
-                        if (task.committed)
-                        {
-                            var choices = new List<Choice>();
-                            AddTaskChoices(choices, task);
-                            forced = choices.Count == 0;
-                        }
-                        break;
+                    default: forced=false;break;
                 }
                 if(!forced) return;
                 State.tasks.RemoveAt(0);

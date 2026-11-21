@@ -446,8 +446,11 @@ namespace WhiteCastle
                 if(scenario==0 || scenario==2 || scenario==3 || scenario==7 || scenario==8)
                     CaptureValidation(Path.Combine(output,"workstation-"+scenarios[scenario].kind+".png"));
                 InvokeTableChoice(choice);while(motion.IsBusy) yield return null;
-                if(choice.id=="pay" && auxiliaryChoiceButtons.ContainsKey("skip"))
-                    throw new Exception("Smoke: the seal payment must dismiss the abandon button");
+                if(choice.id=="pay")
+                {
+                    yield return new WaitForEndOfFrame();
+                    ValidateButtonRaycast(auxiliaryChoiceButtons["skip"]);
+                }
                 if(Recording.frames.Count!=frames+1 || Game.State.active!=setup.active) throw new Exception("Smoke: board workstation did not execute exactly one command");
                 ValidateEmbeddedActions();bool reveal=UndoPolicy.RevealsInformation(setup,Game.State);
                 string executed=JsonUtility.ToJson(Game.State);int afterFrames=Recording.frames.Count;
@@ -642,7 +645,12 @@ namespace WhiteCastle
                 {
                     if(Game.Choices().Any(c=>c.id.StartsWith("place:") && c.target==0)) throw new Exception("Smoke: two-player castle workstation accepted a second die");
                     seats[Game.State.active].localScale*=.75f;
-                    var personal=Game.Choices().First(c=>c.id.StartsWith("place:") && c.target>=8);InvokeTableChoice(personal);
+                    Game.Current.resources[(int)Resource.Food] = 0;
+                    var red = Game.Ends().Last(d => d.color == 0);
+                    var personal=Game.Choices().Single(c=>c.id==$"place:{red.id}:{8 + Game.State.active * 3}");
+                    InvokeTableChoice(personal);
+                    if (Game.Current.Get(Resource.Food) != 1 || Game.State.tasks.Count == 0)
+                        throw new Exception("Smoke: the red personal die space must collect its leftmost food before the card action");
                     while(motion.IsBusy) yield return null;
                     ValidatePlacedDice();yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"dice-personal-centered.png"));
                 }
@@ -821,7 +829,7 @@ namespace WhiteCastle
                 throw new Exception("Smoke: the card reward did not unlock its remaining payment action");
             string beforePay=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:0"));
             if(Game.Current.Get(Resource.Seal)!=0 || Game.State.tasks[0].kind!="courtier" ||
-                auxiliaryChoiceButtons.ContainsKey("skip") || !boardChoiceButtons.ContainsKey("audience"))
+                !auxiliaryChoiceButtons.ContainsKey("skip") || !boardChoiceButtons.ContainsKey("audience"))
                 throw new Exception("Smoke: card-row payment was not applied once before the member action");
             Undo();yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
             if(JsonUtility.ToJson(Game.State)!=beforePay) throw new Exception("Smoke: payment-row undo did not restore its exact pending action");

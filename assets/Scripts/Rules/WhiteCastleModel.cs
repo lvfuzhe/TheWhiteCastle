@@ -14,12 +14,11 @@ namespace WhiteCastle
         public string kind;
         public int amount;
         public int arg;
-        public bool committed;
         public List<Effect> children = new List<Effect>();
         public Effect() { }
         public Effect(string kind, int amount = 1, int arg = 0, params Effect[] children)
         { this.kind = kind; this.amount = amount; this.arg = arg; this.children.AddRange(children); }
-        public Effect Copy() { return new Effect(kind, amount, arg, children.Select(x => x.Copy()).ToArray()) { committed = committed }; }
+        public Effect Copy() { return new Effect(kind, amount, arg, children.Select(x => x.Copy()).ToArray()); }
     }
 
     [Serializable]

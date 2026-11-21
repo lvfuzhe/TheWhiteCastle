@@ -21,7 +21,7 @@ namespace WhiteCastle
         {
             string id=choice.id;
             if(id.StartsWith("card-row:")) return Game.Choices().Count(c=>c.id.StartsWith("card-row:"))==1;
-            if(id=="pay" || id=="skip" || id=="finish-courtier" || id=="stop" || id=="cross" || id=="claim-seals" ||
+            if(id=="pay" || id=="skip" || id=="stop" || id=="cross" || id=="claim-seals" ||
                 id.StartsWith("skip-effect:") || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
             return id.StartsWith("effect:") && !IsBoardEffect(Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
         }
