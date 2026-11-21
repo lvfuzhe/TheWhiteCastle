@@ -46,6 +46,13 @@ namespace WhiteCastle
                 if(controls.GetComponentsInChildren<TMP_Text>().Any(t=>t.transform.parent==controls &&
                     (t.text.StartsWith("第 ") || t.text.Contains("等待其他玩家") || t.text=="对局结束")))
                     throw new Exception("Smoke: personal status bar remains visible");
+                foreach (var button in controls.GetComponentsInChildren<Button>())
+                {
+                    var color = button.targetGraphic.color;
+                    if (button.GetComponent<TabletopTokenPulse>() != null ||
+                        (!button.interactable && (color.r != color.g || color.g != color.b)))
+                        throw new Exception("Smoke: personal buttons pulse or are not grey when disabled");
+                }
             }
             if(IsReplay) return;
             var rects=auxiliaryChoiceButtons.Where(p=>p.Key!="free-toggle").Select(p=>(RectTransform)p.Value.transform).ToList();

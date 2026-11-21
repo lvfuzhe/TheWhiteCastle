@@ -155,12 +155,21 @@ namespace WhiteCastle
                 default:return TextAlignmentOptions.Center;
             }
         }
-        Button Button(Transform parent,string text,Vector2 position,Vector2 size,Action action,bool enabled=true,Color? color=null)
+        Button Button(Transform parent,string text,Vector2 position,Vector2 size,Action action,bool enabled=true,Color? color=null,bool personal=false)
         {
-            var rect=Box(parent,"Button_"+text,position,size,color??new Color(.16f,.26f,.27f));
-            var button=rect.gameObject.AddComponent<Button>();button.interactable=enabled;
-            var colors=button.colors;colors.highlightedColor=new Color(1,.87f,.60f);colors.pressedColor=new Color(.7f,.85f,.83f);colors.disabledColor=colors.normalColor;button.colors=colors;
-            Label(rect,text,Vector2.zero,size-new Vector2(12,6),Mathf.Min(20,Mathf.FloorToInt((size.y-6)*.63f)));
+            var background = color ?? new Color(.16f,.26f,.27f);
+            if (personal && !enabled) background = new Color(.24f, .24f, .24f);
+            var rect=Box(parent,"Button_"+text,position,size,background);
+            var button=rect.gameObject.AddComponent<Button>();
+            button.targetGraphic = rect.GetComponent<Graphic>();
+            button.interactable=enabled;
+            var colors=button.colors;
+            colors.highlightedColor = personal ? colors.normalColor : new Color(1,.87f,.60f);
+            colors.pressedColor=new Color(.7f,.85f,.83f);
+            colors.disabledColor=colors.normalColor;
+            button.colors=colors;
+            Label(rect,text,Vector2.zero,size-new Vector2(12,6),Mathf.Min(20,Mathf.FloorToInt((size.y-6)*.63f)),
+                personal && !enabled ? new Color(.66f, .66f, .66f) : paper);
             button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy) action();});return button;
         }
         void Clear(Transform transform)
@@ -403,7 +412,11 @@ namespace WhiteCastle
         static string LanternCardAsset(int cardId)
         { var card=Catalog.Cards[cardId];return "Bga/cards/base/"+card.family+"/shared-back"; }
         Vector2 LanternCardPoint(int index)
-        { return PlayerPoint(503.75f+CardHeightMm*PlayerUnitsPerMm+140f*index,961.25f); }
+        {
+            // The board cutout starts at x=775. Overlap it by two pixels to hide the seam.
+            const float leftEdge = 773f;
+            return PlayerPoint(leftEdge + CardHeightMm * PlayerUnitsPerMm * .5f + 140f * index, 961.25f);
+        }
         void Relay(RectTransform child,RectTransform owner)
         {
             if(child.GetComponent<TabletopBoardGesture>()!=null) return;

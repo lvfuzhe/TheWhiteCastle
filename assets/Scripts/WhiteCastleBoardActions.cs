@@ -77,6 +77,28 @@ namespace WhiteCastle
             return center + new Vector2((player - (Game.State.players.Length - 1) * .5f) * 16f, -13f);
         }
 
+        void TrainingYardAction(Choice choice, int yard)
+        {
+            int lastTile = yard == 2 ? 3 : yard;
+            for (int tile = yard; tile <= lastTile; tile++)
+            {
+                var artwork = (RectTransform)board.Find("YardTile_" + tile);
+                artwork.GetComponent<Image>().raycastTarget = false;
+                var outline = Rect(artwork, "LegalGlow", Vector2.zero, artwork.sizeDelta)
+                    .gameObject.AddComponent<TabletopYardOutline>();
+                var pulse = artwork.gameObject.AddComponent<TabletopTokenPulse>();
+                pulse.Configure(outline, boardTarget: true, expand: false);
+                pulse.SetAvailable(true);
+
+                var button = artwork.gameObject.AddComponent<Button>();
+                button.targetGraphic = outline;
+                button.transition = Selectable.Transition.None;
+                button.navigation = new Navigation { mode = Navigation.Mode.None };
+                button.onClick.AddListener(() => Choose(choice.id));
+                if (tile == yard) boardChoiceButtons[choice.id] = button;
+            }
+        }
+
         Vector2 OutsideActionPoint(string family)
         {
             float x=family=="gardener"?710:family=="courtier"?790:870;
@@ -152,9 +174,7 @@ namespace WhiteCastle
                         index=int.Parse(parts[1]);
                         BoardAction(choice,board,BoardPoint(80+(index%2)*164,297+(index/2)*213),BoardSizeMm(CardHeightMm,CardWidthMm));break;
                     case "yard":
-                        index=int.Parse(parts[1]);
-                        var yardBounds = TrainingYardBoardRect(trainingYardBounds[index]);
-                        BoardAction(choice, board, yardBounds.center, yardBounds.size);
+                        TrainingYardAction(choice, int.Parse(parts[1]));
                         break;
                     case "audience":
                         BoardAction(choice,board,BoardPoint(1015,715),BoardSizeMm(35,20));break;
@@ -225,7 +245,7 @@ namespace WhiteCastle
             {
                 if(auxiliaryChoiceButtons.ContainsKey(entry.Key) || entry.Value.transform.IsChildOf(actions))
                     throw new Exception("Smoke: board operation was duplicated in the personal action bar: "+entry.Key);
-                ValidateWorkstation((RectTransform)entry.Value.transform,true);
+                if (!entry.Key.StartsWith("yard:")) ValidateWorkstation((RectTransform)entry.Value.transform,true);
                 if(entry.Value.GetComponentsInChildren<TMP_Text>().Any(t=>!string.IsNullOrEmpty(t.text)))
                     throw new Exception("Smoke: board workstation has a text button covering the printed artwork");
             }

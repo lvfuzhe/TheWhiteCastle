@@ -4,15 +4,15 @@ using UnityEngine.UI;
 // Bright workstation markers and aqua auxiliary hints leave the real artwork still.
 public sealed class TabletopTokenPulse : MonoBehaviour
 {
-    private Image glow;
+    private Graphic glow;
     private Graphic fill;
-    private bool workstation, selected;
+    private bool workstation, selected, scaleGlow;
     private float openedAt;
     public bool IsAvailable { get; private set; }
 
-    public void Configure(Image halo,Graphic surface=null,bool boardTarget=false,bool isSelected=false)
+    public void Configure(Graphic halo,Graphic surface=null,bool boardTarget=false,bool isSelected=false,bool expand=true)
     {
-        glow = halo;fill=surface;workstation=boardTarget;selected=isSelected;
+        glow = halo;fill=surface;workstation=boardTarget;selected=isSelected;scaleGlow=expand;
         SetAvailable(false);
     }
 
@@ -41,7 +41,7 @@ public sealed class TabletopTokenPulse : MonoBehaviour
             var color=selected?new Color(.25f,1f,1f):Color.Lerp(new Color(1f,.67f,.10f),new Color(1f,.98f,.65f),brightness);
             color.a=Mathf.Lerp(selected?.65f:.30f,1f,brightness);glow.color=color;
             if(fill!=null) fill.color=new Color(color.r,color.g,color.b,Mathf.Lerp(selected?.10f:.03f,selected?.27f:.19f,brightness));
-            glow.rectTransform.localScale=Vector3.one*Mathf.Lerp(1f,1.035f,brightness);
+            if (scaleGlow) glow.rectTransform.localScale=Vector3.one*Mathf.Lerp(1f,1.035f,brightness);
         }
         else
         {

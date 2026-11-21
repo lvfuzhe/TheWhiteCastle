@@ -73,7 +73,7 @@ namespace WhiteCastle
             {
                 var button=AuxiliaryButton(content,item.Item1,item.Item2,item.Item3);
                 auxiliaryChoiceButtons[item.Item1]=button;
-                buttons.Add((RectTransform)button.transform);Glow((RectTransform)button.transform,true);
+                buttons.Add((RectTransform)button.transform);
             }
             float height=LayoutActionRows(content,buttons);
             if(!string.IsNullOrEmpty(notice) || !string.IsNullOrEmpty(History.Error))
@@ -83,12 +83,11 @@ namespace WhiteCastle
         {
             bool active=!IsReplay && Game.State.active==player;
             var free=Button(controls,freeActionsShown && active?"收起自由行动":"自由行动",new Vector2(176,0),new Vector2(150,52),
-                ()=>{freeActionsShown=!freeActionsShown;Refresh();},active && choices.Any(c=>c.id.StartsWith("trade:")));
+                ()=>{freeActionsShown=!freeActionsShown;Refresh();},active && choices.Any(c=>c.id.StartsWith("trade:")),personal:true);
             free.name="FreeActionsToggle";
             if(active) auxiliaryChoiceButtons["free-toggle"]=free;
-            var undo=Button(controls,"撤销",new Vector2(318,0),new Vector2(118,52),Undo,active && CanUndoStep);
-            var confirm=Button(controls,"确定",new Vector2(448,0),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"));
-            Glow((RectTransform)free.transform,free.interactable);Glow((RectTransform)undo.transform,undo.interactable);Glow((RectTransform)confirm.transform,confirm.interactable);
+            Button(controls,"撤销",new Vector2(318,0),new Vector2(118,52),Undo,active && CanUndoStep,personal:true);
+            Button(controls,"确定",new Vector2(448,0),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"),personal:true);
         }
         RectTransform Modal(string title,Vector2? size=null)
         {
@@ -186,17 +185,17 @@ namespace WhiteCastle
         }
         void RefreshReplayPanel()
         {
-            Button(actions,"上一步",new Vector2(-430,0),new Vector2(130,50),()=>Seek(ReplayIndex-1),ReplayIndex>0);
-            Button(actions,replayPlaying?"暂停":"播放",new Vector2(-285,0),new Vector2(130,50),()=>{replayPlaying=!replayPlaying;replayAt=Time.unscaledTime+.9f;Refresh();});
-            Button(actions,"下一步",new Vector2(-140,0),new Vector2(130,50),()=>Seek(ReplayIndex+1),ReplayIndex<replay.frames.Count-1);
+            Button(actions,"上一步",new Vector2(-430,0),new Vector2(130,50),()=>Seek(ReplayIndex-1),ReplayIndex>0,personal:true);
+            Button(actions,replayPlaying?"暂停":"播放",new Vector2(-285,0),new Vector2(130,50),()=>{replayPlaying=!replayPlaying;replayAt=Time.unscaledTime+.9f;Refresh();},personal:true);
+            Button(actions,"下一步",new Vector2(-140,0),new Vector2(130,50),()=>Seek(ReplayIndex+1),ReplayIndex<replay.frames.Count-1,personal:true);
             var sliderRect=Box(actions,"ReplaySeek",new Vector2(62,0),new Vector2(235,18),new Color(.25f,.35f,.34f));
             var handleArea=Rect(sliderRect,"HandleArea",Vector2.zero,new Vector2(210,40));
             var handle=Box(handleArea,"Handle",Vector2.zero,new Vector2(24,38),accent);
             var slider=sliderRect.gameObject.AddComponent<Slider>();slider.handleRect=handle;slider.targetGraphic=handle.GetComponent<Graphic>();
             slider.minValue=0;slider.maxValue=replay.frames.Count-1;slider.wholeNumbers=true;slider.SetValueWithoutNotify(ReplayIndex);
             slider.onValueChanged.AddListener(x=>Seek((int)x));
-            Button(actions,"终局",new Vector2(285,0),new Vector2(130,50),()=>{Seek(replay.frames.Count-1);ShowScores();});
-            Button(actions,"退出回放",new Vector2(440,0),new Vector2(150,50),()=>{ShowHome();ShowHistory();});
+            Button(actions,"终局",new Vector2(285,0),new Vector2(130,50),()=>{Seek(replay.frames.Count-1);ShowScores();},personal:true);
+            Button(actions,"退出回放",new Vector2(440,0),new Vector2(150,50),()=>{ShowHome();ShowHistory();},personal:true);
         }
 
         void CaptureValidation(string path)
@@ -397,17 +396,16 @@ namespace WhiteCastle
                 {
                     for (int yard = 0; yard < trainingYardBounds.Length; yard++)
                     {
-                        var yardButton = boardChoiceButtons["yard:" + yard];
-                        ValidateButtonRaycast(yardButton);
-                        var action = (RectTransform)yardButton.transform;
-                        var halfSize = action.sizeDelta * .5f + Vector2.one * .01f;
-                        var actionBounds = new Rect(action.anchoredPosition - halfSize, halfSize * 2f);
                         for (int tile = yard; tile <= (yard == 2 ? 3 : yard); tile++)
                         {
                             var tileRect = (RectTransform)board.Find("YardTile_" + tile);
-                            if (!actionBounds.Contains(tileRect.anchoredPosition - tileRect.sizeDelta * .5f) ||
-                                !actionBounds.Contains(tileRect.anchoredPosition + tileRect.sizeDelta * .5f))
-                                throw new Exception("Smoke: a training yard tile is outside its highlighted area");
+                            var outline = tileRect.GetComponentInChildren<TabletopYardOutline>();
+                            ValidateButtonRaycast(tileRect.GetComponent<Button>());
+                            var corner = tileRect.TransformPoint(new Vector2(tileRect.rect.xMin + 2f, tileRect.rect.yMax - 2f));
+                            var point = RectTransformUtility.WorldToScreenPoint(UiEventCamera, corner);
+                            if (outline == null || !outline.enabled || outline.rectTransform.rect.size != tileRect.rect.size ||
+                                outline.IsRaycastLocationValid(point, UiEventCamera))
+                                throw new Exception("Smoke: training yard highlight does not follow the tile silhouette");
                         }
                     }
                 }
@@ -424,7 +422,7 @@ namespace WhiteCastle
                     if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: courtier selection changed rules/history");
                 }
                 var target=(RectTransform)boardChoiceButtons[choice.id].transform;ValidateButtonRaycast(boardChoiceButtons[choice.id]);
-                var border=target.Find("LegalGlow").GetComponent<Image>();float minimum=border.color.a,maximum=minimum;
+                var border=target.Find("LegalGlow").GetComponent<Graphic>();float minimum=border.color.a,maximum=minimum;
                 float pulseDeadline=Time.realtimeSinceStartup+1.2f;
                 while(maximum-minimum<.08f && Time.realtimeSinceStartup<pulseDeadline)
                 {

@@ -90,7 +90,7 @@ namespace WhiteCastle
         Button AuxiliaryButton(Transform parent,string id,string label,Action action)
         {
             var parts=AuxiliaryButtonParts(id);
-            var button=Button(parent,label,Vector2.zero,new Vector2(Mathf.Clamp(label.Length*24+24,128,330),48),action);
+            var button=Button(parent,label,Vector2.zero,new Vector2(Mathf.Clamp(label.Length*24+24,128,330),48),action,personal:true);
             if(parts.Count==0) return button;
             Clear(button.transform);
             // BGA embeds its original resource/action art next to quantities in the button.
