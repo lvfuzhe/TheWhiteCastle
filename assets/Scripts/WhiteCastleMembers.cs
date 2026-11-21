@@ -33,6 +33,14 @@ namespace WhiteCastle
             return $"Member_{MemberFamilies[family]}_{player}_{location}";
         }
 
+        // Garden IDs are saved in pairs by bridge, with the coin reward cost on the even ID.
+        static bool IsPaidGardenSlot(int location) => location % 2 == 0;
+
+        Vector2 GardenCardPoint(int location)
+        {
+            return BoardPoint(IsPaidGardenSlot(location) ? 244 : 80, 297 + (location / 2) * 213);
+        }
+
         Vector2 BoardMemberPoint(int player, int family, int location)
         {
             if (family == 0)
@@ -41,7 +49,13 @@ namespace WhiteCastle
                 return BoardPoint(point.x, point.y);
             }
             if (family == 1)
-                return BoardPoint(80 + (location % 2) * 164, 297 + (location / 2) * 213) + new Vector2(5 + player * 15, -19);
+            {
+                var owners = Enumerable.Range(0, Game.State.players.Length)
+                    .Where(p => Game.State.players[p].gardeners.Contains(location)).ToArray();
+                float ownerOffset = (Array.IndexOf(owners, player) - (owners.Length - 1) * .5f) * .09f;
+                float printedOffset = IsPaidGardenSlot(location) ? .24f : -.25f;
+                return GardenCardPoint(location) + BoardSizeMm(CardHeightMm * (printedOffset + ownerOffset), -CardWidthMm * .045f);
+            }
             return WarriorPiecePoint(location, player);
         }
 
@@ -104,6 +118,7 @@ namespace WhiteCastle
                 (task: "warrior", command: "yard:0", family: 2, location: 0, existing: 0),
                 (task: "warrior", command: "yard:1", family: 2, location: 1, existing: 1),
                 (task: "gardener", command: "garden:0", family: 1, location: 0, existing: 0),
+                (task: "gardener", command: "garden:1", family: 1, location: 1, existing: 0),
                 (task: "audience", command: "audience", family: 0, location: 0, existing: 1),
                 (task: "climb", command: "climb:0:1", family: 0, location: 1, existing: 0)
             };
@@ -122,6 +137,25 @@ namespace WhiteCastle
                 BuildTable();
                 Refresh();
 
+                if (scenario.family == 1)
+                {
+                    yield return new WaitForEndOfFrame();
+                    for (int bridge = 0; bridge < 3; bridge++)
+                    {
+                        int right = bridge * 2, left = right + 1;
+                        var leftCard = (RectTransform)board.Find("Garden_" + left);
+                        var rightCard = (RectTransform)board.Find("Garden_" + right);
+                        if (Catalog.Garden(setup.gardens[left]).kind == "pay" || Catalog.Garden(setup.gardens[right]).kind != "pay" ||
+                            leftCard.anchoredPosition.x >= rightCard.anchoredPosition.x)
+                            throw new Exception("Smoke: garden cards with a coin cost belong on the right of each bridge");
+                    }
+                    var card = (RectTransform)board.Find("Garden_" + scenario.location);
+                    var choice = (RectTransform)boardChoiceButtons[scenario.command].transform;
+                    if (card.anchoredPosition != choice.anchoredPosition)
+                        throw new Exception("Smoke: gardener selection does not match its displayed card");
+                    ValidateButtonRaycast(boardChoiceButtons[scenario.command]);
+                }
+
                 InvokeTableChoice(Game.Choices().Single(choice => choice.id == scenario.command));
                 string name = BoardMemberName(player, scenario.family, scenario.location);
                 var destination = board.Find(name).GetComponent<Image>();
@@ -139,6 +173,14 @@ namespace WhiteCastle
                 CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing);
                 while (motion.IsBusy) yield return null;
                 CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing + 1);
+                if (scenario.family == 1)
+                {
+                    var card = (RectTransform)board.Find("Garden_" + scenario.location);
+                    float offset = destination.rectTransform.anchoredPosition.x - card.anchoredPosition.x;
+                    float side = scenario.location == 0 ? 1f : -1f;
+                    if (Mathf.Abs(offset / card.rect.width - side * .25f) > .02f)
+                        throw new Exception("Smoke: the gardener must land over the printed silhouette on its card");
+                }
             }
             Debug.Log("WHITE_CASTLE_MEMBER_LANDINGS_OK: warrior, gardener, audience and climb, including occupied destinations.");
 
@@ -191,6 +233,20 @@ namespace WhiteCastle
                 reserveRowsRaised[player, family] = !reserveRowsRaised[player, family];
                 rowRect.anchoredPosition = restingCenter + ReserveRowOffset(player, family);
             });
+
+            if (!IsReplay)
+            {
+                var point = PlayerPoint((ReservePieceX(0) + ReservePieceX(ReserveSlots - 1)) * .5f, 285f + 190f * family);
+                var artwork = Rect(seats[player], "ReserveArtwork_" + MemberFamilies[family], point, new Vector2(ReserveSlots * ReserveSlotPitch, 170));
+                artwork.SetSiblingIndex(1); // Above the board image and behind all of the pieces.
+                var hitArea = artwork.gameObject.AddComponent<Image>();
+                hitArea.color = Color.clear;
+                var artworkButton = artwork.gameObject.AddComponent<Button>();
+                artworkButton.targetGraphic = hitArea;
+                artworkButton.transition = Selectable.Transition.None;
+                artworkButton.navigation = new Navigation { mode = Navigation.Mode.None };
+                artworkButton.onClick.AddListener(row.onClick.Invoke);
+            }
         }
 
         IEnumerator SmokeReserveRows(string output)
@@ -230,14 +286,35 @@ namespace WhiteCastle
                     if (pointer.eligibleForClick) throw new Exception("Smoke: dragging a reserve row would trigger a tap");
                     if (player == 0 && family == MemberFamilies.Length - 1)
                         CaptureValidation(Path.Combine(output, "reserve-row-raised.png"));
+                    var artwork = (RectTransform)seats[player].Find("ReserveArtwork_" + MemberFamilies[family]);
+                    TapArtwork(artwork, Vector2.zero);
+                    if (row.anchoredPosition != before)
+                        throw new Exception("Smoke: tapping the exposed artwork did not lower the reserve row");
+                    TapArtwork(artwork, Vector2.down * 66f);
+                    if (row.anchoredPosition != before + Vector2.up * ReserveSlotPitch)
+                        throw new Exception("Smoke: tapping the artwork below the pieces did not lift the reserve row");
                     button.onClick.Invoke();
                     if (row.anchoredPosition != before)
-                        throw new Exception("Smoke: reserve row did not return to its original slots");
+                        throw new Exception("Smoke: tapping the pieces did not lower the reserve row");
                 }
             }
             if (JsonUtility.ToJson(Game.State) != state || Recording.frames.Count != frames)
                 throw new Exception("Smoke: inspecting reserve rows changed the match");
             Debug.Log("WHITE_CASTLE_RESERVE_ROWS_OK: both seat orientations, all three rows, tap, drag, refresh and collapse.");
+
+            void TapArtwork(RectTransform artwork, Vector2 point)
+            {
+                Canvas.ForceUpdateCanvases();
+                var position = RectTransformUtility.WorldToScreenPoint(UiEventCamera, artwork.TransformPoint(point));
+                var pointer = TestFinger(104, position);
+                var hits = new System.Collections.Generic.List<RaycastResult>();
+                EventSystem.current.RaycastAll(pointer, hits);
+                if (hits.Count == 0 || ExecuteEvents.GetEventHandler<IPointerClickHandler>(hits[0].gameObject) != artwork.gameObject)
+                    throw new Exception("Smoke: the reserve artwork does not receive the tap");
+                ExecuteEvents.Execute(artwork.gameObject, pointer, ExecuteEvents.pointerDownHandler);
+                ExecuteEvents.Execute(artwork.gameObject, pointer, ExecuteEvents.pointerUpHandler);
+                ExecuteEvents.Execute(artwork.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+            }
         }
     }
 }

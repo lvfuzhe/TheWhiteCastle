@@ -168,7 +168,7 @@ namespace WhiteCastle
                         CardRowAction(choice,cardRects[cardKey],int.Parse(parts[1]),Catalog.Cards[cardTask.amount].rows.Length);break;
                     case "garden":
                         index=int.Parse(parts[1]);
-                        BoardAction(choice,board,BoardPoint(80+(index%2)*164,297+(index/2)*213),BoardSizeMm(CardHeightMm,CardWidthMm));break;
+                        BoardAction(choice,board,GardenCardPoint(index),BoardSizeMm(CardHeightMm,CardWidthMm));break;
                     case "yard":
                         TrainingYardAction(choice, int.Parse(parts[1]));
                         break;

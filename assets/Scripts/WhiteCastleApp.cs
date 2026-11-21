@@ -241,6 +241,9 @@ namespace WhiteCastle
         static readonly Vector2[] turnOrderCenters = {
             new Vector2(310,55), new Vector2(227,97), new Vector2(145,138), new Vector2(66,178)
         };
+        static readonly Vector2 TurnOrderMarkerSize = new Vector2(30, 27);
+        // Center of the rectangular base relative to the sprite's center.
+        static readonly Vector2 TurnOrderBaseOffset = Vector2.Scale(TurnOrderMarkerSize, new Vector2(-.025f, -.36f));
         static readonly int[] influenceCenters = {
             406, 494, 555, 615, 675, 734, 884, 944, 1004, 1064, 1125,
             1280, 1340, 1400, 1461, 1604, 1664, 1725, 1786, 1846, 1906
@@ -280,13 +283,11 @@ namespace WhiteCastle
                 HoldCard(tile.rectTransform,"Bga/components/base/die-tiles/"+resource,"水井的额外收益");
             }
             Image(board,"RoundMarker","Bga/original/img/twc-round-marker",BoardPoint(1450,44+(s.round-1)*40),new Vector2(28,36));
-            var artworkSize = FitArtwork(board.sizeDelta, new Vector2(2250, 1150));
-            var turnOrderMarkerSize = new Vector2(44, 32) * (artworkSize.x / 2250f);
             for(int i=0;i<s.order.Length;i++)
             {
                 var center = turnOrderCenters[i];
                 Image(board, "TurnOrder_" + i, "Bga/components/base/pieces/heron-" + Catalog.PlayerColors[s.order[i]],
-                    BoardArtworkPoint(center.x, center.y), turnOrderMarkerSize);
+                    BoardArtworkPoint(center.x, center.y) - TurnOrderBaseOffset, TurnOrderMarkerSize);
             }
             RenderInfluenceTrack(s);
             var bridgeLayout=BridgeLayoutDice();
@@ -307,7 +308,7 @@ namespace WhiteCastle
                 }
                 for(int side=0;side<2;side++)
                 {
-                    int garden=c*2+side;var pos=BoardPoint(80+side*164,297+c*213);
+                    int garden=c*2+side;var pos=GardenCardPoint(garden);
                     var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,BoardSizeMm(CardHeightMm,CardWidthMm));
                     HoldCard(card.rectTransform,Catalog.GardenAsset(s.gardens[garden]),"花园 "+(garden+1)+"："+Catalog.Describe(Catalog.Garden(s.gardens[garden])));
                     for(int p=0;p<s.players.Length;p++) if(s.players[p].gardeners.Contains(garden))
