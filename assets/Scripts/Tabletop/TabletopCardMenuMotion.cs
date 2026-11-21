@@ -22,7 +22,7 @@ public sealed class TabletopCardMenuMotion : MonoBehaviour
     private void Update()
     {
         var elapsed = Time.unscaledTime - openedAt;
-        var t = Mathf.Clamp01(elapsed / 0.25f);
+        var t = Mathf.Clamp01(elapsed * TabletopMotion.PlaybackSpeed / 0.25f);
         var smooth = t * t * (3f - 2f * t);
         foreach (var button in buttons)
         {

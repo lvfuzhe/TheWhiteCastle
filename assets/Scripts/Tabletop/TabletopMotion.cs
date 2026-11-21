@@ -6,6 +6,8 @@ using UnityEngine.UI;
 // Transient UGUI copies animate between real table objects, including rotated seats.
 public sealed class TabletopMotion : MonoBehaviour
 {
+    internal const float PlaybackSpeed = 0.5f;
+
     private sealed class Flight
     {
         public Image image;
@@ -60,7 +62,7 @@ public sealed class TabletopMotion : MonoBehaviour
 
     private void Update()
     {
-        Advance(Time.unscaledDeltaTime);
+        Advance(Time.unscaledDeltaTime * PlaybackSpeed);
     }
 
     private static void Depart(Flight flight)

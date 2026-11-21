@@ -984,9 +984,11 @@ namespace WhiteCastle
             ValidateBoardTargets();dieRects[int.Parse(parts[1])].GetComponent<Button>().onClick.Invoke();
             spaceRects[int.Parse(parts[2])].GetComponent<Button>().onClick.Invoke();
             if(!Game.State.placed) throw new Exception("Smoke: board placement button failed");
-            yield return new WaitForSeconds(.7f);actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_撤销").onClick.Invoke();
+            while(motion.IsBusy) yield return null;
+            actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_撤销").onClick.Invoke();
             if(Game.State.placed) throw new Exception("Smoke: undo failed");
-            Choose(placement.id);yield return new WaitForSeconds(.7f);
+            Choose(placement.id);
+            while(motion.IsBusy) yield return null;
             ResetTableLayout();
             var random=new System.Random(2026);
             for(int step=0;Game.State.phase!=Phase.Finished && step<1800;step++)

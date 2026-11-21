@@ -9,6 +9,8 @@ public sealed class TabletopFloatingCard : MonoBehaviour
     private Vector2 start;
     private Vector2 destination;
     private Vector2 retractTarget;
+    private Vector3 retractStartScale;
+    private float retractStartAlpha;
     private float delay;
     private float elapsed;
     private bool retracting;
@@ -29,6 +31,9 @@ public sealed class TabletopFloatingCard : MonoBehaviour
     public void RetractTo(Vector2 target, Action onComplete)
     {
         if (finished) return;
+        start = rect.anchoredPosition;
+        retractStartScale = rect.localScale;
+        retractStartAlpha = canvasGroup.alpha;
         retracting = true; elapsed = 0f; retractTarget = target; completed = onComplete;
     }
 
@@ -45,15 +50,15 @@ public sealed class TabletopFloatingCard : MonoBehaviour
     private void Update()
     {
         if (finished || rect == null) return;
-        elapsed += Time.unscaledDeltaTime;
+        elapsed += Time.unscaledDeltaTime * TabletopMotion.PlaybackSpeed;
         if (!retracting && elapsed < delay) return;
         var progress = Mathf.Clamp01((elapsed - (retracting ? 0f : delay)) / (retracting ? 0.24f : 0.38f));
         var smooth = progress * progress * (3f - 2f * progress);
         if (retracting)
         {
-            rect.anchoredPosition = Vector2.Lerp(rect.anchoredPosition, retractTarget, smooth);
-            rect.localScale = Vector3.one * Mathf.Lerp(1f, 0.08f, smooth);
-            canvasGroup.alpha = 1f - smooth;
+            rect.anchoredPosition = Vector2.Lerp(start, retractTarget, smooth);
+            rect.localScale = Vector3.Lerp(retractStartScale, Vector3.one * 0.08f, smooth);
+            canvasGroup.alpha = Mathf.Lerp(retractStartAlpha, 0f, smooth);
         }
         else
         {
