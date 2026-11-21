@@ -549,7 +549,7 @@ namespace WhiteCastle
             var draftAnchor=CaptureFlightSource(draftCardSource,"DraftCardFlightSource");
             try
             {
-                Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
+                var gains=Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
                 if(!id.StartsWith("trade:")) freeActionsShown=false;
                 Refresh();
                 if(bridgeSources!=null) AnimateBridgeDice(bridgeSources);
@@ -565,6 +565,7 @@ namespace WhiteCastle
                 }
                 AnimateCards(old,draftAnchor,draftCardAsset);
                 AnimateMembers(old);
+                AnimateResourceGains(gains);
                 if(Game.State.phase==Phase.Finished) {History.Save(Recording,false);History.Save(Recording);finishedSaved=true;ShowScores();}
                 else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
             }
@@ -615,10 +616,15 @@ namespace WhiteCastle
                             back:Sprite(oldCard.Asset),landed:()=>{lanternImage.enabled=true;});
                     }
                 }
-                motion.Fly(Sprite(Catalog.Cards[current.actionCard].Asset),source,target,target.sizeDelta,flip:true,back:Sprite("Bga/cards/base/"+Catalog.Cards[current.actionCard].family+"/shared-back"));
+                var taken = target.GetComponent<Image>();
+                var replacement = source.GetComponent<Image>();
+                taken.enabled = false;
+                replacement.enabled = false;
+                motion.Fly(taken.sprite,source,target,target.sizeDelta,landed:()=>{if(taken!=null) taken.enabled=true;});
                 var deck=Rect(board,"DeckFlightSource",BoardPoint(room<3?430:495,room<3?565:400),BoardSizeMm(CardWidthMm,CardHeightMm));
-                motion.Fly(Sprite(Catalog.Cards[Game.State.rooms[room]].Asset),deck,source,source.sizeDelta,delay:.2f,flip:true,
-                    back:Sprite("Bga/cards/base/"+Catalog.Cards[Game.State.rooms[room]].family+"/shared-back"));
+                motion.Fly(replacement.sprite,deck,source,source.sizeDelta,delay:TabletopMotion.FlightDuration,flip:true,
+                    back:Sprite("Bga/cards/base/"+Catalog.Cards[Game.State.rooms[room]].family+"/shared-back"),
+                    landed:()=>{if(replacement!=null) replacement.enabled=true;});
                 Destroy(deck.gameObject);
             }
         }

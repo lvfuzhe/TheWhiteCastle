@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace WhiteCastle
 {
@@ -31,6 +35,45 @@ namespace WhiteCastle
                 var graphic = marker.gameObject.AddComponent<TabletopResourceMarkerGraphic>();
                 graphic.color = ResourceMarkerColors[resource];
                 graphic.raycastTarget = false;
+            }
+        }
+
+        void AnimateResourceGains(IReadOnlyList<(int player, Resource resource, int amount)> gains)
+        {
+            foreach (var group in gains.GroupBy(gain => (gain.player, gain.resource)))
+            {
+                var (player, resource) = group.Key;
+                var seat = seats[player];
+                int amount = group.Sum(gain => gain.amount);
+                int total = Game.State.players[player].Get(resource);
+                int beforeGain = total - amount;
+                if (resource <= Resource.Pearl)
+                {
+                    var marker = (RectTransform)seat.Find("ResourceCube_" + (int)resource);
+                    motion.SlideTo(marker, ResourceSlotPoint((int)resource, beforeGain), marker.anchoredPosition);
+                    continue;
+                }
+
+                bool seals = resource == Resource.Seal;
+                var stock = (RectTransform)seat.Find(seals ? "SealStock" : resource == Resource.Coin ? "CoinCounter" : "PointCounter");
+                var counter = seals ? null : stock.GetComponentInChildren<TMP_Text>();
+                int displayed = beforeGain;
+                if (counter != null) counter.text = displayed.ToString();
+                var sprite = Sprite("Bga/components/base/icons/" + ResourceIcon(resource));
+                var source = Rect(board, "ResourceFlightSource", BoardPoint(385 + 35 * ((int)resource - (int)Resource.Coin), 757), BoardSizeMm(12, 12));
+                float stagger = Mathf.Min(.08f, .44f / Mathf.Max(1, amount - 1));
+                for (int unit = 0; unit < amount; unit++)
+                {
+                    var destination = seals ? (RectTransform)stock.Find("Seal_" + (beforeGain + unit)) : stock;
+                    var seal = seals ? destination.GetComponent<Image>() : null;
+                    if (seal != null) seal.enabled = false;
+                    motion.Fly(sprite, source, destination, destination.sizeDelta, delay: unit * stagger, landed: () =>
+                    {
+                        if (seal != null) seal.enabled = true;
+                        if (counter != null) counter.text = (++displayed).ToString();
+                    });
+                }
+                Destroy(source.gameObject);
             }
         }
 

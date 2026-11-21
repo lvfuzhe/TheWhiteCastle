@@ -11,6 +11,7 @@ namespace WhiteCastle
         public Player Current { get { return State.players[State.active]; } }
         public const int LastInfluenceSpace = 20;
         const int SealLimit = 5;
+        List<(int player, Resource resource, int amount)> resourceGains;
 
         public Rules(State state, bool resume = false)
         {
@@ -282,13 +283,15 @@ namespace WhiteCastle
             }
             return options.Count > initialCount;
         }
-        public void Apply(string id)
+        public IReadOnlyList<(int player, Resource resource, int amount)> Apply(string id)
         {
             if(!Choices().Any(x=>x.id==id)) throw new InvalidOperationException("非法行动："+id);
             // Roll back every failed command, including compound actions.
             var before=State.Copy();
-            try { Execute(id); Pump(); Validate(State); }
+            resourceGains = new List<(int, Resource, int)>();
+            try { Execute(id); Pump(); Validate(State); return resourceGains; }
             catch { State=before;throw; }
+            finally { resourceGains = null; }
         }
         void Execute(string id)
         {
@@ -470,7 +473,11 @@ namespace WhiteCastle
         void Gain(Resource r,int amount)
         {
             int cap=r<=Resource.Pearl?7:r==Resource.Seal?SealLimit:r==Resource.Influence?LastInfluenceSpace:int.MaxValue;
-            Current.resources[(int)r]=Math.Min(cap,Current.resources[(int)r]+amount);
+            int previous = Current.Get(r);
+            int value = Math.Min(cap, previous + amount);
+            Current.resources[(int)r] = value;
+            if (r <= Resource.Point && value > previous)
+                resourceGains?.Add((State.active, r, value - previous));
             if(r==Resource.Influence && amount>0) Current.influenceStamp=++State.stamp;
         }
         void Push(Effect effect) { State.tasks.Insert(0,effect.Copy()); }

@@ -232,7 +232,7 @@ namespace WhiteCastle
             var corners=new Vector3[4];
             for(int p=0;p<Game.State.players.Length;p++)
             {
-                ValidateResourceTrack(p);
+                if (!motion.IsBusy) ValidateResourceTrack(p);
                 var seat=seats[p];var controls=(RectTransform)seat.Find("PlayerActions_"+p);var art=(RectTransform)seat.Find("DomainArt");
                 controls.GetWorldCorners(corners);
                 if(corners.Select(c=>seat.InverseTransformPoint(c)).Any(c=>!seat.rect.Contains(c)))
@@ -249,11 +249,11 @@ namespace WhiteCastle
                 if(!IsReplay && controls.Find("Button_撤销").GetComponent<Button>().interactable!=(p==Game.State.active && CanUndoStep))
                     throw new Exception("Smoke: personal undo button does not respect turn/reveal boundaries");
                 var coin=seat.Find("CoinCounter");
-                if(coin==null || coin.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString())
+                if(coin==null || (!motion.IsBusy && coin.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Coin).ToString()))
                     throw new Exception("Smoke: board coin counter does not reflect the game state");
                 var seals=seat.Find("SealStock");
                 if(seals==null || seals.childCount!=Game.State.players[p].Get(Resource.Seal) ||
-                    seals.GetComponentsInChildren<Image>().Any(i=>i.sprite!=Sprite("Bga/components/base/icons/seal")))
+                    seals.GetComponentsInChildren<Image>().Any(i=>i.sprite!=Sprite("Bga/components/base/icons/seal") || (!motion.IsBusy && !i.enabled)))
                     throw new Exception("Smoke: gained daimyo seals are missing from the player board");
                 foreach(string counter in new[]{"CoinCounter","PointCounter"})
                 {
@@ -265,7 +265,7 @@ namespace WhiteCastle
                         throw new Exception("Smoke: player counter must show its number directly on the icon");
                 }
                 var points=(RectTransform)seat.Find("PointCounter");var name=(RectTransform)seat.Find("PlayerName");
-                if(points==null || points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString() ||
+                if(points==null || (!motion.IsBusy && points.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].Get(Resource.Point).ToString()) ||
                     points.anchoredPosition.x<=((RectTransform)coin).anchoredPosition.x || name==null || name.GetComponentInChildren<TMP_Text>().text!=Game.State.players[p].name)
                     throw new Exception("Smoke: BGA coin, red-fan score or player name display is invalid");
                 var player=Game.State.players[p];var expectedLanterns=new List<string>();
@@ -351,10 +351,13 @@ namespace WhiteCastle
                 string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
                 int expectedCount=resource==1 || resource==4 || resource==7?2:1;
                 InvokeTableChoice(choice);
-                if(motion.FlightCount!=expectedCount || Game.State.active!=player || Game.Current.startingResource!=resource ||
+                var draftFront = Sprite("Bga/cards/base/starting-resources/" + resource.ToString("00") + "-front");
+                var decree = expectedCount == 2 ? Sprite(StartingDecreeAsset(resource)) : null;
+                var cardFlights = flightLayer.GetComponentsInChildren<Image>().Where(image => image.sprite == draftFront || image.sprite == decree).ToArray();
+                if(cardFlights.Length!=expectedCount || Game.State.active!=player || Game.Current.startingResource!=resource ||
                     Game.Current.lantern.Count!=expectedCount)
                     throw new Exception("Smoke: starting resource "+resource+" is missing its resource/decree flight");
-                foreach(var flight in flightLayer.GetComponentsInChildren<Image>())
+                foreach(var flight in cardFlights)
                     if(Vector2.Distance(flight.rectTransform.sizeDelta,sourceSize)>.1f ||
                         Vector2.Distance(flight.rectTransform.anchoredPosition,sourcePosition)>.1f ||
                         Quaternion.Angle(flight.rectTransform.rotation,sourceRotation)>.01f)
@@ -395,6 +398,7 @@ namespace WhiteCastle
             yield return SmokeFiveIronYard(ready);
             yield return SmokeYardScrollAndTrack(ready, output);
             yield return SmokeAutomaticRewards(ready);
+            yield return SmokeResourceGains(ready);
             var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
                 Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"),Catalog.Pay(Resource.Seal,1,Catalog.Do("courtier")),
                 new Effect("order",1,0,Catalog.All(Catalog.Gain(Resource.Seal),Catalog.Do("courtier")),Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"))};
@@ -533,6 +537,45 @@ namespace WhiteCastle
             if (Game.Current.Get(Resource.Seal) != 5 || !Game.Choices().Any(c => c.id == "confirm"))
                 throw new Exception("Smoke: the claim button must settle the final reward within capacity");
             Debug.Log("WHITE_CASTLE_AUTOMATIC_REWARDS_OK");
+        }
+        IEnumerator SmokeResourceGains(State ready)
+        {
+            var setup = ready.Copy();
+            setup.placed = true;
+            int player = setup.active;
+            setup.players[player].resources = new[] { 1, 2, 3, 4, 1, 6, 0 };
+            var reward = Catalog.All(Catalog.Gain(Resource.Food, 2), Catalog.Gain(Resource.Iron), Catalog.Gain(Resource.Pearl, 2),
+                Catalog.Gain(Resource.Coin, 3), Catalog.Gain(Resource.Seal, 2), Catalog.Gain(Resource.Point, 2));
+            setup.tasks.Add(new Effect("order", 1, 0, reward));
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Resource animation validation");
+            BuildTable(); Refresh();
+            var seat = seats[player];
+            seat.localRotation = Quaternion.Euler(0, 0, 180);
+            seat.localScale *= .75f;
+            InvokeTableChoice(Game.Choices().Single(choice => choice.id == "effect:0"));
+
+            var markers = Enumerable.Range(0, 3).Select(index => (RectTransform)seat.Find("ResourceCube_" + index)).ToArray();
+            var coin = seat.Find("CoinCounter").GetComponentInChildren<TMP_Text>();
+            var fan = seat.Find("PointCounter").GetComponentInChildren<TMP_Text>();
+            var seals = seat.Find("SealStock").GetComponentsInChildren<Image>();
+            var tokens = flightLayer.GetComponentsInChildren<Image>();
+            if (tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/coin")) != 3 ||
+                tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/seal")) != 2 ||
+                tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/vp")) != 2 ||
+                coin.text != "4" || fan.text != "6" || seals.Count(image => image.enabled) != 1 ||
+                markers.Where((marker, index) => marker.anchoredPosition != ResourceSlotPoint(index, index + 1)).Any())
+                throw new Exception("Smoke: resources must start at their previous values with one flight per gained token");
+
+            do { yield return null; } while (motion.IsBusy && markers[0].anchoredPosition == ResourceSlotPoint(0, 1));
+            if (!motion.IsBusy || markers.Where((marker, index) => marker.anchoredPosition.y <= ResourceSlotPoint(index, index + 1).y).Any())
+                throw new Exception("Smoke: the three markers must move up on the rotated player board");
+            while (motion.IsBusy) yield return null;
+            if (coin.text != "7" || fan.text != "8" || seals.Count(image => image.enabled) != 3)
+                throw new Exception("Smoke: resource numbers and seals must show their totals when the tokens land");
+            ValidateResourceTrack(player);
+            Debug.Log("WHITE_CASTLE_RESOURCE_FLIGHTS_OK: tracks, coin, seal and fan land on a rotated player board");
         }
         IEnumerator SmokeFiveIronYard(State ready)
         {
@@ -801,7 +844,10 @@ namespace WhiteCastle
                     throw new Exception("Smoke: card-row actions remained interactive in replay");
                 Resume(saved);ValidateEmbeddedActions();
                 for(int action=0;Game.Choices().Any(c=>c.id.StartsWith("card-row:")) && action<3;action++)
+                {
                     InvokeTableChoice(Game.Choices().Last(c=>c.id.StartsWith("card-row:")));
+                    while(motion.IsBusy) yield return null;
+                }
                 if(Game.Current.Get(Resource.Iron)!=2 || Game.Current.Get(Resource.Influence)!=(matches==2?1:0) ||
                     Game.State.active!=player || !Game.Choices().Any(c=>c.id=="confirm"))
                     throw new Exception("Smoke: all card rows must settle before the explicit turn confirmation");
@@ -824,6 +870,7 @@ namespace WhiteCastle
             if(pendingSave==null || JsonUtility.ToJson(pendingSave.frames.Last().state)!=pending)
                 throw new Exception("Smoke: compound pending card rows lost effects in JSON persistence");
             Resume(pendingSave);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:1"));
+            while(motion.IsBusy) yield return null;
             yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
             if(Game.Current.Get(Resource.Seal)!=1 || Game.Current.Get(Resource.Point)!=1 || !auxiliaryChoiceButtons.ContainsKey("card-row:0"))
                 throw new Exception("Smoke: the card reward did not unlock its remaining payment action");
@@ -899,7 +946,9 @@ namespace WhiteCastle
                 string turnStart=JsonUtility.ToJson(Game.State);int player=Game.State.active;
                 if(CanUndoStep || CanUndoTurn) throw new Exception("Smoke: initial recorded turn has an undo target");
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));string afterFirst=JsonUtility.ToJson(Game.State);
+                while(motion.IsBusy) yield return null;
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                while(motion.IsBusy) yield return null;
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
                 actions.Find("Button_撤销").GetComponent<Button>().onClick.Invoke();
                 if(JsonUtility.ToJson(Game.State)!=afterFirst || Recording.frames.Count!=2) throw new Exception("Smoke: personal undo did not undo exactly one safe operation");
@@ -909,7 +958,11 @@ namespace WhiteCastle
                 if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1 || CanUndoStep)
                     throw new Exception("Smoke: personal undo did not stop at the current turn start after reloading");
                 Undo();if(JsonUtility.ToJson(Game.State)!=turnStart) throw new Exception("Smoke: repeated personal undo crossed its turn start");
-                InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                for(int trade=0;trade<2;trade++)
+                {
+                    InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                    while(motion.IsBusy) yield return null;
+                }
                 int die=Game.Ends().Last().id;InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":5"));
                 while(motion.IsBusy) yield return null;
                 for(int step=0;Game.State.tasks.Count>0 && step<50;step++)
@@ -921,6 +974,7 @@ namespace WhiteCastle
                 if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1 || CanUndoStep || CanUndoTurn)
                     throw new Exception("Smoke: settings undo did not remove all operations of the in-progress turn");
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
+                while(motion.IsBusy) yield return null;
                 die=Game.Ends().Last().id;InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+die+":5"));while(motion.IsBusy)yield return null;
                 for(int step=0;Game.State.tasks.Count>0 && step<50;step++)
                 {InvokeTableChoice(Game.Choices().First(c=>c.id=="skip" || c.id=="stop"));while(motion.IsBusy)yield return null;}
@@ -939,10 +993,22 @@ namespace WhiteCastle
                 reveal.players[player].courtiers[0]=0;reveal.tasks.Clear();reveal.tasks.Add(Catalog.Do("courtier"));
                 Game=new Rules(reveal);Recording=new Match();History.Append(Recording,Game.State,"Card reveal undo validation");BuildTable();Refresh();
                 string beforeReveal=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="climb:0:1"));
+                var takenCard = cardRects[10 + player].GetComponent<Image>();
+                var refill = cardRects[0].GetComponent<Image>();
+                if (takenCard.enabled || refill.enabled)
+                    throw new Exception("Smoke: personal or replacement card appeared before the swap animation");
                 string afterReveal=JsonUtility.ToJson(Game.State);int revealFrames=Recording.frames.Count;Undo();
                 if(JsonUtility.ToJson(Game.State)!=afterReveal || Recording.frames.Count!=revealFrames || CanUndoStep)
                     throw new Exception("Smoke: personal undo cancelled the card reveal during its animation");
+                while (motion.IsBusy && !takenCard.enabled)
+                {
+                    if (refill.enabled) throw new Exception("Smoke: the room refilled before its old card arrived at the seat");
+                    yield return null;
+                }
+                if (!takenCard.enabled || refill.enabled)
+                    throw new Exception("Smoke: the taken card must land before the room refills");
                 while(motion.IsBusy)yield return null;
+                if (!refill.enabled) throw new Exception("Smoke: the replacement did not appear after it landed");
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
                 if(count==4) CaptureValidation(Path.Combine(output,"undo-reveal-locked.png"));
                 SaveProgress();saved=History.Autosave();string revealedRecording=JsonUtility.ToJson(saved);Resume(saved);ValidateEmbeddedActions();
@@ -1138,6 +1204,7 @@ namespace WhiteCastle
                             if(overlay.childCount!=0 || Game.State.active!=waitingPlayer || Game.Current.resources[resource]!=beforeResource+1 ||
                                 Game.Current.Get(Resource.Seal)!=beforeSeal-(resource==3?1:2) || Recording.frames.Count!=oldFrames+1 || !Game.Choices().Any(x=>x.id=="confirm"))
                                 throw new Exception("Smoke: inline exchange changed the turn or failed to apply");
+                            while(motion.IsBusy) yield return null;
                             ValidateEmbeddedActions();
                             actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_撤销").onClick.Invoke();
                             ValidateEmbeddedActions();

@@ -7,6 +7,7 @@ using UnityEngine.UI;
 public sealed class TabletopMotion : MonoBehaviour
 {
     internal const float PlaybackSpeed = 0.5f;
+    internal const float FlightDuration = 0.48f;
 
     private sealed class Flight
     {
@@ -19,6 +20,7 @@ public sealed class TabletopMotion : MonoBehaviour
         public Sprite face, back;
         public Action departed, landed;
         public bool hasDeparted;
+        public Action<float> move;
     }
 
     private readonly List<Flight> flights = new List<Flight>();
@@ -32,7 +34,7 @@ public sealed class TabletopMotion : MonoBehaviour
     public void Configure(Material uiMaterial) { layer = (RectTransform)transform; material = uiMaterial; }
 
     public void Fly(Sprite sprite, RectTransform source, RectTransform target, Vector2 size,
-        float delay = 0f, float duration = 0.48f, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false, bool pieceDepth=false)
+        float delay = 0f, float duration = FlightDuration, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false, bool pieceDepth=false)
     {
         var go = new GameObject("FlyingPiece", typeof(RectTransform), typeof(Image));
         go.transform.SetParent(transform, false);
@@ -56,6 +58,16 @@ public sealed class TabletopMotion : MonoBehaviour
         flights.Add(flight);
         if (delay <= 0f) Depart(flight);
         Render(flight, 0f);
+    }
+
+    public void SlideTo(RectTransform marker, Vector2 start, Vector2 destination)
+    {
+        void Move(float progress)
+        {
+            if (marker != null) marker.anchoredPosition = Vector2.Lerp(start, destination, progress);
+        }
+        flights.Add(new Flight { duration = FlightDuration, move = Move, landed = () => Move(1f) });
+        Move(0f);
     }
 
     public void WhenFinished(Action callback) { finished = callback; }
@@ -84,8 +96,11 @@ public sealed class TabletopMotion : MonoBehaviour
             Render(flight, progress);
             if (progress < 1f) continue;
             flights.RemoveAt(i);
-            flight.image.gameObject.SetActive(false);
-            Destroy(flight.image.gameObject);
+            if (flight.image != null)
+            {
+                flight.image.gameObject.SetActive(false);
+                Destroy(flight.image.gameObject);
+            }
             flight.landed?.Invoke();
         }
         FinishIfReady();
@@ -93,8 +108,9 @@ public sealed class TabletopMotion : MonoBehaviour
 
     private void Render(Flight flight, float progress)
     {
-        if (flight.target == null || flight.image == null) return;
         var smooth = progress * progress * (3f - 2f * progress);
+        if (flight.move != null) { flight.move(smooth); return; }
+        if (flight.target == null || flight.image == null) return;
         var target = flight.target;
         var end = (Vector2)layer.InverseTransformPoint(target.TransformPoint(target.rect.center + flight.offset));
         var right = layer.InverseTransformVector(target.TransformVector(Vector3.right));
@@ -148,7 +164,9 @@ public sealed class TabletopMotion : MonoBehaviour
     {
         foreach (var flight in flights)
         {
-            if (flight.image != null) Destroy(flight.image.gameObject);
+            if (flight.image == null) continue;
+            flight.image.gameObject.SetActive(false);
+            Destroy(flight.image.gameObject);
         }
         flights.Clear();
         finished = null;
