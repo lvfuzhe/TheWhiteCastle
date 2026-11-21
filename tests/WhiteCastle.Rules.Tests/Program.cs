@@ -396,14 +396,48 @@ foreach(bool actionFirst in new[]{true,false})
     }
     Check(Catalog.Garden(5).children[0].kind == "domain", "the same three-color Domain icon on a garden grants a Domain action");
 }
+foreach (int gardenId in new[] { 7, 8 })
 {
     var r = Ready();
-    r.State.yards[0] = 14; // White scroll.
+    var s = r.State;
+    int gardener = s.active;
+    s.gardens[1] = gardenId;
+    s.placed = true;
+    s.tasks.Add(Catalog.Do("gardener"));
+    r.Current.resources = new[] { 7, 0, 0, 4, 1, 0, 0 };
+    int coins = gardenId == 7 ? 3 : 0;
+    int seals = gardenId == 8 ? 2 : 0;
+    r.Apply("garden:1");
+    Check(r.Current.Get(Resource.Coin) == 4 + coins && r.Current.Get(Resource.Seal) == 1 + seals,
+        $"garden {gardenId} grants the printed reward on placement");
+
+    s.turn = 3 * s.players.Length - 1;
+    Check(s.bridge.Any(die => die.color == 0), "garden test has a die left on the red bridge");
+    r.Apply("confirm");
+    Check(s.phase == Phase.RoundEnd && s.active == gardener &&
+        r.Current.Get(Resource.Coin) == 4 + 2 * coins && r.Current.Get(Resource.Seal) == 1 + 2 * seals,
+        $"garden {gardenId} grants the same printed reward at round end");
+}
+foreach (bool fromGarden in new[] { false, true })
+{
+    var r = Ready();
     r.State.rooms = new[] { 101, 102, 103, 201, 207 };
     r.Current.resources[(int)Resource.Iron] = 1;
     r.State.placed = true;
-    r.State.tasks.Add(Catalog.Do("warrior"));
-    r.Apply("yard:0");
+    if (fromGarden)
+    {
+        r.State.gardens[1] = 9;
+        r.Current.resources[(int)Resource.Food] = 2;
+        r.Current.resources[(int)Resource.Iron] = 0;
+        r.State.tasks.Add(Catalog.Do("gardener"));
+        r.Apply("garden:1");
+    }
+    else
+    {
+        r.State.yards[0] = 14;
+        r.State.tasks.Add(Catalog.Do("warrior"));
+        r.Apply("yard:0");
+    }
     var scrollChoices = r.Choices().Where(c => c.id != "skip" && !c.id.StartsWith("trade:")).Select(c => c.id).ToArray();
     Check(scrollChoices.SequenceEqual(new[] { "tile:0:1", "tile:0:2", "tile:1:1", "tile:1:2", "tile:2:1", "tile:2:2", "tile:3:1", "tile:4:0" }),
         "white scroll selects exactly one light row across the five castle cards");

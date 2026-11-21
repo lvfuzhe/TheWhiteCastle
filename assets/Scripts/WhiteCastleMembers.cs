@@ -130,10 +130,11 @@ namespace WhiteCastle
                 int player = setup.active;
                 if (scenario.family == 2 && scenario.existing > 0)
                     setup.players[player].warriors[0] = scenario.location;
-                bool grantsCoins = scenario.command == "garden:1";
-                if (grantsCoins)
+                bool grantsSeals = scenario.command == "garden:1";
+                if (grantsSeals)
                 {
                     setup.gardens[1] = 8;
+                    setup.players[player].resources[(int)Resource.Seal] = 1;
                     setup.spaces[7].dice.AddRange(setup.bridge.Where(die => die.color == 0));
                     setup.bridge.RemoveAll(die => die.color == 0);
                 }
@@ -164,9 +165,10 @@ namespace WhiteCastle
                 }
 
                 int coins = Game.Current.Get(Resource.Coin);
+                int seals = Game.Current.Get(Resource.Seal);
                 InvokeTableChoice(Game.Choices().Single(choice => choice.id == scenario.command));
-                if (grantsCoins && Game.Current.Get(Resource.Coin) != coins + 3)
-                    throw new Exception("Smoke: a new gardener must grant fixed rewards immediately, even with no bridge dice");
+                if (grantsSeals && (Game.Current.Get(Resource.Seal) != seals + 2 || Game.Current.Get(Resource.Coin) != coins))
+                    throw new Exception("Smoke: the two-seal garden grants its printed reward immediately, even with no bridge dice");
                 string name = BoardMemberName(player, scenario.family, scenario.location);
                 var destination = board.Find(name).GetComponent<Image>();
                 var flying = flightLayer.GetComponentsInChildren<Image>()
@@ -183,7 +185,7 @@ namespace WhiteCastle
                 CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing);
                 while (motion.IsBusy) yield return null;
                 CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing + 1);
-                if (grantsCoins && Game.Current.Get(Resource.Coin) != coins + 3)
+                if (grantsSeals && (Game.Current.Get(Resource.Seal) != seals + 2 || Game.Current.Get(Resource.Coin) != coins))
                     throw new Exception("Smoke: a new gardener must grant its placement reward only once");
                 if (scenario.family == 1)
                 {

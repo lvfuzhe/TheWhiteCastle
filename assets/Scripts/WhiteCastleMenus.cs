@@ -815,25 +815,29 @@ namespace WhiteCastle
                     throw new Exception("Smoke: matched card actions executed automatically or lost a row");
                 foreach(var row in rows)
                 {
-                    var button=matches==1?auxiliaryChoiceButtons[row.id]:boardChoiceButtons[row.id];ValidateButtonRaycast(button);
-                    if(matches==2 && button.transform.parent!=cardRects[0]) throw new Exception("Smoke: matching action highlight is not on the triggering room card");
+                    var button=boardChoiceButtons[row.id];ValidateButtonRaycast(button);
+                    if(button.transform.parent!=cardRects[0]) throw new Exception("Smoke: matching action highlight is not on the triggering room card");
                 }
-                if(matches==2)
-                {
-                    float until=Time.realtimeSinceStartup+1.2f;
-                    while(boardChoiceButtons[rows[0].id].transform.Find("LegalGlow").GetComponent<Image>().color.a<.85f && Time.realtimeSinceStartup<until)
-                        yield return null;
-                }
+                var glow=boardChoiceButtons[rows[0].id].transform.Find("LegalGlow").GetComponent<Image>();
+                float until=Time.realtimeSinceStartup+1.2f;
+                while(glow.color.a<.85f && Time.realtimeSinceStartup<until) yield return null;
+                if(glow.color.a<.85f) throw new Exception("Smoke: the card action's highlight never becomes bright");
                 CaptureValidation(Path.Combine(output,"card-actions-"+matches+"-"+count+".png"));
+                if(matches==1 && count==2)
+                {
+                    while(glow.color.a>.5f && Time.realtimeSinceStartup<until) yield return null;
+                    if(glow.color.a>.5f) throw new Exception("Smoke: the sole card action's highlight does not pulse");
+                }
                 string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
                 InvokeTableChoice(rows.Last());while(motion.IsBusy) yield return null;ValidateEmbeddedActions();
                 if(Game.Current.Get(Resource.Iron)!=2 || Game.State.active!=player || Recording.frames.Count!=frames+1)
                     throw new Exception("Smoke: card action did not execute its reward exactly once");
                 if(matches==2)
                 {
-                    if(!auxiliaryChoiceButtons.ContainsKey("card-row:1") || boardChoiceButtons.Keys.Any(k=>k.StartsWith("card-row:")))
-                        throw new Exception("Smoke: remaining sole card action did not move to the personal bar");
-                    yield return new WaitForEndOfFrame();ValidateButtonRaycast(auxiliaryChoiceButtons["card-row:1"]);
+                    var remaining=boardChoiceButtons["card-row:1"];
+                    if(remaining.transform.parent!=cardRects[0] || boardChoiceButtons.ContainsKey(rows.Last().id))
+                        throw new Exception("Smoke: the remaining card action did not stay on the triggering room card");
+                    yield return new WaitForEndOfFrame();ValidateButtonRaycast(remaining);
                     CaptureValidation(Path.Combine(output,"card-actions-remaining-"+count+".png"));
                 }
                 Undo();yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
@@ -853,7 +857,7 @@ namespace WhiteCastle
                     throw new Exception("Smoke: all card rows must settle before the explicit turn confirmation");
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="confirm"));while(motion.IsBusy) yield return null;
                 if(Game.State.active==player) throw new Exception("Smoke: card-action turn did not advance on confirmation");
-                Debug.Log("WHITE_CASTLE_CARD_ACTIONS_OK: players="+count+"; matchingRows="+matches+"; placement, card/bar location, remaining row, undo, save/replay and confirmation");
+                Debug.Log("WHITE_CASTLE_CARD_ACTIONS_OK: players="+count+"; matchingRows="+matches+"; placement, card highlight, remaining row, undo, save/replay and confirmation");
                 ResetTableLayout();
             }
             StartGame(4,7301);
@@ -864,15 +868,15 @@ namespace WhiteCastle
             int costDie=Game.Ends().Last(d=>d.color==0).id;InvokeTableChoice(Game.Choices().Single(c=>c.id=="place:"+costDie+":0"));
             while(motion.IsBusy) yield return null;
             yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
-            if(!auxiliaryChoiceButtons.ContainsKey("card-row:1") || auxiliaryChoiceButtons.ContainsKey("card-row:0") || boardChoiceButtons.Keys.Any(k=>k.StartsWith("card-row:")))
-                throw new Exception("Smoke: an unaffordable row must leave one executable action in the personal bar");
+            if(!boardChoiceButtons.ContainsKey("card-row:1") || boardChoiceButtons.ContainsKey("card-row:0"))
+                throw new Exception("Smoke: an unaffordable row must leave one highlighted action on the card");
             string pending=JsonUtility.ToJson(Game.State);SaveProgress();var pendingSave=History.Autosave();
             if(pendingSave==null || JsonUtility.ToJson(pendingSave.frames.Last().state)!=pending)
                 throw new Exception("Smoke: compound pending card rows lost effects in JSON persistence");
             Resume(pendingSave);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:1"));
             while(motion.IsBusy) yield return null;
             yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
-            if(Game.Current.Get(Resource.Seal)!=1 || Game.Current.Get(Resource.Point)!=1 || !auxiliaryChoiceButtons.ContainsKey("card-row:0"))
+            if(Game.Current.Get(Resource.Seal)!=1 || Game.Current.Get(Resource.Point)!=1 || !boardChoiceButtons.ContainsKey("card-row:0"))
                 throw new Exception("Smoke: the card reward did not unlock its remaining payment action");
             string beforePay=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:0"));
             if(Game.Current.Get(Resource.Seal)!=0 || Game.State.tasks[0].kind!="courtier" ||

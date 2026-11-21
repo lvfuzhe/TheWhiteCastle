@@ -67,7 +67,7 @@ namespace WhiteCastle
                 Pay(Resource.Coin,4,Do("tile-any")), Pay(Resource.Coin,3,Do("gardener")),
                 Pay(Resource.Coin,3,Do("courtier")), Pay(Resource.Coin,3,Do("warrior")),
                 Pay(Resource.Coin,4,Do("domain")), Gain(Resource.Any,2),
-                Do("domain"), Gain(Resource.Coin,3), Gain(Resource.Seal,2), Do("well")
+                Gain(Resource.Coin,3), Gain(Resource.Seal,2), Do("tile-light"), Do("well")
             }[id-1].Copy();
         }
         public static Effect Yard(int tile)
