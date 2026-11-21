@@ -232,6 +232,7 @@ foreach(int count in new[]{2,3,4})
 for(int seed=1;seed<=300;seed++)
 {
     var s=Rules.NewGame(4,seed).State;
+    Check(!s.draftResources.Contains(4) && s.draftResources.Distinct().Count()==5,"five unique starting resources without the retired seal decree card");
     Check(new[]{s.roomColors[0],s.roomColors[3],s.roomColors[6]}.Distinct().Count()==3,"diamond slots one of each color");
     for(int room=0;room<5;room++)
     {int start=room<3?room*3:9+(room-3)*2;Check(s.roomColors.Skip(start).Take(room<3?3:2).Distinct().Count()>=2,"room has at least two colors");}

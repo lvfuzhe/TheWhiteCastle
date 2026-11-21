@@ -54,6 +54,7 @@ namespace WhiteCastle
             SetupDieTiles(s);
             s.daimyo=1+Next(s,9);
             var resources=Enumerable.Range(1,9).ToList();Shuffle(s,resources);
+            resources.Remove(4); // Keep the card ID and effects available for older saved matches.
             var actions=Enumerable.Range(0,9).Select(i=>301+i%3).ToList();Shuffle(s,actions);
             for(int i=0;i<s.draftResources.Length;i++) { s.draftResources[i]=resources[i];s.draftActions[i]=actions[i]; }
             for(int i=0;i<5;i++) s.spaces.Add(new Space { id=i,name=(i<3?"一层房间 ":"二层房间 ")+(i<3?i+1:i-2),value=i<3?3:4 });

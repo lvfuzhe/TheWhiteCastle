@@ -306,19 +306,27 @@ namespace WhiteCastle
         }
         IEnumerator SmokeStartingLanterns(string output)
         {
-            // Exercise real buttons for all nine cards, after an earlier draft slot was removed.
-            // In particular #1/#4/#7 must produce two visible cards, not merely two rule effects.
+            // Exercise the current draft pool and a saved draft containing the retired card.
             for(int resource=1;resource<=9;resource++)
             {
+                bool retiredCard=resource==4;
                 int seed;
                 for(seed=1;seed<1000;seed++)
                 {
                     var setup=Rules.NewGame(4,seed).State;int secondPlayer=setup.order[2];
                     bool top=secondPlayer==1 || secondPlayer==2;
-                    if(setup.draftResources[4]==resource && top==(resource%2==1)) break;
+                    if((retiredCard || setup.draftResources[4]==resource) && top==(resource%2==1)) break;
                 }
                 if(seed==1000) throw new Exception("Smoke: unable to prepare starting resource "+resource);
                 StartGame(4,seed);
+                if(retiredCard)
+                {
+                    var setup=Game.State.Copy();
+                    setup.draftResources[4]=resource;
+                    var savedDraft=new Match();
+                    History.Append(savedDraft,setup,"Legacy starting resource draft");
+                    Resume(savedDraft);
+                }
                 if(resource%2==0) seats[Game.State.order[2]].localScale*=.75f;
                 int first=Game.State.active;
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="draft:0"));
