@@ -149,7 +149,7 @@ foreach(bool reverse in new[]{false,true})
 {
     var rules=CastleRows(new[]{0,0,1},101,0);
     Check(rules.Choices().Where(c=>c.id.StartsWith("card-row:")).Select(c=>c.id).SequenceEqual(new[]{"card-row:1"}),"unaffordable payment row does not count as executable");
-    rules.Apply("card-row:1");rules.Apply("effect:0");rules.Apply("effect:0");
+    rules.Apply("card-row:1");
     Check(rules.Current.Get(Resource.Seal)==1 && rules.Choices().Any(c=>c.id=="card-row:0"),"earlier reward can unlock the remaining payment row");
     rules.Apply("card-row:0");
     Check(rules.Current.Get(Resource.Seal)==0 && rules.State.tasks[0].kind=="courtier","selecting a payment row pays once and starts its member action");Drain(rules);
@@ -254,12 +254,65 @@ for(int seed=1;seed<=300;seed++)
     Check(!r.Choices().Any(x=>x.id=="trade:0"),"resource needs two seals");
     p.resources[4]=2;p.resources[0]=7;
     Check(!r.Choices().Any(x=>x.id=="trade:0"),"resource cap");
+    p.resources[4]=4;
     s.tasks.Add(Catalog.Gain(Resource.Seal,4));s.tasks.Add(Catalog.Gain(Resource.Iron,20));s.tasks.Add(Catalog.Gain(Resource.Influence,11));
     // Applying an exchange pumps forced rewards until the season checkpoint.
-    r.Apply("trade:1");Check(p.Get(Resource.Iron)==7,"gain caps resource");
+    r.Apply("trade:1");
+    Check(p.Get(Resource.Seal)==2 && r.Choices().Any(c=>c.id=="claim-seals"),"overflow waits for a seal claim");
+    r.Apply("claim-seals");Check(p.Get(Resource.Iron)==7 && p.Get(Resource.Seal)==5,"gain caps resource");
     Check(p.Get(Resource.Influence)==5,"season stops before checkpoint");
-    r.Apply("cross");Check(p.Get(Resource.Influence)==10,"cross season then pause");
-    r.Apply("stop");Check(p.Get(Resource.Influence)==10,"decline remaining influence");
+    Check(r.Choices().Any(c=>c.id=="cross"),"paying to cross has an explicit choice");
+    r.Apply("cross");Check(p.Get(Resource.Influence)==10 && p.Get(Resource.Seal)==4,"cross season, pay once, then pause");
+    r.Apply("stop");Check(p.Get(Resource.Influence)==10 && p.Get(Resource.Seal)==4,"decline remaining influence without paying");
+}
+foreach (int seals in new[] { 3, 4, 5 })
+{
+    var rules = Ready();
+    rules.State.placed = true;
+    rules.State.yards[0] = 11; // Well.
+    rules.State.well = new[] { 0, 4 };
+    rules.Current.resources = new[] { 0, 4, 0, 0, seals, 0, 0 };
+    rules.State.tasks.Add(Catalog.Do("warrior"));
+    rules.Apply("yard:0");
+    Check(rules.Current.Get(Resource.Iron) == 4 && rules.Current.Get(Resource.Coin) == 1, "fixed well rewards settle on deployment");
+    Check(rules.Choices().Any(c => c.id == "claim-seals") == (seals == 5), "seal button only appears when the reward would overflow");
+    if (seals == 5)
+    {
+        var restored = new Rules(rules.State, resume: true);
+        restored.Apply("claim-seals");
+        Check(restored.Current.Get(Resource.Seal) == 5 && restored.Choices().Any(c => c.id == "confirm"), "claim at capacity discards the excess and settles");
+        rules.Apply("trade:3");
+    }
+    Check(rules.Current.Get(Resource.Seal) == Math.Min(5, seals + 1) && rules.Choices().Any(c => c.id == "confirm"),
+        "seals that fit, including after an exchange, are claimed automatically");
+}
+{
+    var rules = Ready();
+    var player = rules.Current;
+    player.resources = new[] { 0, 0, 0, 0, 5, 0, 4 };
+    rules.State.placed = true;
+    rules.State.tasks.Add(Catalog.All(Catalog.Gain(Resource.Seal), Catalog.Gain(Resource.Coin, 2), Catalog.Gain(Resource.Influence, 2)));
+    rules = new Rules(rules.State, resume: true);
+    Check(rules.Current.Get(Resource.Coin) == 2 && rules.Current.Get(Resource.Influence) == 5 &&
+        rules.Current.Get(Resource.Seal) == 5 && rules.Choices().Any(c => c.id == "cross"),
+        "grouped rewards advance the heron and pause before charging for the checkpoint");
+    rules.Apply("cross");
+    Check(rules.Current.Get(Resource.Influence) == 6 && rules.Current.Get(Resource.Seal) == 5 && rules.Choices().Any(c => c.id == "confirm"),
+        "the crossing opens space for the pending seal");
+}
+{
+    var rules = Ready();
+    rules.State.rooms[0] = 101;
+    rules.State.gardens[0] = 1; // Pay four coins to activate a castle row of any color.
+    rules.State.placed = true;
+    rules.State.tasks.Add(Catalog.Do("gardener"));
+    rules.Current.resources = new[] { 7, 0, 0, 4, 1, 0, 0 };
+    rules.Apply("garden:0");
+    Check(rules.Choices().Any(c => c.id == "tile:0:0") && !rules.Choices().Any(c => c.id == "pay") &&
+        rules.Current.Get(Resource.Coin) == 4, "the paid garden offers castle rows directly before charging");
+    rules.Apply("tile:0:0");
+    Check(rules.Current.Get(Resource.Coin) == 0 && rules.Current.Get(Resource.Seal) == 0 &&
+        rules.State.tasks.Single().kind == "courtier", "one selection pays both printed costs and starts its row action");
 }
 {
     var r=Ready();var p=r.Current;var s=r.State;p.resources[3]=30;p.resources[2]=7;

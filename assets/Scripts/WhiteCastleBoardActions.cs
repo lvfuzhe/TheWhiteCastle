@@ -22,7 +22,8 @@ namespace WhiteCastle
             string id=choice.id;
             if(id.StartsWith("card-row:")) return Game.Choices().Count(c=>c.id.StartsWith("card-row:"))==1;
             if(id=="pay") return !IsBoardEffect(Game.State.tasks[0]);
-            if(id=="skip" || id=="stop" || id=="cross" || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
+            if(id=="skip" || id=="stop" || id=="cross" || id=="claim-seals" ||
+                id.StartsWith("skip-effect:") || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
             return id.StartsWith("effect:") && !IsBoardEffect(Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
         }
         Button BoardAction(Choice choice,RectTransform parent,Vector2 position,Vector2 size)
@@ -103,7 +104,7 @@ namespace WhiteCastle
         }
         void InvokeTableChoice(Choice choice)
         {
-            if(choice.id.StartsWith("trade:")!=freeActionsShown && (choice.id.StartsWith("trade:") || IsAuxiliaryChoice(choice)))
+            if(!auxiliaryChoiceButtons.ContainsKey(choice.id) && (choice.id.StartsWith("trade:") || IsAuxiliaryChoice(choice)))
                 auxiliaryChoiceButtons["free-toggle"].onClick.Invoke();
             if(choice.id.StartsWith("place:"))
             {
@@ -144,10 +145,6 @@ namespace WhiteCastle
                     BoardAction(choice,board,BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));break;
                 case "light":
                     var target=cardRects[10+player];BoardAction(choice,target,Vector2.zero,target.sizeDelta);break;
-                default:
-                    if(effect.kind.StartsWith("tile-"))
-                        for(int room=0;room<5;room++) BoardAction(choice,cardRects[room],Vector2.zero,cardRects[room].sizeDelta);
-                    break;
             }
         }
         void RefreshBoardActions(List<Choice> choices)
@@ -180,9 +177,10 @@ namespace WhiteCastle
                     case "favor":
                         index=int.Parse(parts[1]);
                         BoardAction(choice,board,BoardPoint(765,226)+BoardSizeMm((index-1)*CardHeightMm/3,0),BoardSizeMm(CardHeightMm/3,CardWidthMm));break;
-                    case "tile":
-                        index=int.Parse(parts[1]);
-                        CardRowAction(choice,cardRects[index],int.Parse(parts[2]),Catalog.Cards[s.rooms[index]].rows.Length);break;
+                    case "tile": case "effect-tile":
+                        int roomPart=parts.Length-2;
+                        index=int.Parse(parts[roomPart]);
+                        CardRowAction(choice,cardRects[index],int.Parse(parts[roomPart+1]),Catalog.Cards[s.rooms[index]].rows.Length);break;
                     case "light":
                         int cardId=s.tasks[0].arg>0?s.tasks[0].arg:s.players[player].actionCard;
                         int room=Array.IndexOf(s.rooms,cardId);var target=cardRects[room>=0?room:10+player];

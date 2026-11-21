@@ -10,8 +10,9 @@ namespace WhiteCastle
         public State State { get; private set; }
         public Player Current { get { return State.players[State.active]; } }
         public const int LastInfluenceSpace = 20;
+        const int SealLimit = 5;
 
-        public Rules(State state)
+        public Rules(State state, bool resume = false)
         {
             Validate(state);
             State = state.Copy();
@@ -22,6 +23,7 @@ namespace WhiteCastle
                     if(player.Get(Resource.Influence) >= 15) player.resources[(int)Resource.Influence]--;
                 State.version = 2;
             }
+            if (resume && State.tasks.Count > 0) Pump();
         }
         public static Rules NewGame(int count, int seed, string[] names = null)
         {
@@ -176,14 +178,29 @@ namespace WhiteCastle
                     options.Add(new Choice(task.amount==0?"principal:gardener":"principal:warrior",task.amount==0?"园丁行动":"武士行动"));
                     break;
                 case "gain":
+                    if(task.arg==(int)Resource.Seal)
+                    {
+                        add("claim-seals","领取 "+task.amount+" 大名印",null,-1);
+                        return;
+                    }
                     for(int i=0;i<3;i++) if(p.resources[i]<7) add("resource:"+i,"获得 1 "+Catalog.ResourceName((Resource)i),null,-1);
                     if(options.Count==0) add("skip","资源已满",null,-1);
                     return;
                 case "order":
-                    for(int i=0;i<task.children.Count;i++) add("effect:"+i,Catalog.Describe(task.children[i]),null,-1);
+                    for(int i=0;i<task.children.Count;i++)
+                    {
+                        var child=task.children[i];
+                        if(CastleTileEffect(child)!=null)
+                        {
+                            if(!AddTileChoices(options,child,"effect-tile:"+i))
+                                add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
+                        }
+                        else add("effect:"+i,Catalog.Describe(child),null,-1);
+                    }
                     return;
                 case "pay":
-                    if(p.resources[task.arg]>=task.amount) add("pay",Catalog.Describe(task),null,-1);
+                    if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
+                    else if(p.resources[task.arg]>=task.amount) add("pay",Catalog.Describe(task),null,-1);
                     break;
                 case "influence":
                     int price=InfluenceCrossingCost(p.Get(Resource.Influence));
@@ -231,26 +248,43 @@ namespace WhiteCastle
                     for(int i=0;i<3;i++) if(s.favorOwners[i]<0) add("favor:"+i,"大名恩惠 "+(i+1)+" · "+Catalog.Describe(favors[i]),Catalog.DaimyoAsset(s.daimyo),i);
                     break;
                 default:
-                    if(task.kind.StartsWith("tile-"))
-                    {
-                        for(int room=0;room<5;room++)
-                        {
-                            var ca=Catalog.Cards[s.rooms[room]];
-                            int tile=room<3?room*3:9+(room-3)*2;
-                            for(int row=0;row<ca.rows.Length;row++)
-                            {
-                                int color=s.roomColors[tile+row];
-                                var effect=ca.rows[row];
-                                bool eligible=task.kind=="tile-light"?row!=ca.darkRow:
-                                    task.kind=="tile-any" || task.kind=="tile-"+Catalog.Colors[color];
-                                if(eligible && (effect.kind!="pay" || p.resources[effect.arg]>=effect.amount))
-                                    add("tile:"+room+":"+row,"房间 "+(room+1)+" · "+Catalog.Describe(effect),ca.Asset,room);
-                            }
-                        }
-                    }
+                    if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
                     break;
             }
             options.Add(new Choice("skip","放弃这项行动"));
+        }
+        static Effect CastleTileEffect(Effect effect)
+        {
+            var selection = effect.kind == "pay" ? effect.children[0] : effect;
+            return selection.kind.StartsWith("tile-") && selection.kind != "tile-color" ? selection : null;
+        }
+        bool AddTileChoices(List<Choice> options, Effect source, string command)
+        {
+            if (source.kind == "pay" && Current.resources[source.arg] < source.amount) return false;
+            int initialCount = options.Count;
+            string kind = CastleTileEffect(source).kind;
+            for (int room = 0; room < State.rooms.Length; room++)
+            {
+                var card = Catalog.Cards[State.rooms[room]];
+                int firstTile = room < 3 ? room * 3 : 9 + (room - 3) * 2;
+                for (int row = 0; row < card.rows.Length; row++)
+                {
+                    var effect = card.rows[row];
+                    int color = State.roomColors[firstTile + row];
+                    bool eligible = kind == "tile-light" ? row != card.darkRow :
+                        kind == "tile-any" || kind == "tile-" + Catalog.Colors[color];
+                    if (!eligible) continue;
+                    if (effect.kind == "pay")
+                    {
+                        int remaining = Current.resources[effect.arg];
+                        if (source.kind == "pay" && source.arg == effect.arg) remaining -= source.amount;
+                        if (remaining < effect.amount) continue;
+                    }
+                    options.Add(new Choice(command + ":" + room + ":" + row,
+                        "房间 " + (room + 1) + " · " + Catalog.Describe(effect), card.Asset, room));
+                }
+            }
+            return options.Count > initialCount;
         }
         public void Apply(string id)
         {
@@ -321,9 +355,14 @@ namespace WhiteCastle
                     else Push(action);
                     break;
                 case "resource": Gain((Resource)int.Parse(a[1]),1);if(task.amount>1) Push(new Effect("gain",task.amount-1,(int)Resource.Any));break;
+                case "claim-seals": Gain(Resource.Seal,task.amount);break;
                 case "effect":
                     int index=int.Parse(a[1]);var chosen=task.children[index];task.children.RemoveAt(index);
                     if(task.children.Count>0) Push(task);Push(chosen);break;
+                case "skip-effect":
+                    task.children.RemoveAt(int.Parse(a[1]));
+                    if(task.children.Count>0) Push(task);
+                    break;
                 case "pay": p.resources[task.arg]-=task.amount;Push(task.children[0]);break;
                 case "cross":
                     p.resources[4]-=InfluenceCrossingCost(p.Get(Resource.Influence));
@@ -366,10 +405,30 @@ namespace WhiteCastle
                 case "light": Push(Catalog.Cards[task.arg>0?task.arg:p.actionCard].rows[int.Parse(a[1])]);break;
                 case "favor":
                     int favor=int.Parse(a[1]);s.favorOwners[favor]=s.active;Push(Catalog.Favors(s.daimyo)[favor]);break;
-                case "tile": Push(Catalog.Cards[s.rooms[int.Parse(a[1])]].rows[int.Parse(a[2])]);break;
+                case "effect-tile":
+                    int selectedIndex = int.Parse(a[1]);
+                    var source = task.children[selectedIndex];
+                    task.children.RemoveAt(selectedIndex);
+                    if(task.children.Count>0) Push(task);
+                    SelectTileRow(source, int.Parse(a[2]), int.Parse(a[3]));
+                    break;
+                case "tile":
+                    SelectTileRow(task, int.Parse(a[1]), int.Parse(a[2]));
+                    break;
                 case "principal": Push(Catalog.Do(a[1]));break;
                 default: throw new InvalidOperationException(id);
             }
+        }
+        void SelectTileRow(Effect source, int room, int row)
+        {
+            if (source.kind == "pay") Current.resources[source.arg] -= source.amount;
+            var effect = Catalog.Cards[State.rooms[room]].rows[row];
+            if (effect.kind == "pay")
+            {
+                Current.resources[effect.arg] -= effect.amount;
+                effect = effect.children[0];
+            }
+            Push(effect);
         }
         public static int Floor(int room) { return room<=0?0:room<=3?1:room<=5?2:3; }
         public static string RoomName(int room) { return room==0?"城门":room==6?"大名房间":room<=3?"一层房间 "+room:"二层房间 "+(room-3); }
@@ -395,15 +454,53 @@ namespace WhiteCastle
         }
         void Gain(Resource r,int amount)
         {
-            int cap=r<=Resource.Pearl?7:r==Resource.Seal?5:r==Resource.Influence?LastInfluenceSpace:int.MaxValue;
+            int cap=r<=Resource.Pearl?7:r==Resource.Seal?SealLimit:r==Resource.Influence?LastInfluenceSpace:int.MaxValue;
             Current.resources[(int)r]=Math.Min(cap,Current.resources[(int)r]+amount);
             if(r==Resource.Influence && amount>0) Current.influenceStamp=++State.stamp;
         }
         void Push(Effect effect) { State.tasks.Insert(0,effect.Copy()); }
         void PushSequence(IEnumerable<Effect> effects) { foreach(var e in effects.Reverse()) Push(e); }
+        IEnumerable<Effect> ExpandRewards(Effect effect)
+        {
+            switch (effect.kind)
+            {
+                case "all": return effect.children.SelectMany(ExpandRewards);
+                case "garden-repeat": return ExpandRewards(Catalog.Garden(State.gardens[effect.arg]));
+                case "lantern": return Current.lantern.SelectMany(ExpandRewards);
+                case "well": return new[] { Catalog.Gain(Resource.Seal), WellTile(0), WellTile(1) };
+                default: return new[] { effect };
+            }
+        }
+        void SettleRewardGroup(Effect group)
+        {
+            var choices = new List<Effect>();
+            int seals = 0, influence = 0, resourcesToChoose = 0;
+            foreach (var reward in group.children.SelectMany(ExpandRewards))
+            {
+                if (reward.kind != "gain")
+                    choices.Add(reward);
+                else if (reward.arg == (int)Resource.Any)
+                    resourcesToChoose += reward.amount;
+                else if (reward.arg == (int)Resource.Seal)
+                    seals += reward.amount;
+                else if (reward.arg == (int)Resource.Influence)
+                    influence += reward.amount;
+                else
+                    Gain((Resource)reward.arg, reward.amount);
+            }
+            if (resourcesToChoose > 0) choices.Add(Catalog.Gain(Resource.Any, resourcesToChoose));
+            if (choices.Count == 1) Push(choices[0]);
+            else if (choices.Count > 1) Push(new Effect("order", 1, 0, choices.ToArray()));
+            var sealReward = seals > 0 ? Catalog.Gain(Resource.Seal, seals) : null;
+            bool sealsFit = Current.Get(Resource.Seal) + seals <= SealLimit;
+            // A paid crossing can make space for a reward that would otherwise overflow.
+            if (sealReward != null && !sealsFit) Push(sealReward);
+            if (influence > 0) Push(Catalog.Gain(Resource.Influence, influence));
+            if (sealReward != null && sealsFit) Push(sealReward);
+        }
         void Pump()
         {
-            // Only forced effects execute automatically; optional and ordered effects stay reviewable.
+            // Fixed rewards settle immediately. Pause for resource choices, seal overflow, or a paid crossing.
             for(int guard=0;guard<512;guard++)
             {
                 if(State.tasks.Count==0)
@@ -417,6 +514,7 @@ namespace WhiteCastle
                     case "gain":
                         if(task.arg==(int)Resource.Any) forced=false;
                         else if(task.arg==(int)Resource.Influence) { State.tasks[0]=new Effect("influence",task.amount);continue; }
+                        else if(task.arg==(int)Resource.Seal && Current.Get(Resource.Seal)+task.amount>SealLimit) forced=false;
                         else Gain((Resource)task.arg,task.amount);
                         break;
                     case "influence":
@@ -426,10 +524,16 @@ namespace WhiteCastle
                         Gain(Resource.Influence,1);task.amount--;
                         if(task.amount>0) continue;
                         break;
+                    case "order":
+                        // Older saves may still have fixed rewards waiting in an order menu.
+                        if (!task.children.Any(child => child.kind == "all" || child.kind == "lantern" ||
+                            child.kind == "well" || child.kind == "garden-repeat" ||
+                            child.kind == "gain" && child.arg != (int)Resource.Any))
+                            return;
+                        goto case "all";
                     case "all":
                         State.tasks.RemoveAt(0);
-                        if(task.children.Count>1) Push(new Effect("order",1,0,task.children.ToArray()));
-                        else if(task.children.Count==1) Push(task.children[0]);continue;
+                        SettleRewardGroup(task);continue;
                     case "sequence": State.tasks.RemoveAt(0);PushSequence(task.children);continue;
                     case "lantern":
                         State.tasks.RemoveAt(0);Push(new Effect("all",1,0,Current.lantern.ToArray()));continue;

@@ -53,7 +53,8 @@ namespace WhiteCastle
             var s=Game.State;
             if(IsReplay) {RefreshReplayPanel();return;}
             RefreshActionButtons(actions,s.active,choices);
-            var auxiliary=choices.Where(IsAuxiliaryChoice).Where(c=>c.id.StartsWith("trade:")==freeActionsShown).ToList();
+            var auxiliary=choices.Where(IsAuxiliaryChoice)
+                .Where(c=>c.id.StartsWith("trade:")==freeActionsShown || c.id=="claim-seals" || c.id=="cross").ToList();
             var items=new List<Tuple<string,string,Action>>();
             if(!freeActionsShown && choices.Any(x=>x.id.StartsWith("draft:"))) items.Add(Tuple.Create("draft-toggle",draftShown?"隐藏起始选牌":"显示起始选牌",(Action)(()=>{draftShown=!draftShown;Refresh();})));
             foreach(var choice in auxiliary)
@@ -385,6 +386,7 @@ namespace WhiteCastle
             yield return SmokeMemberLandings(ready);
             yield return SmokeFiveIronYard(ready);
             yield return SmokeYardScrollAndTrack(ready, output);
+            yield return SmokeAutomaticRewards(ready);
             var scenarios=new[]{Catalog.Do("principal-choice"),Catalog.Do("gardener"),Catalog.Do("warrior"),Catalog.Do("courtier"),
                 Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"),Catalog.Pay(Resource.Seal,1,Catalog.Do("courtier")),
                 new Effect("order",1,0,Catalog.All(Catalog.Gain(Resource.Seal),Catalog.Do("courtier")),Catalog.Do("domain"),Catalog.Do("light"),Catalog.Do("favor"),Catalog.Do("tile-any"))};
@@ -448,6 +450,57 @@ namespace WhiteCastle
                 ValidateEmbeddedActions();Debug.Log("WHITE_CASTLE_WORKSTATION_OK: "+scenarios[scenario].kind+"; command="+choice.id);
             }
             ResetTableLayout();
+        }
+        IEnumerator SmokeAutomaticRewards(State ready)
+        {
+            var setup = ready.Copy();
+            setup.placed = true;
+            setup.gardens[0] = 1;
+            setup.rooms[3] = 202; // Light row advances the heron.
+            setup.tasks.Add(Catalog.Do("gardener"));
+            setup.players[setup.active].resources = new[] { 7, 4, 0, 4, 5, 0, 4 };
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Automatic reward validation");
+            selectedDie = selectedCourtier = -1;
+            BuildTable();
+            Refresh();
+            InvokeTableChoice(Game.Choices().Single(c => c.id == "garden:0"));
+            while(motion.IsBusy) yield return null;
+            yield return new WaitForEndOfFrame();
+            var row = boardChoiceButtons["tile:3:1"];
+            if (row.transform.parent != cardRects[3] || boardChoiceButtons.ContainsKey("pay"))
+                throw new Exception("Smoke: a paid any-color tile must open castle workstations directly");
+            ValidateButtonRaycast(row);
+            row.onClick.Invoke();
+            yield return new WaitForEndOfFrame();
+            if (Game.Current.Get(Resource.Coin) != 0 || Game.Current.Get(Resource.Influence) != 5 ||
+                Game.Current.Get(Resource.Seal) != 5)
+                throw new Exception("Smoke: the row must execute on one tap and leave the crossing unpaid");
+            ValidateButtonRaycast(auxiliaryChoiceButtons["cross"]);
+            auxiliaryChoiceButtons["cross"].onClick.Invoke();
+            if (Game.Current.Get(Resource.Influence) != 6 || Game.Current.Get(Resource.Seal) != 4)
+                throw new Exception("Smoke: the crossing button must charge once and advance the heron");
+
+            setup.tasks.Clear();
+            setup.tasks.Add(Catalog.Do("warrior"));
+            setup.yards[0] = 11;
+            setup.well = new[] { 0, 4 };
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Seal overflow validation");
+            Refresh();
+            InvokeTableChoice(Game.Choices().Single(c => c.id == "yard:0"));
+            while(motion.IsBusy) yield return null;
+            yield return new WaitForEndOfFrame();
+            if (Game.Current.Get(Resource.Coin) != 5 || Game.Current.Get(Resource.Iron) != 4 ||
+                Game.Choices().Any(c => c.id == "confirm"))
+                throw new Exception("Smoke: the well must grant fixed rewards while seal overflow awaits a decision");
+            ValidateButtonRaycast(auxiliaryChoiceButtons["claim-seals"]);
+            auxiliaryChoiceButtons["claim-seals"].onClick.Invoke();
+            if (Game.Current.Get(Resource.Seal) != 5 || !Game.Choices().Any(c => c.id == "confirm"))
+                throw new Exception("Smoke: the claim button must settle the final reward within capacity");
+            Debug.Log("WHITE_CASTLE_AUTOMATIC_REWARDS_OK");
         }
         IEnumerator SmokeFiveIronYard(State ready)
         {
@@ -734,8 +787,6 @@ namespace WhiteCastle
             if(pendingSave==null || JsonUtility.ToJson(pendingSave.frames.Last().state)!=pending)
                 throw new Exception("Smoke: compound pending card rows lost effects in JSON persistence");
             Resume(pendingSave);InvokeTableChoice(Game.Choices().Single(c=>c.id=="card-row:1"));
-            for(int step=0;Game.State.tasks.Count>0 && Game.State.tasks[0].kind=="order" && step<10;step++)
-                InvokeTableChoice(Game.Choices().First(c=>c.id.StartsWith("effect:")));
             yield return new WaitForEndOfFrame();ValidateEmbeddedActions();
             if(Game.Current.Get(Resource.Seal)!=1 || Game.Current.Get(Resource.Point)!=1 || !auxiliaryChoiceButtons.ContainsKey("card-row:0"))
                 throw new Exception("Smoke: the card reward did not unlock its remaining payment action");

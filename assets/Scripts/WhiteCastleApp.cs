@@ -207,7 +207,7 @@ namespace WhiteCastle
         }
         void Resume(Match saved)
         {
-            Recording=saved;Game=new Rules(saved.frames[saved.frames.Count-1].state);replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();
+            Recording=saved;Game=new Rules(saved.frames[saved.frames.Count-1].state,resume:true);replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();
         }
         void BuildTable()
         {
