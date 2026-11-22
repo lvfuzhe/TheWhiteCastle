@@ -107,7 +107,7 @@ namespace WhiteCastle
             Clear(overlay);foreach(var g in gestures) g.SetInputSuspended(IsReplay);
             if (Game == null || !table.gameObject.activeSelf) return;
             // Escape can close the overlay mid-flight. Keep the landing views until the pieces arrive.
-            if (motion.IsBusy) motion.WhenFinished(Refresh);
+            if (motion.IsBusy) motion.WhenFinished(!IsReplay && Game.State.phase == Phase.Finished ? (Action)ShowScores : Refresh);
             else Refresh();
         }
         void ShowSettings()
@@ -395,6 +395,8 @@ namespace WhiteCastle
             if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: workstation setup draft did not finish");
             var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
             yield return SmokeMemberLandings(ready);
+            yield return SmokeCourtierLayout(ready);
+            yield return SmokeRoundAndOrder(ready);
             yield return SmokeFiveIronYard(ready);
             yield return SmokeYardScrollAndTrack(ready, output);
             yield return SmokeAutomaticRewards(ready);
@@ -473,6 +475,43 @@ namespace WhiteCastle
                 ValidateEmbeddedActions();Debug.Log("WHITE_CASTLE_WORKSTATION_OK: "+scenarios[scenario].kind+"; command="+choice.id);
             }
             ResetTableLayout();
+        }
+        IEnumerator SmokeRoundAndOrder(State ready)
+        {
+            var setup = ready.Copy();
+            setup.placed = true;
+            setup.turn = 3 * setup.players.Length - 1;
+            for (int position = 0; position < setup.order.Length; position++)
+            {
+                var player = setup.players[setup.order[position]];
+                player.resources[(int)Resource.Influence] = position;
+            }
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Round and turn-order validation");
+            BuildTable(); Refresh();
+            var roundStart = BoardArtworkPoint(2097, 40);
+            var roundEnd = BoardArtworkPoint(2097, 97.5f);
+            var round = (RectTransform)board.Find("RoundMarker");
+            if (Vector2.Distance(round.anchoredPosition, roundStart) > .1f)
+                throw new Exception("Smoke: the round marker must start over the first numeral at the upper right");
+            var starts = Enumerable.Range(0, setup.order.Length)
+                .Select(i => ((RectTransform)board.Find("TurnOrder_" + i)).anchoredPosition).ToArray();
+            InvokeTableChoice(Game.Choices().Single(choice => choice.id == "confirm"));
+            round = (RectTransform)board.Find("RoundMarker");
+            var leader = (RectTransform)board.Find("TurnOrder_0");
+            if (!motion.IsBusy || Game.State.round != 2 || Vector2.Distance(round.anchoredPosition, roundStart) > .1f ||
+                leader.anchoredPosition != starts.Last() || leader.GetComponent<Image>().sprite !=
+                    Sprite("Bga/components/base/pieces/heron-" + Catalog.PlayerColors[setup.order.Last()]))
+                throw new Exception("Smoke: the new leader must start at its previous slot while the round marker is still on I");
+            do { yield return null; } while (motion.IsBusy && Vector2.Distance(leader.anchoredPosition, starts.Last()) < .01f);
+            if (!motion.IsBusy || Vector2.Distance(leader.anchoredPosition, starts[0]) < .01f ||
+                Vector2.Distance(round.anchoredPosition, RoundMarkerPoint(1)) < .001f)
+                throw new Exception("Smoke: both round and order markers must move during the transition");
+            while (motion.IsBusy) yield return null;
+            if (leader.anchoredPosition != starts[0] || Vector2.Distance(round.anchoredPosition, roundEnd) > .1f)
+                throw new Exception("Smoke: the new round and leader must land in their printed slots");
+            Debug.Log("WHITE_CASTLE_ROUND_ORDER_OK: round numeral and changing seat order move together");
         }
         IEnumerator SmokeAutomaticRewards(State ready)
         {

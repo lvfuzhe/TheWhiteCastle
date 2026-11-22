@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using TMPro;
@@ -43,11 +44,6 @@ namespace WhiteCastle
 
         Vector2 BoardMemberPoint(int player, int family, int location)
         {
-            if (family == 0)
-            {
-                var point = CourtierPiecePoint(location, player);
-                return BoardPoint(point.x, point.y);
-            }
             if (family == 1)
             {
                 var owners = Enumerable.Range(0, Game.State.players.Length)
@@ -59,16 +55,88 @@ namespace WhiteCastle
             return WarriorPiecePoint(location, player);
         }
 
+        // Room edges in the archived BGA layout's 900 x 460 coordinate system.
+        static readonly int[] CourtierAreaRight = { 686, 485, 681, 879, 523, 719, 622 };
+        static readonly int[] CourtierAreaBottom = { 460, 385, 385, 385, 286, 286, 188 };
+        static string CourtierName(int player, int piece) => $"Courtier_{player}_{piece}";
+
+        IEnumerable<(int player, int piece, Vector2 point, Vector2 size)> CourtierLayout(State state, int room)
+        {
+            var pieces = state.players.SelectMany((player, index) => player.courtiers
+                .Select((location, piece) => (player: index, piece, location))).Where(p => p.location == room).ToArray();
+            if (pieces.Length == 0) yield break;
+
+            float left = room == 0 || room == 6
+                ? BoardArtworkPoint((CourtierAreaRight[room] - 100) * 2.5f, 0).x
+                : BoardPoint(roomPoints[room-1].x, 0).x + BoardSizeMm(CardWidthMm / 2, 0).x;
+            float right = BoardArtworkPoint(CourtierAreaRight[room] * 2.5f, 0).x;
+            float bottom = BoardArtworkPoint(0, (CourtierAreaBottom[room] - (room == 0 || room == 6 ? 8 : 4)) * 2.5f).y;
+            const float inset = 3f, gap = 2f;
+            int columns = Math.Min(pieces.Length, room == 0 || room == 6 ? 5 : pieces.Length > 8 ? 3 : 2);
+            int rows = (pieces.Length + columns - 1) / columns;
+            float height = BoardArtworkSize(new Vector2(0, room == 0 || room == 6 ? 140f : 215f)).y;
+            float scale = Mathf.Min(1f, (right - left - 2 * inset - (columns - 1) * gap) / (columns * 19f),
+                (height - (rows - 1) * gap) / (rows * 27f));
+            var size = new Vector2(19, 27) * scale;
+            for (int i = 0; i < pieces.Length; i++)
+            {
+                int row = i / columns, col = i % columns;
+                int inRow = Math.Min(columns, pieces.Length - row * columns);
+                var point = new Vector2((left + right) * .5f + (col - (inRow - 1) * .5f) * (size.x + gap),
+                    bottom + size.y * .5f + row * (size.y + gap));
+                yield return (pieces[i].player, pieces[i].piece, point, size);
+            }
+        }
+
+        void RenderCourtiers(State state)
+        {
+            for (int room = 0; room <= 6; room++)
+                foreach (var piece in CourtierLayout(state, room))
+                    MemberPiece(board, CourtierName(piece.player, piece.piece), piece.player, 0, piece.point, piece.size);
+        }
+
+        void AnimateCourtiers(State old)
+        {
+            int active = old.active;
+            if (old.players[active].courtiers.SequenceEqual(Game.State.players[active].courtiers)) return;
+            var previous = Enumerable.Range(0, 7).SelectMany(room => CourtierLayout(old, room))
+                .ToDictionary(piece => (piece.player, piece.piece));
+            int reserve = old.players[active].courtiers.Count(room => room >= 0);
+            foreach (var piece in Enumerable.Range(0, 7).SelectMany(room => CourtierLayout(Game.State, room)))
+            {
+                var target = (RectTransform)board.Find(CourtierName(piece.player, piece.piece));
+                bool deployed = previous.TryGetValue((piece.player, piece.piece), out var origin);
+                bool moved = piece.player == active && old.players[active].courtiers[piece.piece] != Game.State.players[active].courtiers[piece.piece];
+                if (!moved)
+                {
+                    if (origin.point != piece.point || origin.size != piece.size)
+                        motion.SlideTo(target, origin.point, piece.point, fromSize: origin.size);
+                    continue;
+                }
+                var source = deployed ? Rect(board, "CourtierFlightSource", origin.point, origin.size)
+                    : Rect(seats[active], "CourtierFlightSource", ReservePiecePoint(active, 0, reserve++), PlayerSizeMm(11, 13));
+                var image = target.GetComponent<Image>();
+                image.enabled = false;
+                motion.Fly(image.sprite, source, target, piece.size, landed: () => { if (image != null) image.enabled = true; });
+                Destroy(source.gameObject);
+            }
+        }
+
         void RenderBoardMember(int player, int family, int location, int count)
         {
-            var size = family == 0 ? new Vector2(19, 27) : family == 1 ? new Vector2(22, 30) : WarriorPieceSize;
+            var size = family == 1 ? new Vector2(22, 30) : WarriorPieceSize;
             var image = MemberPiece(board, BoardMemberName(player, family, location), player, family,
                 BoardMemberPoint(player, family, location), size);
             if (family == 1) return;
 
-            var offset = family == 0 ? BoardPoint(0, 25) - BoardPoint(0, 0) : new Vector2(0, -20);
-            var labelSize = family == 0 ? new Vector2(25, 18) : new Vector2(22, 20);
-            Label(image.transform, count.ToString(), offset, labelSize, 13, ink);
+            for (int layer = 1; layer < 3; layer++)
+                MemberPiece(image.transform, "WarriorLayer_" + layer, player, family, new Vector2(layer, layer * 2.5f), size);
+            var badge = Box(image.transform, "WarriorCount", new Vector2(0, -20), Vector2.one * 15f, Color.white);
+            var circle = badge.GetComponent<TabletopRoundedRectGraphic>();
+            circle.cornerRadius = 7.5f;
+            circle.raycastTarget = false;
+            Label(badge, count.ToString(), Vector2.zero, badge.sizeDelta, 12, ink).fontStyle = FontStyles.Bold;
+            SetBoardMemberCount(image, count);
         }
 
         static void SetBoardMemberCount(Image image, int count)
@@ -76,18 +144,21 @@ namespace WhiteCastle
             image.enabled = count > 0;
             var label = image.GetComponentInChildren<TMP_Text>(true);
             if (label == null) return;
+            for (int layer = 1; layer < 3; layer++)
+                image.transform.Find("WarriorLayer_" + layer).gameObject.SetActive(count > layer);
             label.text = count.ToString();
-            label.gameObject.SetActive(count > 0);
+            label.transform.parent.gameObject.SetActive(count > 1);
         }
 
         void AnimateMembers(State old)
         {
+            AnimateCourtiers(old);
             int player = old.active;
             var before = old.players[player];
             var after = Game.State.players[player];
             int[][] oldPieces = { before.courtiers, before.gardeners, before.warriors };
             int[][] newPieces = { after.courtiers, after.gardeners, after.warriors };
-            for (int family = 0; family < MemberFamilies.Length; family++)
+            for (int family = 1; family < MemberFamilies.Length; family++)
             {
                 int reserveSlot = oldPieces[family].Count(location => location >= 0);
                 for (int piece = 0; piece < ReserveSlots; piece++)
@@ -169,22 +240,32 @@ namespace WhiteCastle
                 InvokeTableChoice(Game.Choices().Single(choice => choice.id == scenario.command));
                 if (grantsSeals && (Game.Current.Get(Resource.Seal) != seals + 2 || Game.Current.Get(Resource.Coin) != coins))
                     throw new Exception("Smoke: the two-seal garden grants its printed reward immediately, even with no bridge dice");
-                string name = BoardMemberName(player, scenario.family, scenario.location);
+                string name = scenario.family == 0 ? CourtierName(player, scenario.command == "audience" ? 1 : 0)
+                    : BoardMemberName(player, scenario.family, scenario.location);
                 var destination = board.Find(name).GetComponent<Image>();
                 var flying = flightLayer.GetComponentsInChildren<Image>()
                     .Single(image => image.sprite == destination.sprite);
                 if (flying.rectTransform.position == destination.rectTransform.position)
                     throw new Exception("Smoke: the moving member started at its destination");
-                CheckLandingView(destination, scenario.existing);
+                int visibleBeforeLanding = scenario.family == 0 ? 0 : scenario.existing;
+                CheckLandingView(destination, visibleBeforeLanding);
                 if (scenario.command == "yard:0")
                 {
                     ShowSettings();
                     CloseOverlay();
                 }
                 yield return new WaitForEndOfFrame();
-                CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing);
+                CheckLandingView(board.Find(name).GetComponent<Image>(), visibleBeforeLanding);
                 while (motion.IsBusy) yield return null;
-                CheckLandingView(board.Find(name).GetComponent<Image>(), scenario.existing + 1);
+                CheckLandingView(board.Find(name).GetComponent<Image>(), visibleBeforeLanding + 1);
+                if (scenario.family == 2 && scenario.existing == 1)
+                {
+                    var badge = (RectTransform)destination.transform.Find("WarriorCount");
+                    var circle = badge.GetComponent<TabletopRoundedRectGraphic>();
+                    if (!destination.transform.Find("WarriorLayer_1").gameObject.activeSelf || circle.color != Color.white ||
+                        badge.rect.width != badge.rect.height || circle.cornerRadius < badge.rect.width * .5f)
+                        throw new Exception("Smoke: stacked warriors must show a layer and a circular white count below it");
+                }
                 if (grantsSeals && (Game.Current.Get(Resource.Seal) != seals + 2 || Game.Current.Get(Resource.Coin) != coins))
                     throw new Exception("Smoke: a new gardener must grant its placement reward only once");
                 if (scenario.family == 1)
@@ -202,9 +283,48 @@ namespace WhiteCastle
             {
                 var label = image.GetComponentInChildren<TMP_Text>(true);
                 if (image.enabled != (count > 0) ||
-                    (label != null && (label.gameObject.activeSelf != (count > 0) || label.text != count.ToString())))
+                    (label != null && (label.transform.parent.gameObject.activeSelf != (count > 1) || label.text != count.ToString())))
                     throw new Exception("Smoke: the destination does not match the number of members that have landed");
             }
+        }
+
+        IEnumerator SmokeCourtierLayout(State ready)
+        {
+            var setup = ready.Copy();
+            setup.tasks.Add(Catalog.Do("climb"));
+            foreach (var player in setup.players)
+                for (int piece = 0; piece < player.courtiers.Length; piece++)
+                    player.courtiers[piece] = piece < 2 ? 1 : piece + 1;
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Courtier room layout validation");
+            BuildTable(); Refresh();
+            yield return new WaitForEndOfFrame();
+
+            foreach (var (room, pieceIds) in new[] { (1, new[] { 0, 1 }), (3, new[] { 2 }), (4, new[] { 3 }), (5, new[] { 4 }) })
+            {
+                var card = cardRects[room - 1];
+                var occupied = new List<Rect>();
+                for (int player = 0; player < setup.players.Length; player++)
+                foreach (int piece in pieceIds)
+                {
+                    var marker = (RectTransform)board.Find(CourtierName(player, piece));
+                    var bounds = new Rect(marker.anchoredPosition + marker.rect.min, marker.rect.size);
+                    if (bounds.xMin <= card.anchoredPosition.x + card.rect.xMax || occupied.Any(other => bounds.Overlaps(other)))
+                        throw new Exception("Smoke: courtier pieces must stay separated and clear of the room card");
+                    occupied.Add(bounds);
+                }
+                if (occupied.Where((bounds, index) => index > 0 && bounds.yMin + .01f < occupied[index - 1].yMin).Any())
+                    throw new Exception("Smoke: courtier rows must group pieces in player color and reserve order");
+            }
+            for (int piece = 0; piece < 2; piece++)
+            {
+                var target = boardChoiceButtons["courtier:" + piece];
+                if (target.transform.position != board.Find(CourtierName(setup.active, piece)).position)
+                    throw new Exception("Smoke: courtier climb targets must follow each individual piece");
+                ValidateButtonRaycast(target);
+            }
+            Debug.Log("WHITE_CASTLE_COURTIER_LAYOUT_OK: colored pieces are distinct, clear of the cards and individually selectable");
         }
 
         static float ReservePieceX(int piece) { return 905f + ReserveSlotPitch * piece; }

@@ -61,11 +61,6 @@ namespace WhiteCastle
         }
         static Vector2 CourtierPoint(int room)
         { return room==0?new Vector2(1015,715):room==6?new Vector2(765,226):roomPoints[room-1]; }
-        static Vector2 CourtierPiecePoint(int room,int player)
-        {
-            var point=room==0?new Vector2(1015,715):room==6?new Vector2(1030,245):roomPoints[room-1]+new Vector2(50,38);
-            return point+new Vector2(player*16,0);
-        }
         // Bounds in the board artwork's 900 × 460 coordinates, ordered by iron cost.
         static readonly Rect[] trainingYardBounds =
         {
@@ -217,10 +212,9 @@ namespace WhiteCastle
             var climbs=choices.Where(c=>c.id.StartsWith("climb:")).ToArray();
             foreach(var group in climbs.GroupBy(c=>int.Parse(c.id.Split(':')[1])))
             {
-                int piece=group.Key,location=s.players[player].courtiers[piece];
-                var peers=climbs.Select(c=>int.Parse(c.id.Split(':')[1])).Distinct().Where(i=>s.players[player].courtiers[i]==location).ToList();
-                var source=CourtierPiecePoint(location,player);
-                var selection=Button(board,"",BoardPoint(source.x,source.y)+BoardSizeMm((peers.IndexOf(piece)-(peers.Count-1)*.5f)*12,0),BoardSizeMm(10,14),()=>{selectedCourtier=selectedCourtier==piece?-1:piece;Refresh();},true,Color.clear);
+                int piece=group.Key;
+                var source = (RectTransform)board.Find(CourtierName(player, piece));
+                var selection=Button(board,"",source.anchoredPosition,source.sizeDelta,()=>{selectedCourtier=selectedCourtier==piece?-1:piece;Refresh();},true,Color.clear);
                 selection.name="SelectCourtier_"+piece;boardChoiceButtons["courtier:"+piece]=selection;
                 Glow((RectTransform)selection.transform,true,true,piece==selectedCourtier);Relay((RectTransform)selection.transform,board);
                 if(piece!=selectedCourtier) continue;

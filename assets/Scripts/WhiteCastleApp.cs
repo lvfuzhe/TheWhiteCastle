@@ -247,6 +247,39 @@ namespace WhiteCastle
         static readonly Vector2 TurnOrderMarkerArtworkSize = new Vector2(126, 113.4f);
         static readonly Vector2 TurnOrderBaseFraction = new Vector2(-.012f, -.35f);
         static readonly Vector2 InfluenceMarkerArtworkSize = new Vector2(50, 50f * 78 / 81);
+        // BGA's 900 x 460 layout puts the shachihoko over the printed round numerals.
+        Vector2 RoundMarkerPoint(int round) => BoardArtworkPoint(2096.88f, 40f + (round - 1) * 57.5f);
+        Vector2 TurnOrderMarkerPoint(int position, Vector2 size)
+        {
+            var center = turnOrderCenters[position];
+            return BoardArtworkPoint(center.x, center.y) - Vector2.Scale(size, TurnOrderBaseFraction);
+        }
+        void RenderRoundAndOrder(State state)
+        {
+            var round = Image(board, "RoundMarker", "Bga/original/img/twc-round-marker", RoundMarkerPoint(state.round),
+                BoardArtworkSize(new Vector2(58.76f, 87.5f)));
+            var outline = round.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(1, 1, 1, .65f);
+            outline.effectDistance = new Vector2(1.25f, 1.25f);
+            var size = BoardArtworkSize(TurnOrderMarkerArtworkSize);
+            for (int position = 0; position < state.order.Length; position++)
+                Image(board, "TurnOrder_" + position, "Bga/components/base/pieces/heron-" + Catalog.PlayerColors[state.order[position]],
+                    TurnOrderMarkerPoint(position, size), size);
+        }
+
+        void AnimateRoundAndOrder(State before)
+        {
+            var after = Game.State;
+            if (before.round != after.round)
+                motion.SlideTo((RectTransform)board.Find("RoundMarker"), RoundMarkerPoint(before.round), RoundMarkerPoint(after.round));
+            for (int position = 0; position < after.order.Length; position++)
+            {
+                int previous = Array.IndexOf(before.order, after.order[position]);
+                if (previous == position) continue;
+                var marker = (RectTransform)board.Find("TurnOrder_" + position);
+                motion.SlideTo(marker, TurnOrderMarkerPoint(previous, marker.sizeDelta), marker.anchoredPosition);
+            }
+        }
         static readonly int[] influenceCenters = {
             406, 494, 555, 615, 675, 734, 884, 944, 1004, 1064, 1125,
             1280, 1340, 1400, 1461, 1604, 1664, 1725, 1786, 1846, 1906
@@ -323,15 +356,7 @@ namespace WhiteCastle
                 var tile=Image(board,"WellTile_"+i,"Bga/components/base/die-tiles/"+resource,DieTilePoint(13+i),DieTileSize());
                 HoldCard(tile.rectTransform,"Bga/components/base/die-tiles/"+resource,"水井的额外收益");
             }
-            Image(board,"RoundMarker","Bga/original/img/twc-round-marker",BoardPoint(1450,44+(s.round-1)*40),new Vector2(28,36));
-            var turnOrderMarkerSize = BoardArtworkSize(TurnOrderMarkerArtworkSize);
-            var turnOrderBaseOffset = Vector2.Scale(turnOrderMarkerSize, TurnOrderBaseFraction);
-            for(int i=0;i<s.order.Length;i++)
-            {
-                var center = turnOrderCenters[i];
-                Image(board, "TurnOrder_" + i, "Bga/components/base/pieces/heron-" + Catalog.PlayerColors[s.order[i]],
-                    BoardArtworkPoint(center.x, center.y) - turnOrderBaseOffset, turnOrderMarkerSize);
-            }
+            RenderRoundAndOrder(s);
             RenderInfluenceTrack(s);
             var bridgeLayout=BridgeLayoutDice();
             for(int c=0;c<3;c++)
@@ -389,11 +414,10 @@ namespace WhiteCastle
             for(int p=0;p<s.players.Length;p++)
             {
                 var player=s.players[p];RefreshSeat(p,choices);
-                foreach (var room in player.courtiers.Where(x => x >= 0).GroupBy(x => x))
-                    RenderBoardMember(p, 0, room.Key, room.Count());
                 foreach (var yard in player.warriors.Where(x => x >= 0).GroupBy(x => x))
                     RenderBoardMember(p, 2, yard.Key, yard.Count());
             }
+            RenderCourtiers(s);
             RefreshBoardActions(choices);
             foreach(var g in gestures) g.SetInputSuspended(IsReplay || overlay.childCount>0);
         }
@@ -610,7 +634,13 @@ namespace WhiteCastle
                 AnimateMembers(old);
                 AnimateResourceChanges(resourceChanges);
                 AnimateInfluenceTrack(old, influenceOrigin);
-                if(Game.State.phase==Phase.Finished) {History.Save(Recording,false);History.Save(Recording);finishedSaved=true;ShowScores();}
+                AnimateRoundAndOrder(old);
+                if(Game.State.phase==Phase.Finished)
+                {
+                    History.Save(Recording,false);History.Save(Recording);finishedSaved=true;
+                    if (motion.IsBusy) motion.WhenFinished(ShowScores);
+                    else ShowScores();
+                }
                 else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
             }
             catch(Exception e)

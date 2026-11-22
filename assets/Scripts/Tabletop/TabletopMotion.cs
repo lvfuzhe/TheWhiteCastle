@@ -60,11 +60,14 @@ public sealed class TabletopMotion : MonoBehaviour
         Render(flight, 0f);
     }
 
-    public void SlideTo(RectTransform marker, Vector2 start, Vector2 destination, float delay = 0f)
+    public void SlideTo(RectTransform marker, Vector2 start, Vector2 destination, float delay = 0f, Vector2? fromSize = null)
     {
+        var destinationSize = marker.sizeDelta;
         void Move(float progress)
         {
-            if (marker != null) marker.anchoredPosition = Vector2.Lerp(start, destination, progress);
+            if (marker == null) return;
+            marker.anchoredPosition = Vector2.Lerp(start, destination, progress);
+            if (fromSize.HasValue) marker.sizeDelta = Vector2.Lerp(fromSize.Value, destinationSize, progress);
         }
         flights.Add(new Flight { delay = delay, duration = FlightDuration, move = Move, landed = () => Move(1f) });
         if (delay <= 0f) Move(0f);
