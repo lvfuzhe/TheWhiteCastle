@@ -424,11 +424,11 @@ namespace WhiteCastle
             boardChoiceButtons["climb:0:6:2"].onClick.Invoke();
             var arrived = board.Find(CourtierName(player, 0)).GetComponent<Image>();
             if (arrived.enabled || !motion.IsBusy || Game.State.favorOwners[2] != player)
-                throw new Exception("Smoke: a single click must claim the favor and launch the selected courtier");
+                throw new Exception("Smoke: the courtier must fly directly to the selected favor when no lantern decision is needed");
             while (motion.IsBusy) yield return null;
             if (!arrived.enabled || arrived.rectTransform.anchoredPosition != DaimyoFavorPoint(2) ||
                 Game.Choices().Any(choice => choice.id.StartsWith("favor:")))
-                throw new Exception("Smoke: the courtier must land at the selected favor's center without another choice");
+                throw new Exception("Smoke: the courtier must land at the selected favor's center");
 
             yield return SelectCourtier(1);
             boardChoiceButtons["climb:1:6:0"].onClick.Invoke();

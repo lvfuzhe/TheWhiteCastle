@@ -370,7 +370,7 @@ namespace WhiteCastle
                 for(int i=0;i<dice.Length;i++)
                 {
                     var die=dice[i];int position=Array.FindIndex(layout,d=>d.id==die.id);
-                    var pos=BridgeDiePoint(c,position,layout.Length,SingleBridgeDieOnRight(c,bridgeLayout));
+                    var pos=BridgeDiePoint(c,position,layout.Length,s.SingleBridgeDieOnRight(c));
                     var sprite=DieFace(board,"BridgeDie_"+die.id,die,pos,BoardSizeMm(DieSideMm,DieSideMm));
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
@@ -390,8 +390,16 @@ namespace WhiteCastle
             for(int r=0;r<5;r++)
             {
                 var point=BoardPoint(roomPoints[r].x,roomPoints[r].y);
-                var card=Image(board,"RoomCard_"+r,Catalog.Cards[s.rooms[r]].Asset,point,BoardSizeMm(CardWidthMm,CardHeightMm));cardRects[r]=card.rectTransform;
-                HoldCard(card.rectTransform,Catalog.Cards[s.rooms[r]].Asset,"房间 "+(r+1));
+                var size=BoardSizeMm(CardWidthMm,CardHeightMm);
+                int cardId=s.rooms[r];
+                if (cardId == 0) cardRects[r]=Rect(board,"EmptyRoom_"+r,point,size);
+                else
+                {
+                    var asset=Catalog.Cards[cardId].Asset;
+                    var card=Image(board,"RoomCard_"+r,asset,point,size);
+                    cardRects[r]=card.rectTransform;
+                    HoldCard(card.rectTransform,asset,"房间 "+(r+1));
+                }
                 int tile=r<3?r*3:9+(r-3)*2;
                 for(int row=0;row<(r<3?3:2);row++) Image(board,"DieTile_"+(tile+row),"Bga/components/base/die-tiles/"+Catalog.Colors[s.roomColors[tile+row]],DieTilePoint(tile+row),DieTileSize());
             }
@@ -676,32 +684,40 @@ namespace WhiteCastle
                         landed:()=>{if(decreeImage!=null)decreeImage.enabled=true;});
                 }
             }
-            if(current.actionCard==0 || current.actionCard==old.players[player].actionCard) return;
-            RectTransform target;if(!cardRects.TryGetValue(10+player,out target)) return;
-            int room=Array.IndexOf(old.rooms,current.actionCard);RectTransform source;
-            if(room>=0 && cardRects.TryGetValue(room,out source))
+            if(current.actionCard!=0 && current.actionCard!=old.players[player].actionCard &&
+                cardRects.TryGetValue(10+player,out var target))
             {
-                int previous=old.players[player].actionCard;
-                if(previous!=0 && current.lanternCards.Count>old.players[player].lanternCards.Count &&
-                    lanternCardRects.TryGetValue(player,out var lanterns))
+                int room=Array.IndexOf(old.rooms,current.actionCard);
+                if(room>=0 && cardRects.TryGetValue(room,out var source))
                 {
-                    var oldCard=Catalog.Cards[previous];
-                    int lanternIndex=(HasStartingLantern(current.startingResource)?1:0)+(StartingDecreeAsset(current.startingResource)!=null?1:0)+current.lanternCards.Count-1;
-                    if(lanternIndex<lanterns.Count)
+                    int previous=old.players[player].actionCard;
+                    if(previous!=0 && current.lanternCards.Count>old.players[player].lanternCards.Count &&
+                        lanternCardRects.TryGetValue(player,out var lanterns))
                     {
-                        var lantern=lanterns[lanternIndex];var lanternImage=lantern.GetComponent<Image>();lanternImage.enabled=false;
-                        motion.Fly(Sprite(LanternCardAsset(previous)),target,lantern,lantern.sizeDelta,flip:true,
-                            back:Sprite(oldCard.Asset),landed:()=>{lanternImage.enabled=true;});
+                        var oldCard=Catalog.Cards[previous];
+                        int lanternIndex=(HasStartingLantern(current.startingResource)?1:0)+(StartingDecreeAsset(current.startingResource)!=null?1:0)+current.lanternCards.Count-1;
+                        if(lanternIndex<lanterns.Count)
+                        {
+                            var lantern=lanterns[lanternIndex];var lanternImage=lantern.GetComponent<Image>();lanternImage.enabled=false;
+                            motion.Fly(Sprite(LanternCardAsset(previous)),target,lantern,lantern.sizeDelta,flip:true,
+                                back:Sprite(oldCard.Asset),landed:()=>{if(lanternImage!=null)lanternImage.enabled=true;});
+                        }
                     }
+                    var taken=target.GetComponent<Image>();
+                    taken.enabled=false;
+                    motion.Fly(taken.sprite,source,target,target.sizeDelta,landed:()=>{if(taken!=null)taken.enabled=true;});
                 }
-                var taken = target.GetComponent<Image>();
-                var replacement = source.GetComponent<Image>();
-                taken.enabled = false;
-                replacement.enabled = false;
-                motion.Fly(taken.sprite,source,target,target.sizeDelta,landed:()=>{if(taken!=null) taken.enabled=true;});
+            }
+            for(int room=0;room<old.rooms.Length;room++)
+            {
+                int cardId=Game.State.rooms[room];
+                if(old.rooms[room]!=0 || cardId==0) continue;
+                var destination=cardRects[room];
+                var replacement=destination.GetComponent<Image>();
+                replacement.enabled=false;
                 var deck=Rect(board,"DeckFlightSource",BoardPoint(room<3?430:495,room<3?565:400),BoardSizeMm(CardWidthMm,CardHeightMm));
-                motion.Fly(replacement.sprite,deck,source,source.sizeDelta,delay:TabletopMotion.FlightDuration,flip:true,
-                    back:Sprite("Bga/cards/base/"+Catalog.Cards[Game.State.rooms[room]].family+"/shared-back"),
+                motion.Fly(replacement.sprite,deck,destination,destination.sizeDelta,flip:true,
+                    back:Sprite("Bga/cards/base/"+Catalog.Cards[cardId].family+"/shared-back"),
                     landed:()=>{if(replacement!=null) replacement.enabled=true;});
                 Destroy(deck.gameObject);
             }

@@ -174,7 +174,7 @@ namespace WhiteCastle
                         var cardTask=s.tasks[0];int cardRoom=Array.IndexOf(s.rooms,cardTask.amount);
                         int cardKey=cardRoom>=0?cardRoom:s.players[player].actionCard==cardTask.amount?10+player:cardTask.arg;
                         CardRowAction(choice,cardRects[cardKey],int.Parse(parts[1]),cardTask.amount);break;
-                    case "garden":
+                    case "garden": case "round-garden":
                         index=int.Parse(parts[1]);
                         BoardAction(choice,board,GardenCardPoint(index),BoardSizeMm(CardHeightMm,CardWidthMm));break;
                     case "yard":

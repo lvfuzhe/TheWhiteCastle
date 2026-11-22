@@ -55,13 +55,31 @@ namespace WhiteCastle
                 {
                     if(!File.Exists(candidate)) continue;
                     if(new FileInfo(candidate).Length>64*1024*1024) throw new InvalidDataException("存档过大");
-                    var match=JsonUtility.FromJson<Match>(File.ReadAllText(candidate,Encoding.UTF8));Check(match);Error=null;return match;
+                    var match=JsonUtility.FromJson<Match>(File.ReadAllText(candidate,Encoding.UTF8));
+                    Check(match);
+                    RestoreLegacyBridgeSides(match);
+                    Error=null;return match;
                 }
                 catch(Exception e) { Error="无法读取存档："+e.Message;Debug.LogWarning(Error); }
             }
             return null;
         }
         public static Match Autosave() { return Load(Path.Combine(DirectoryPath,"autosave.json")); }
+        static void RestoreLegacyBridgeSides(Match match)
+        {
+            State previous = null;
+            foreach (var frame in match.frames)
+            {
+                var state = frame.state;
+                if (state.version < 3 && previous != null && state.round == previous.round)
+                {
+                    state.rightBridgeMask = previous.rightBridgeMask;
+                    for (int color = 0; color < 3; color++)
+                        state.UpdateBridgeSide(previous.bridge, color);
+                }
+                previous = state;
+            }
+        }
         public static List<Match> All()
         {
             if(!Directory.Exists(DirectoryPath)) return new List<Match>();

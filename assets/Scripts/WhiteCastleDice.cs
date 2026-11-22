@@ -43,18 +43,6 @@ namespace WhiteCastle
             }
             return state.bridge;
         }
-        bool SingleBridgeDieOnRight(int color,IEnumerable<Die> layout)
-        {
-            var row=layout.Where(d=>d.color==color).ToArray();if(row.Length!=1) return false;
-            var frames=IsReplay?replay.frames:Recording.frames;
-            for(int i=IsReplay?ReplayIndex:frames.Count-1;i>=0;i--)
-            {
-                var before=frames[i].state.bridge.Where(d=>d.color==color).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
-                if(before.Length==2 && before.Any(d=>d.id==row[0].id))
-                    return before[1].id==row[0].id; // Keep the surviving die on its original end.
-            }
-            return false;
-        }
         Vector2 BridgeDiePoint(int color,int index,int count,bool singleOnRight=false)
         {
             // Fixed left/right landing areas from BGA; evenly distribute the interior.
@@ -91,7 +79,7 @@ namespace WhiteCastle
                         throw new Exception("Smoke: bridge dice no longer follow ascending value/id order");
                     if(Game.State.phase!=Phase.Playing || !Game.State.placed)
                     {
-                        float x=dice.Length==1?(SingleBridgeDieOnRight(color,Game.State.bridge)?250.8333f:75.8333f):75.8333f+175f*i/(dice.Length-1);
+                        float x=dice.Length==1?(Game.State.SingleBridgeDieOnRight(color)?250.8333f:75.8333f):75.8333f+175f*i/(dice.Length-1);
                         var expected=BoardPoint(x,new[]{178.3333f,390.8333f,604.1667f}[color]);
                         if(Vector2.Distance(target.anchoredPosition,expected)>.01f)
                             throw new Exception("Smoke: confirmed bridge dice do not occupy fixed ends with evenly spaced interiors");

@@ -22,8 +22,8 @@ namespace WhiteCastle
                 // The old track had an extra space at the end of the third season.
                 foreach(var player in State.players)
                     if(player.Get(Resource.Influence) >= 15) player.resources[(int)Resource.Influence]--;
-                State.version = 2;
             }
+            State.version = 3;
             if (resume && State.tasks.Count > 0) Pump();
         }
         public static Rules NewGame(int count, int seed, string[] names = null)
@@ -33,8 +33,9 @@ namespace WhiteCastle
                 players = Enumerable.Range(0,count).Select(i=>new Player { name = names!=null && i<names.Length &&
                     !string.IsNullOrWhiteSpace(names[i])?names[i]:"玩家 "+(i+1) }).ToArray(),
                 order = Enumerable.Range(0,count).ToArray(), draftResources = new int[count+1], draftActions = new int[count+1] };
-            // A random first seat, followed clockwise. Identity stays attached to its physical seat.
-            int first = Next(s,count); s.order = Enumerable.Range(0,count).Select(i=>(first+i)%count).ToArray();
+            var shuffledOrder = s.order.ToList();
+            Shuffle(s, shuffledOrder);
+            s.order = shuffledOrder.ToArray();
             for(int i=0;i<count;i++) s.players[s.order[i]].influenceStamp=count-i;
             s.stamp=count;
             var excluded=count==2?new[]{101,103,106,108,111,114,201,209,212}:new int[0];
@@ -100,7 +101,7 @@ namespace WhiteCastle
         }
         static void Roll(State s)
         {
-            s.bridge.Clear();foreach(var space in s.spaces) space.dice.Clear();
+            s.bridge.Clear();s.rightBridgeMask=0;foreach(var space in s.spaces) space.dice.Clear();
             for(int c=0;c<3;c++) for(int i=0;i<=s.players.Length;i++) s.bridge.Add(new Die { id=s.nextDie++,color=c,value=1+Next(s,6) });
         }
         public IEnumerable<Die> Ends()
@@ -112,7 +113,12 @@ namespace WhiteCastle
                 yield return dice[0];if(dice.Length>1) yield return dice[dice.Length-1];
             }
         }
-        public bool IsLow(Die die) { return State.bridge.Where(x=>x.color==die.color).OrderBy(x=>x.value).ThenBy(x=>x.id).First().id==die.id; }
+        public bool IsLow(Die die)
+        {
+            var dice = State.bridge.Where(d => d.color == die.color).OrderBy(d => d.value).ThenBy(d => d.id).ToArray();
+            return dice.Length > 0 && dice[0].id == die.id &&
+                (dice.Length > 1 || !State.SingleBridgeDieOnRight(die.color));
+        }
         public int Difference(Die die,Space space) { return die.value-(space.id==7 || space.dice.Count==0?space.value:space.dice[space.dice.Count-1].value); }
         public bool CanPlace(Die die,Space space)
         {
@@ -121,7 +127,7 @@ namespace WhiteCastle
             if(space.id<5)
             {
                 int start=space.id<3?space.id*3:9+(space.id-3)*2;
-                if(!State.roomColors.Skip(start).Take(space.id<3?3:2).Contains(die.color)) return false;
+                if(State.rooms[space.id]==0 || !State.roomColors.Skip(start).Take(space.id<3?3:2).Contains(die.color)) return false;
             }
             return Current.Get(Resource.Coin)+Difference(die,space)>=0;
         }
@@ -208,6 +214,21 @@ namespace WhiteCastle
                         else add("effect:"+i,Catalog.Describe(child),null,-1);
                     }
                     return;
+                case "round-gardens":
+                    for (int i = 0; i < task.children.Count; i++)
+                    {
+                        int location = task.children[i].arg;
+                        int cardId = s.gardens[location];
+                        var reward = Catalog.Garden(cardId);
+                        if (reward.kind == "pay" && CastleTileEffect(reward) == null)
+                        {
+                            if (CanPayForAction(reward) && (!PersonalDomainEffect(reward) || HasAvailableDomain()))
+                                add("pay-effect:"+i, Catalog.Describe(reward), null, -1);
+                            add("skip-effect:"+i, "放弃 "+Catalog.Describe(reward.children[0]), null, -1);
+                        }
+                        else add("round-garden:"+location, Catalog.Describe(reward), Catalog.GardenAsset(cardId), location);
+                    }
+                    return;
                 case "pay":
                     if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
                     else if(CanPayForAction(task) && (!PersonalDomainEffect(task) || HasAvailableDomain()))
@@ -244,14 +265,16 @@ namespace WhiteCastle
                         for(int levels=1;levels<=2;levels++) if(floor+levels<=3 && p.Get(Resource.Pearl)>=(levels==1?2:5))
                         for(int room=1;room<=6;room++) if(Floor(room)==floor+levels)
                         {
-                            string id = "climb:" + piece + ":" + room;
-                            string label = "家臣 " + (piece+1) + " → " + RoomName(room) + " · 支付 " + (levels==1?2:5) + " 珍珠";
+                            if (room != 6 && s.rooms[room-1] == 0) continue;
+                            string id = "climb:"+piece+":"+room;
+                            string label = "家臣 "+(piece+1)+" → "+RoomName(room)+" · 支付 "+(levels==1?2:5)+" 珍珠";
                             if (room != 6 || s.favorOwners.All(owner => owner >= 0)) add(id,label,null,room);
                             else
                             {
                                 var rewards = Catalog.Favors(s.daimyo);
-                                for (int slot = 0; slot < rewards.Length; slot++) if (s.favorOwners[slot] < 0)
-                                    add(id + ":" + slot, label + " · " + Catalog.Describe(rewards[slot]), Catalog.DaimyoAsset(s.daimyo), room);
+                                for (int slot = 0; slot < rewards.Length; slot++)
+                                    if (s.favorOwners[slot] < 0)
+                                        add(id+":"+slot,label+" · "+Catalog.Describe(rewards[slot]),Catalog.DaimyoAsset(s.daimyo),room);
                             }
                         }
                     }
@@ -263,11 +286,11 @@ namespace WhiteCastle
                 case "light":
                     var card=Catalog.Cards[task.arg>0?task.arg:p.actionCard];
                     for(int r=0;r<card.rows.Length;r++) if(r!=card.darkRow) add("light:"+r,Catalog.Describe(card.rows[r]),card.Asset,-1);
-                    break;
+                    return;
                 case "favor":
                     var favors=Catalog.Favors(s.daimyo);
                     for(int i=0;i<3;i++) if(s.favorOwners[i]<0) add("favor:"+i,"大名恩惠 "+(i+1)+" · "+Catalog.Describe(favors[i]),Catalog.DaimyoAsset(s.daimyo),i);
-                    break;
+                    return;
                 default:
                     if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
                     break;
@@ -291,6 +314,7 @@ namespace WhiteCastle
             string kind = CastleTileEffect(source).kind;
             for (int room = 0; room < State.rooms.Length; room++)
             {
+                if (State.rooms[room] == 0) continue;
                 var card = Catalog.Cards[State.rooms[room]];
                 int firstTile = room < 3 ? room * 3 : 9 + (room - 3) * 2;
                 for (int row = 0; row < card.rows.Length; row++)
@@ -336,7 +360,9 @@ namespace WhiteCastle
             {
                 var die=s.bridge.First(x=>x.id==int.Parse(a[1]));var space=s.spaces.First(x=>x.id==int.Parse(a[2]));
                 bool low=IsLow(die);ChangeResource(Resource.Coin,Difference(die,space));
-                s.bridge.Remove(die);space.dice.Add(die);s.placed=true;
+                var previousBridge=s.bridge.ToArray();
+                s.bridge.Remove(die);s.UpdateBridgeSide(previousBridge,die.color);
+                space.dice.Add(die);s.placed=true;
                 var effects=new List<Effect>();if(low) effects.Add(Catalog.Do("lantern"));
                 if(space.id<5)
                 {
@@ -382,12 +408,19 @@ namespace WhiteCastle
                 case "effect": case "pay-effect":
                     int index=int.Parse(a[1]);var chosen=task.children[index];task.children.RemoveAt(index);
                     if (task.children.Count > 0) Push(task);
-                    if (a[0] == "pay-effect") PayForAction(chosen);
+                    if (a[0] == "pay-effect")
+                        PayForAction(task.kind=="round-gardens"?Catalog.Garden(s.gardens[chosen.arg]):chosen);
                     else Push(chosen);
                     break;
                 case "skip-effect":
                     task.children.RemoveAt(int.Parse(a[1]));
                     if(task.children.Count>0) Push(task);
+                    break;
+                case "round-garden":
+                    var gardenReward = task.children.Single(garden => garden.arg == int.Parse(a[1]));
+                    task.children.Remove(gardenReward);
+                    if (task.children.Count > 0) Push(task);
+                    Push(gardenReward);
                     break;
                 case "pay": PayForAction(task);break;
                 case "cross":
@@ -421,13 +454,7 @@ namespace WhiteCastle
                     if(room==6)
                     {
                         s.daimyoArrivals.Add(s.active * 5 + piece);
-                        if (a.Length == 4)
-                        {
-                            int slot = int.Parse(a[3]);
-                            s.favorOwners[slot] = s.active;
-                            s.favorPieces[slot] = piece;
-                            Push(Catalog.Favors(s.daimyo)[slot]);
-                        }
+                        if (a.Length == 4) Push(new Effect("claim-favor",int.Parse(a[3]),piece));
                         Push(Catalog.Do("lantern"));
                     }
                     else
@@ -437,7 +464,9 @@ namespace WhiteCastle
                         else
                         {
                             var old=Catalog.Cards[p.actionCard];p.lantern.Add(old.back.Copy());p.lanternCards.Add(old.id);
-                            p.actionCard=s.rooms[room-1];s.rooms[room-1]=Draw(deck);Push(Catalog.Do("light"));
+                            p.actionCard=s.rooms[room-1];s.rooms[room-1]=0;
+                            Push(new Effect("refill-room",1,room-1));
+                            Push(Catalog.Do("light"));
                         }
                     }
                     break;
@@ -448,9 +477,8 @@ namespace WhiteCastle
                     int favor=int.Parse(a[1]);
                     var occupied = s.DaimyoFavorCourtiers();
                     int courtier = s.DaimyoCourtiers().Where(id => id / 5 == s.active && !occupied.Contains(id)).DefaultIfEmpty(-1).Last();
-                    s.favorOwners[favor]=s.active;
-                    s.favorPieces[favor] = courtier < 0 ? -1 : courtier % 5;
-                    Push(Catalog.Favors(s.daimyo)[favor]);break;
+                    ClaimFavor(favor,courtier < 0 ? -1 : courtier % 5);
+                    break;
                 case "effect-tile":
                     int selectedIndex = int.Parse(a[1]);
                     var source = task.children[selectedIndex];
@@ -470,6 +498,12 @@ namespace WhiteCastle
             int completed = task.arg | completedStep;
             if (task.kind == "courtier" && completed != 3)
                 Push(new Effect("courtier", 1, completed));
+        }
+        void ClaimFavor(int slot, int piece)
+        {
+            State.favorOwners[slot]=State.active;
+            State.favorPieces[slot]=piece;
+            Push(Catalog.Favors(State.daimyo)[slot]);
         }
         void PayForAction(Effect payment)
         {
@@ -617,6 +651,18 @@ namespace WhiteCastle
                     case "well":
                         State.tasks.RemoveAt(0);Push(Catalog.All(Catalog.Gain(Resource.Seal),WellTile(0),WellTile(1)));continue;
                     case "principal-choice": forced=false;break;
+                    case "round-gardens":
+                        if (task.children.Count > 1) return;
+                        State.tasks.RemoveAt(0);
+                        if (task.children.Count == 1) Push(task.children[0]);
+                        continue;
+                    case "refill-room":
+                        State.rooms[task.arg]=Draw(task.arg<3?State.stewardDeck:State.diplomatDeck);
+                        break;
+                    case "claim-favor":
+                        State.tasks.RemoveAt(0);
+                        ClaimFavor(task.amount,task.arg);
+                        continue;
                     case "garden-repeat":
                         State.tasks.RemoveAt(0);Push(Catalog.Garden(State.gardens[task.arg]));continue;
                     default: forced=false;break;
@@ -647,7 +693,7 @@ namespace WhiteCastle
                 s.placed=true;
                 s.active=s.roundGardeners[0]/5;var pending=s.roundGardeners.Where(x=>x/5==s.active).ToArray();
                 s.roundGardeners.RemoveAll(x=>x/5==s.active);
-                Push(Catalog.All(pending.Select(x=>new Effect("garden-repeat",1,s.players[s.active].gardeners[x%5])).ToArray()));
+                Push(new Effect("round-gardens",1,0,pending.Select(x=>new Effect("garden-repeat",1,s.players[s.active].gardeners[x%5])).ToArray()));
             }
             else { s.round++;s.turn=0;s.active=s.order[0];s.phase=Phase.Playing;Roll(s); }
         }
@@ -670,13 +716,17 @@ namespace WhiteCastle
         }
         public static void Validate(State s)
         {
-            if(s==null || (s.version!=1 && s.version!=2) || s.players==null || s.players.Length<2 || s.players.Length>4)
+            if(s==null || s.version<1 || s.version>3 || s.players==null || s.players.Length<2 || s.players.Length>4)
                 throw new InvalidOperationException("无效局面版本 / 人数");
             int count=s.players.Length;
             if(s.order==null || s.order.Length!=count || !s.order.OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,count)) || s.active<0 || s.active>=count)
                 throw new InvalidOperationException("无效行动顺序");
             if(s.round<1 || s.round>3 || s.turn<0 || s.turn>3*count || !Enum.IsDefined(typeof(Phase),s.phase)) throw new InvalidOperationException("无效轮次");
-            if(s.rooms==null || s.rooms.Length!=5 || s.rooms.Any(x=>!Catalog.Cards.ContainsKey(x)) || s.gardens==null || s.gardens.Length!=6 || s.gardens.Any(x=>x<1 || x>10))
+            if(s.rooms==null || s.rooms.Length!=5 ||
+                s.rooms.Where((card, room) => card == 0
+                    ? !s.tasks.Any(task => task.kind == "refill-room" && task.arg == room)
+                    : !Catalog.Cards.ContainsKey(card)).Any() ||
+                s.gardens==null || s.gardens.Length!=6 || s.gardens.Any(x=>x<1 || x>10))
                 throw new InvalidOperationException("无效卡牌");
             if(s.spaces==null || s.spaces.Count!=8+count*3 || !s.spaces.Select(x=>x.id).SequenceEqual(Enumerable.Range(0,8+count*3))) throw new InvalidOperationException("无效放置区");
             if(s.roomColors==null || s.roomColors.Length!=13 || s.roomColors.Any(x=>x<0 || x>2) || s.well==null || s.well.Length!=2 || s.well.Any(x=>x<0 || x>4) ||

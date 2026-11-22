@@ -722,7 +722,7 @@ namespace WhiteCastle
             foreach (var (family, destination) in new[] { ("gardener", "garden:1"), ("courtier", "audience"), ("warrior", "yard:0") })
             {
                 yield return new WaitForEndOfFrame();
-                var pay = auxiliaryChoiceButtons["pay-effect:0"];
+                var pay = auxiliaryChoiceButtons.TryGetValue("pay-effect:0",out var orderedPay)?orderedPay:auxiliaryChoiceButtons["pay"];
                 ValidateButtonRaycast(pay);
                 if (pay.transform.Find("ActionContent/ActionIcon_action-" + family) == null)
                     throw new Exception("Smoke: the round-end payment button must identify its member action");
@@ -1378,23 +1378,22 @@ namespace WhiteCastle
                 if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1)
                     throw new Exception("Smoke: settings at the new turn did not cancel the entire previous turn");
                 var reveal=Game.State.Copy();reveal.placed=true;reveal.players[player].resources=new[]{0,0,7,30,5,0,0};
-                reveal.players[player].courtiers[0]=0;reveal.tasks.Clear();reveal.tasks.Add(Catalog.Do("courtier"));
+                reveal.players[player].courtiers[0]=0;reveal.rooms[0]=102;reveal.tasks.Clear();reveal.tasks.Add(Catalog.Do("courtier"));
                 Game=new Rules(reveal);Recording=new Match();History.Append(Recording,Game.State,"Card reveal undo validation");BuildTable();Refresh();
                 string beforeReveal=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="climb:0:1"));
                 var takenCard = cardRects[10 + player].GetComponent<Image>();
-                var refill = cardRects[0].GetComponent<Image>();
-                if (takenCard.enabled || refill.enabled)
-                    throw new Exception("Smoke: personal or replacement card appeared before the swap animation");
+                if (takenCard.enabled || cardRects[0].GetComponent<Image>()!=null || !CanUndoStep)
+                    throw new Exception("Smoke: room must be empty while its known card flies to the player");
+                while (motion.IsBusy) yield return null;
+                if (!takenCard.enabled || cardRects[0].GetComponent<Image>()!=null)
+                    throw new Exception("Smoke: taking the card must leave the room empty until the light action");
+                InvokeTableChoice(Game.Choices().Single(c=>c.id=="light:2"));
+                var refill=cardRects[0].GetComponent<Image>();
+                if (refill==null || refill.enabled)
+                    throw new Exception("Smoke: the new card should now fly from the deck");
                 string afterReveal=JsonUtility.ToJson(Game.State);int revealFrames=Recording.frames.Count;Undo();
                 if(JsonUtility.ToJson(Game.State)!=afterReveal || Recording.frames.Count!=revealFrames || CanUndoStep)
-                    throw new Exception("Smoke: personal undo cancelled the card reveal during its animation");
-                while (motion.IsBusy && !takenCard.enabled)
-                {
-                    if (refill.enabled) throw new Exception("Smoke: the room refilled before its old card arrived at the seat");
-                    yield return null;
-                }
-                if (!takenCard.enabled || refill.enabled)
-                    throw new Exception("Smoke: the taken card must land before the room refills");
+                    throw new Exception("Smoke: personal undo crossed a revealed card");
                 while(motion.IsBusy)yield return null;
                 if (!refill.enabled) throw new Exception("Smoke: the replacement did not appear after it landed");
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();

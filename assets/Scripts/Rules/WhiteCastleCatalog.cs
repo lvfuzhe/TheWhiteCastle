@@ -85,10 +85,10 @@ namespace WhiteCastle
                 new[]{Do("lantern"),Gain(Resource.Food,2),Gain(Resource.Point,2)},
                 new[]{Do("well"),Gain(Resource.Food,2),Gain(Resource.Influence,2)},
                 new[]{Do("well"),Gain(Resource.Point,2),Gain(Resource.Seal,2)},
-                new[]{Do("domain"),Gain(Resource.Pearl,2),Gain(Resource.Point,2)},
-                new[]{Do("domain"),Gain(Resource.Influence,2),Gain(Resource.Seal,2)},
+                new[]{Do("tile-light"),Gain(Resource.Pearl,2),Gain(Resource.Point,2)},
+                new[]{Do("tile-light"),Gain(Resource.Influence,2),Gain(Resource.Seal,2)},
                 new[]{Do("lantern"),Gain(Resource.Influence,2),Gain(Resource.Coin,3)},
-                new[]{Do("domain"),Gain(Resource.Iron,2),Gain(Resource.Coin,3)},
+                new[]{Do("tile-light"),Gain(Resource.Iron,2),Gain(Resource.Coin,3)},
                 new[]{Do("well"),Gain(Resource.Pearl,2),Gain(Resource.Coin,3)}
             }[id-1].Select(x=>x.Copy()).ToArray();
         }

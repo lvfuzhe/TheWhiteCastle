@@ -66,7 +66,7 @@ namespace WhiteCastle
     [Serializable]
     public sealed class State
     {
-        public int version = 2;
+        public int version = 3;
         public uint random;
         public Phase phase;
         public int round = 1, turn, active, draftIndex, stamp, nextDie;
@@ -75,6 +75,7 @@ namespace WhiteCastle
         public Player[] players;
         public int[] order;
         public List<Die> bridge = new List<Die>();
+        public int rightBridgeMask;
         public List<Space> spaces = new List<Space>();
         public List<int> stewardDeck = new List<int>();
         public List<int> diplomatDeck = new List<int>();
@@ -92,6 +93,19 @@ namespace WhiteCastle
         public List<Effect> tasks = new List<Effect>();
         public List<int> roundGardeners = new List<int>();
         public string last = "";
+
+        // Update only when removing a die leaves its opposite end occupied.
+        public void UpdateBridgeSide(IEnumerable<Die> previousBridge, int color)
+        {
+            var remaining = bridge.Where(d => d.color == color).ToArray();
+            if (remaining.Length != 1) return;
+            var previous = previousBridge.Where(d => d.color == color).OrderBy(d => d.value).ThenBy(d => d.id).ToArray();
+            if (previous.Length != 2) return;
+            if (previous[1].id == remaining[0].id) rightBridgeMask |= 1 << color;
+            else rightBridgeMask &= ~(1 << color);
+        }
+
+        public bool SingleBridgeDieOnRight(int color) => (rightBridgeMask & (1 << color)) != 0;
         public State Copy()
         {
             var copy = (State)MemberwiseClone();

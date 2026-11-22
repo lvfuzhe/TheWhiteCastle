@@ -88,15 +88,25 @@ foreach(bool emptyDeck in new[]{false,true})
 {
     var rules=Ready(4,912);rules.Current.resources[(int)Resource.Pearl]=7;rules.Current.resources[(int)Resource.Seal]=3;
     rules.Current.courtiers[0]=0;rules.State.tasks.Add(Catalog.Do("courtier"));
+    rules.State.rooms[0]=102;
+    rules.Current.resources[(int)Resource.Influence]=5;
     if(emptyDeck) rules.State.stewardDeck.Clear();
     var states=new List<State>{rules.State.Copy()};rules.Apply("climb:0:1");states.Add(rules.State.Copy());
-    Check(UndoPolicy.RevealsInformation(states[0],states[1])!=emptyDeck,"new room refill reveals information; exhausted deck reveals no new card");
-    Check((UndoPolicy.StepTarget(states)==-1)!=emptyDeck,"personal undo stops on an actual reveal, not a known public-card flip");
+    Check(rules.State.rooms[0]==(emptyDeck?102:0) && rules.State.stewardDeck.Count==states[0].stewardDeck.Count,
+        "the room is empty while the light action is pending, or unchanged with an empty deck");
+    Check(UndoPolicy.StepTarget(states)==0 && !rules.Choices().Any(c=>c.id=="skip"),"the public swap can be undone and the light action is mandatory");
+    rules.Apply("light:1");states.Add(rules.State.Copy());
+    Check(rules.State.rooms[0]==(emptyDeck?102:0) && rules.Choices().Any(c=>c.id=="cross"),
+        "the room still waits when the light action reaches a paid crossing");
+    rules=new Rules(rules.State,resume:true);
+    rules.Apply("cross");states.Add(rules.State.Copy());
+    Check(UndoPolicy.RevealsInformation(states[2],states[3])!=emptyDeck,"only the finished light action reveals the replacement");
+    Check((UndoPolicy.StepTarget(states)==-1)!=emptyDeck,"personal undo stops on an actual reveal");
     Check(UndoPolicy.TurnTarget(states)==0,"settings whole-turn reset can restore a turn containing a card refill");
     if(!emptyDeck)
     {
         rules.Apply("trade:3");states.Add(rules.State.Copy());
-        Check(UndoPolicy.StepTarget(states)==1,"safe action after a reveal can be undone to the revealed position");
+        Check(UndoPolicy.StepTarget(states)==3,"safe action after a reveal can be undone to the revealed position");
         states.RemoveAt(states.Count-1);Check(UndoPolicy.StepTarget(states)==-1,"repeated personal undo cannot cross the reveal barrier");
     }
 }
@@ -212,7 +222,8 @@ foreach(int count in new[]{2,3,4})
     Check(r.State.bridge.Count==3*(count+1),"dice setup");
     Check(r.State.players.All(p=>p.actionCard>=301),"starting cards");
     Check(r.State.players.All(p=>p.lantern.Count>=1),"starting lantern");
-    Check(r.State.order[1]==(r.State.order[0]+1)%count,"clockwise start");
+    Check(r.State.order.Select(i=>r.State.players[i].influenceStamp).SequenceEqual(Enumerable.Range(1,count).Reverse()),
+        "initial influence stack agrees with the first round order");
     Check(!r.Choices().Any(x=>x.id=="confirm"),"cannot confirm before placing a die");
     Check(r.State.roomColors.Length==13,"thirteen castle die tiles");
     if(count==2)
@@ -227,6 +238,29 @@ foreach(int count in new[]{2,3,4})
     var pre=JsonSerializer.Serialize(r.State,serialOptions);
     try { r.Apply("place:999:1");throw new Exception("illegal accepted"); } catch(InvalidOperationException) { }
     Check(pre==JsonSerializer.Serialize(r.State,serialOptions),"illegal action is atomic");
+}
+foreach(int count in new[]{2,3,4})
+{
+    int permutations=count==4?24:count==3?6:2;
+    Check(Enumerable.Range(1,300).Select(seed=>string.Join(",",Rules.NewGame(count,seed).State.order)).Distinct().Count()==permutations,
+        "all opening orders are possible for "+count+" players");
+}
+foreach (bool takeLeftFirst in new[] { false, true })
+{
+    var r=Ready(2);
+    var dice=r.State.bridge.Where(d=>d.color==0).OrderBy(d=>d.value).ThenBy(d=>d.id).ToArray();
+    r.State.spaces[7].dice.Add(dice[1]);r.State.bridge.Remove(dice[1]);
+    dice[0].value=dice[2].value=3;
+    r.Apply("place:"+(takeLeftFirst?dice[0]:dice[2]).id+":7");Drain(r);r.Apply("confirm");
+    var options=new JsonSerializerOptions { IncludeFields=true };
+    r=new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(r.State,options),options));
+    r.Current.lantern=new List<Effect>{ Catalog.Gain(Resource.Point) };
+    int points=r.Current.Get(Resource.Point);
+    var survivor=r.Ends().Single(d=>d.color==0);
+    Check(r.State.SingleBridgeDieOnRight(0)==takeLeftFirst && r.IsLow(survivor)!=takeLeftFirst,
+        "the lone die keeps its original end across a save, even when both faces match");
+    r.Apply("place:"+survivor.id+":7");
+    Check(r.Current.Get(Resource.Point)==points+(takeLeftFirst?0:1),"only a lone die on the left earns lantern rewards");
 }
 
 for(int seed=1;seed<=300;seed++)
@@ -344,15 +378,16 @@ foreach (int seals in new[] { 3, 4, 5 })
     var s = r.State;
     int player = s.active, opponent = 1 - player;
     s.daimyo = 1;
-    r.Current.resources = new[] { 0, 0, 7, 0, 0, 0, 0 };
-    r.Current.lantern = new List<Effect> { Catalog.Gain(Resource.Coin) };
+    r.Current.resources = new[] { 0, 0, 7, 0, 1, 0, 5 };
+    r.Current.lantern = new List<Effect> { Catalog.Gain(Resource.Coin), Catalog.Gain(Resource.Influence) };
     r.Current.courtiers[0] = r.Current.courtiers[1] = r.Current.courtiers[2] = 4;
     s.players[opponent].courtiers[0] = 6;
     s.favorOwners[1] = opponent; // An old save only has the owner in this slot.
     s.tasks.Add(Catalog.Do("climb"));
-    Check(r.Choices().Where(c => c.id.StartsWith("climb:0:")).Select(c => c.id).SequenceEqual(new[] { "climb:0:6:0", "climb:0:6:2" }),
-        "top climbs are aimed directly at the two unoccupied favors");
     r.Apply("climb:0:6:2");
+    Check(r.Choices().Any(c=>c.id=="cross") && !r.Choices().Any(c=>c.id.StartsWith("favor:")) &&
+        s.favorOwners.SequenceEqual(new[]{-1,opponent,-1}),"lantern crossing is resolved before an open favor is claimed");
+    r.Apply("cross");
     Check(r.Current.Get(Resource.Pearl) == 5 && r.Current.Get(Resource.Coin) == 1 && r.Current.Get(Resource.Seal) == 2 &&
         s.tasks.Count == 0 && s.DaimyoFavorCourtiers().SequenceEqual(new[] { -1, opponent * 5, player * 5 }),
         "one climb pays once and grants both the lantern and selected favor while assigning the exact piece");
@@ -370,6 +405,16 @@ foreach (int seals in new[] { 3, 4, 5 })
     var restored = new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(s, options), options));
     Check(restored.State.DaimyoCourtiers().SequenceEqual(s.DaimyoCourtiers()) &&
         restored.State.DaimyoFavorCourtiers().SequenceEqual(s.DaimyoFavorCourtiers()), "top placements survive save and reload");
+}
+foreach (int daimyo in new[] {5,6,8})
+{
+    var r=Ready();r.State.daimyo=daimyo;
+    r.Current.courtiers[0]=4;r.Current.resources[(int)Resource.Pearl]=2;
+    r.State.tasks.Add(Catalog.Do("climb"));
+    r.Apply("climb:0:6:0");
+    var scrolls=r.Choices().Where(c=>c.id.StartsWith("tile:")).ToArray();
+    Check(scrolls.Length==8 && scrolls.All(c=>int.Parse(c.id.Split(':')[2])!=Catalog.Cards[r.State.rooms[c.target]].darkRow) &&
+        !r.Choices().Any(c=>c.id.StartsWith("domain:")),"Daimyo white scroll selects one light row in the castle");
 }
 {
     var r=Ready();var p=r.Current;var s=r.State;p.resources[0]=7;s.tasks.Add(Catalog.Do("gardener"));
@@ -449,6 +494,25 @@ foreach (int gardenId in new[] { 7, 8 })
     Check(s.phase == Phase.RoundEnd && s.active == gardener &&
         r.Current.Get(Resource.Coin) == 4 + 2 * coins && r.Current.Get(Resource.Seal) == 1 + 2 * seals,
         $"garden {gardenId} grants the same printed reward at round end");
+}
+foreach (bool paidFirst in new[] { false, true })
+{
+    var r=Ready();var s=r.State;
+    s.phase=Phase.RoundEnd;s.placed=true;
+    r.Current.resources=new[]{0,0,2,4,5,0,5};
+    r.Current.gardeners[0]=0;r.Current.gardeners[1]=1;
+    r.Current.courtiers[0]=0;
+    s.rooms[0]=102;s.gardens[0]=3;s.gardens[1]=8;
+    s.roundGardeners.AddRange(new[]{s.active*5,s.active*5+1});
+    r.Apply("confirm");
+    Check(r.Choices().Any(c=>c.id=="pay-effect:0") && r.Choices().Any(c=>c.id=="round-garden:1"),
+        "both gardens are selectable before settling either reward");
+    if (paidFirst) r.Apply("pay-effect:0");
+    else { r.Apply("round-garden:1");r.Apply("claim-seals");r.Apply("pay"); }
+    r.Apply("climb:0:1");r.Apply("light:1");r.Apply("cross");r.Apply("skip");
+    if (paidFirst) r.Apply("claim-seals");
+    Check(r.Current.Get(Resource.Seal)==(paidFirst?5:4) && r.Current.Get(Resource.Influence)==6 &&
+        r.Choices().Any(c=>c.id=="confirm"),"the chosen round-end order determines whether the incoming seals fit");
 }
 foreach (bool fromGarden in new[] { false, true })
 {

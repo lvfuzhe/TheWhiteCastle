@@ -15,7 +15,8 @@ namespace WhiteCastle
         public static bool RevealsInformation(State before,State after)
         {
             return after.stewardDeck.Count<before.stewardDeck.Count || after.diplomatDeck.Count<before.diplomatDeck.Count ||
-                !before.rooms.SequenceEqual(after.rooms) || before.random!=after.random || before.nextDie!=after.nextDie;
+                after.rooms.Where((card, room) => card != 0 && card != before.rooms[room]).Any() ||
+                before.random!=after.random || before.nextDie!=after.nextDie;
         }
         public static int StepTarget(IReadOnlyList<State> states)
         {

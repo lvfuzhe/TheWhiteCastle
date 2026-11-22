@@ -76,7 +76,11 @@ namespace WhiteCastle
                 parts.Add(new ActionButtonPart("→"));AddResourceParts(parts,resource,"1");
             }
             else if(id.StartsWith("effect:") || id.StartsWith("pay-effect:"))
-                AddEffectParts(parts,Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
+            {
+                var task=Game.State.tasks[0];
+                var effect=task.children[int.Parse(id.Split(':')[1])];
+                AddEffectParts(parts,task.kind=="round-gardens"?Catalog.Garden(Game.State.gardens[effect.arg]):effect);
+            }
             else if(id=="pay") AddEffectParts(parts,Game.State.tasks[0]);
             else if(id=="claim-seals")
             {
