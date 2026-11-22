@@ -197,6 +197,12 @@ namespace WhiteCastle
                             if(!AddTileChoices(options,child,"effect-tile:"+i))
                                 add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
                         }
+                        else if (child.kind == "pay")
+                        {
+                            if (CanPayForAction(child) && (!PersonalDomainEffect(child) || HasAvailableDomain()))
+                                add("pay-effect:" + i, Catalog.Describe(child), null, -1);
+                            add("skip-effect:" + i, "放弃 " + Catalog.Describe(child.children[0]), null, -1);
+                        }
                         else if(PersonalDomainEffect(child) && !HasAvailableDomain())
                             add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
                         else add("effect:"+i,Catalog.Describe(child),null,-1);
@@ -373,9 +379,12 @@ namespace WhiteCastle
                     break;
                 case "resource": Gain((Resource)int.Parse(a[1]),1);if(task.amount>1) Push(new Effect("gain",task.amount-1,(int)Resource.Any));break;
                 case "claim-seals": Gain(Resource.Seal,task.amount);break;
-                case "effect":
+                case "effect": case "pay-effect":
                     int index=int.Parse(a[1]);var chosen=task.children[index];task.children.RemoveAt(index);
-                    if(task.children.Count>0) Push(task);Push(chosen);break;
+                    if (task.children.Count > 0) Push(task);
+                    if (a[0] == "pay-effect") PayForAction(chosen);
+                    else Push(chosen);
+                    break;
                 case "skip-effect":
                     task.children.RemoveAt(int.Parse(a[1]));
                     if(task.children.Count>0) Push(task);

@@ -14,14 +14,13 @@ namespace WhiteCastle
 
         static bool IsBoardEffect(Effect effect)
         {
-            string[] kinds={"principal-choice","courtier","audience","climb","gardener","warrior","domain","light","favor"};
-            return kinds.Contains(effect.kind) || effect.kind.StartsWith("tile-") || effect.children.Any(IsBoardEffect);
+            return effect.kind == "domain" || effect.kind == "tile-color" || effect.kind == "light" || effect.kind == "favor";
         }
         bool IsAuxiliaryChoice(Choice choice)
         {
             string id=choice.id;
             if(id=="pay" || id=="skip" || id=="stop" || id=="cross" || id=="claim-seals" ||
-                id.StartsWith("skip-effect:") || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
+                id.StartsWith("pay-effect:") || id.StartsWith("skip-effect:") || id.StartsWith("resource:") || id.StartsWith("trade:")) return true;
             return id.StartsWith("effect:") && !IsBoardEffect(Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
         }
         Button BoardAction(Choice choice,RectTransform parent,Vector2 position,Vector2 size)
@@ -145,23 +144,9 @@ namespace WhiteCastle
             if(choice.id=="confirm") {actions.GetComponentsInChildren<Button>().First(b=>b.name=="Button_确定").onClick.Invoke();return;}
             throw new Exception("No table or auxiliary control for legal choice: "+choice.id);
         }
-        static string ActionFamily(Effect effect)
+        void BoardEffectAction(Choice choice, Effect effect)
         {
-            if(effect.kind=="courtier" || effect.kind=="audience" || effect.kind=="climb") return "courtier";
-            if(effect.kind=="gardener" || effect.kind=="warrior") return effect.kind;
-            foreach(var child in effect.children) {var family=ActionFamily(child);if(family!=null) return family;}
-            return null;
-        }
-        void BoardEffectAction(Choice choice,Effect effect,int band=0,int bands=1)
-        {
-            string family=ActionFamily(effect);int player=Game.State.active;
-            if(family!=null)
-            {
-                int row=family=="courtier"?0:family=="gardener"?1:2;float height=20f/bands;
-                BoardAction(choice,seats[player],PlayerPoint(1080,285+row*190)+PlayerSizeMm(0,(band-(bands-1)*.5f)*height),PlayerSizeMm(61,height));return;
-            }
-            if(effect.kind=="pay" || effect.kind=="all" || effect.kind=="sequence")
-            {foreach(var child in effect.children.Where(IsBoardEffect)) BoardEffectAction(choice,child,band,bands);return;}
+            int player = Game.State.active;
             switch(effect.kind)
             {
                 case "domain": case "tile-color":
@@ -214,11 +199,8 @@ namespace WhiteCastle
                         BoardAction(choice,board,OutsideActionPoint(parts[1]),BoardSizeMm(22,22));break;
                     case "effect":
                         var effect=s.tasks[0].children[int.Parse(parts[1])];
-                        if(!IsBoardEffect(effect)) break;
-                        string family=ActionFamily(effect);
-                        // Different alternatives occupy separate bands on the relevant reserve row.
-                        var siblings=choices.Where(c=>c.id.StartsWith("effect:") && IsBoardEffect(s.tasks[0].children[int.Parse(c.id.Split(':')[1])]) && ActionFamily(s.tasks[0].children[int.Parse(c.id.Split(':')[1])])==family).ToList();
-                        BoardEffectAction(choice,effect,siblings.IndexOf(choice),siblings.Count);break;
+                        if (IsBoardEffect(effect)) BoardEffectAction(choice, effect);
+                        break;
                 }
             }
             var climbs=choices.Where(c=>c.id.StartsWith("climb:")).ToArray();

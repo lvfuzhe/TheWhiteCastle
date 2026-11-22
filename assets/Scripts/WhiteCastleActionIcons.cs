@@ -46,7 +46,7 @@ namespace WhiteCastle
             {
                 case "lantern":icon="action-lantern";break;
                 case "well":icon="action-well";break;
-                case "courtier":icon="action-courtier";break;
+                case "courtier":case "audience":case "climb":icon="action-courtier";break;
                 case "gardener":icon="action-gardener";break;
                 case "garden-repeat":icon="action-gardener";break;
                 case "warrior":icon="action-warrior";break;
@@ -75,7 +75,8 @@ namespace WhiteCastle
                 AddResourceParts(parts,Resource.Seal,resource==Resource.Coin?"1":"2");
                 parts.Add(new ActionButtonPart("→"));AddResourceParts(parts,resource,"1");
             }
-            else if(id.StartsWith("effect:")) AddEffectParts(parts,Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
+            else if(id.StartsWith("effect:") || id.StartsWith("pay-effect:"))
+                AddEffectParts(parts,Game.State.tasks[0].children[int.Parse(id.Split(':')[1])]);
             else if(id=="pay") AddEffectParts(parts,Game.State.tasks[0]);
             else if(id=="claim-seals")
             {
@@ -129,7 +130,7 @@ namespace WhiteCastle
                 var row=entry.Value.transform.Find("ActionContent") as RectTransform;
                 if(row==null)
                 {
-                    if(entry.Key.StartsWith("card-row:") || entry.Key.StartsWith("resource:") || entry.Key.StartsWith("effect:") ||
+                    if(entry.Key.StartsWith("card-row:") || entry.Key.StartsWith("resource:") || entry.Key.StartsWith("effect:") || entry.Key.StartsWith("pay-effect:") ||
                         entry.Key.StartsWith("trade:") || entry.Key=="pay" || entry.Key=="cross" || entry.Key=="claim-seals")
                         throw new Exception("Smoke: auxiliary reward/exchange button has no inline content: "+entry.Key);
                     continue;

@@ -514,6 +514,7 @@ namespace WhiteCastle
             yield return SmokeFiveIronYard(ready);
             yield return SmokeYardScrollAndTrack(ready, output);
             yield return SmokeAutomaticRewards(ready);
+            yield return SmokeRoundEndGardenPayments(ready);
             yield return SmokeInfluenceFlight(ready);
             yield return SmokeResourceGains(ready);
             yield return SmokeResourceSpending(ready);
@@ -695,6 +696,48 @@ namespace WhiteCastle
             if (Game.Current.Get(Resource.Seal) != 5 || !Game.Choices().Any(c => c.id == "confirm"))
                 throw new Exception("Smoke: the claim button must settle the final reward within capacity");
             Debug.Log("WHITE_CASTLE_AUTOMATIC_REWARDS_OK");
+        }
+        IEnumerator SmokeRoundEndGardenPayments(State ready)
+        {
+            var setup = ready.Copy();
+            setup.turn = setup.players.Length * 3 - 1;
+            setup.placed = true;
+            int player = setup.active;
+            setup.players[player].resources = new[] { 7, 7, 7, 9, 0, 0, 0 };
+            setup.players[player].gardeners = new[] { 0, 2, 4, -1, -1 };
+            setup.gardens[0] = 2;
+            setup.gardens[2] = 3;
+            setup.gardens[4] = 4;
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Round-end garden payments validation");
+            BuildTable();
+            Refresh();
+            InvokeTableChoice(Game.Choices().Single(choice => choice.id == "confirm"));
+            while (motion.IsBusy) yield return null;
+            if (Game.State.phase != Phase.RoundEnd || Game.State.active != player ||
+                auxiliaryChoiceButtons.Keys.Count(id => id.StartsWith("pay-effect:")) != 3 || boardChoiceButtons.Count != 0)
+                throw new Exception("Smoke: round-end member payments must appear directly as personal action buttons");
+
+            foreach (var (family, destination) in new[] { ("gardener", "garden:1"), ("courtier", "audience"), ("warrior", "yard:0") })
+            {
+                yield return new WaitForEndOfFrame();
+                var pay = auxiliaryChoiceButtons["pay-effect:0"];
+                ValidateButtonRaycast(pay);
+                if (pay.transform.Find("ActionContent/ActionIcon_action-" + family) == null)
+                    throw new Exception("Smoke: the round-end payment button must identify its member action");
+                int coins = Game.Current.Get(Resource.Coin);
+                pay.onClick.Invoke();
+                while (motion.IsBusy) yield return null;
+                yield return new WaitForEndOfFrame();
+                if (Game.Current.Get(Resource.Coin) != coins - 3 || Game.State.tasks[0].kind != family || auxiliaryChoiceButtons.ContainsKey("pay"))
+                    throw new Exception("Smoke: one payment click must charge three coins and open the member's actual destinations");
+                ValidateButtonRaycast(boardChoiceButtons[destination]);
+                auxiliaryChoiceButtons["skip"].onClick.Invoke();
+            }
+            if (!Game.Choices().Any(choice => choice.id == "confirm"))
+                throw new Exception("Smoke: resolving the three member payments must leave round-end confirmation available");
+            Debug.Log("WHITE_CASTLE_ROUND_END_GARDEN_PAYMENTS_OK: direct buttons, one payment each, and member destinations");
         }
         IEnumerator SmokeInfluenceFlight(State ready)
         {
