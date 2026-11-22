@@ -70,17 +70,19 @@ namespace WhiteCastle
         {
             var claimed = state.DaimyoFavorCourtiers();
             int waiting = 0;
-            var size = new Vector2(19, 24);
+            // The printed silhouette takes up just under a third of the card's width.
+            var favorSize = Vector2.one * (DaimyoCardSize().x * .265f);
+            var waitingSize = new Vector2(19, 24);
             // Keep earlier arrivals in place as the queue grows upward behind the first row.
             var first = BoardArtworkPoint(1280, 391);
             foreach (int id in state.DaimyoCourtiers())
             {
                 int slot = Array.IndexOf(claimed, id);
-                if (slot >= 0) yield return (id / 5, id % 5, DaimyoFavorPoint(slot), size);
+                if (slot >= 0) yield return (id / 5, id % 5, DaimyoFavorPoint(slot), favorSize);
                 else
                 {
                     int col = waiting % 6, row = waiting / 6;
-                    yield return (id / 5, id % 5, first + new Vector2(col * 23, row * 27), size);
+                    yield return (id / 5, id % 5, first + new Vector2(col * 23, row * 27), waitingSize);
                     waiting++;
                 }
             }
@@ -398,7 +400,7 @@ namespace WhiteCastle
             Debug.Log("WHITE_CASTLE_COURTIER_LAYOUT_OK: colored pieces are distinct, clear of the cards and individually selectable");
         }
 
-        IEnumerator SmokeDaimyoClimb(State ready)
+        IEnumerator SmokeDaimyoClimb(State ready, string output)
         {
             var setup = ready.Copy();
             int player = setup.active, opponent = (player + 1) % setup.players.Length;
@@ -443,6 +445,8 @@ namespace WhiteCastle
             if (layout.Length != 4 || layout.Where(piece => piece.player == player && piece.piece == 2).Single().point.x <=
                 DaimyoCardPoint().x + DaimyoCardSize().x * .5f)
                 throw new Exception("Smoke: each top courtier is drawn once and overflow starts behind the card's occupied slots");
+            yield return new WaitForEndOfFrame();
+            CaptureValidation(Path.Combine(output, "daimyo-courtiers.png"));
             Debug.Log("WHITE_CASTLE_DAIMYO_CLIMB_OK: slot selection, centered landing and full-card overflow");
 
             IEnumerator SelectCourtier(int piece)

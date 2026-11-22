@@ -21,12 +21,15 @@ public sealed class TabletopYardOutline : MaskableGraphic, ICanvasRaycastFilter
     {
         mesh.Clear();
         var bounds = GetPixelAdjustedRect();
-        var innerScale = new Vector2(.92f, .90f);
+        // Extend the visible stroke beyond the arch while keeping the tile itself as the hit area.
+        const float outerScale = 1.08f;
+        var innerScale = new Vector2(.96f, .95f);
         for (int i = 0; i < Shape.Length; i++)
         {
             var point = Vector2.Scale(Shape[i], bounds.size / ShapeSize) + bounds.min;
-            var inner = bounds.center + Vector2.Scale(point - bounds.center, innerScale);
-            mesh.AddVert(point, color, Vector2.zero);
+            var offset = point - bounds.center;
+            var inner = bounds.center + Vector2.Scale(offset, innerScale);
+            mesh.AddVert(bounds.center + offset * outerScale, color, Vector2.zero);
             mesh.AddVert(inner, color, Vector2.zero);
         }
         for (int i = 0; i < Shape.Length; i++)
