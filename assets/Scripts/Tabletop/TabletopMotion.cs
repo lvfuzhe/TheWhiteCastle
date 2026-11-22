@@ -36,10 +36,12 @@ public sealed class TabletopMotion : MonoBehaviour
     public void Fly(Sprite sprite, RectTransform source, RectTransform target, Vector2 size,
         float delay = 0f, float duration = FlightDuration, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false, bool pieceDepth=false)
     {
-        var go = new GameObject("FlyingPiece", typeof(RectTransform), typeof(Image));
+        bool isCard = TabletopCardImage.IsCardAsset(sprite.name);
+        var go = new GameObject("FlyingPiece", typeof(RectTransform), isCard ? typeof(TabletopCardImage) : typeof(Image));
         go.transform.SetParent(transform, false);
         var image = go.GetComponent<Image>();
-        image.material = material; image.sprite = sprite; image.raycastTarget = false; image.preserveAspect = true;
+        if (isCard) image.material = material;
+        image.sprite = sprite; image.raycastTarget = false; image.preserveAspect = true;
         var destinationDepth = target.GetComponent<TabletopPieceDepth>();
         if (pieceDepth || destinationDepth != null)
             go.AddComponent<TabletopPieceDepth>().IsDie = destinationDepth != null && destinationDepth.IsDie;

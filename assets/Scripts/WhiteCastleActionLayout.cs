@@ -14,6 +14,7 @@ namespace WhiteCastle
         void RaiseUiLayer(RectTransform layer,int order)
         {
             var canvas=layer.gameObject.AddComponent<Canvas>();canvas.overrideSorting=true;canvas.sortingOrder=order;
+            canvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1;
             layer.gameObject.AddComponent<GraphicRaycaster>();
         }
         float LayoutActionRows(RectTransform content,List<RectTransform> buttons)

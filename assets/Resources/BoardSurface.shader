@@ -21,14 +21,16 @@ Shader "WhiteCastle/Board Surface"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma target 3.0
+            #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
             #include "UnityCG.cginc"
+            #include "UnityUI.cginc"
 
             struct Input
             {
                 float4 vertex : POSITION;
                 fixed4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float3 shape : TEXCOORD1;
+                float4 shape : TEXCOORD1;
             };
 
             struct Varyings
@@ -36,12 +38,15 @@ Shader "WhiteCastle/Board Surface"
                 float4 vertex : SV_POSITION;
                 fixed4 color : COLOR;
                 float2 uv : TEXCOORD0;
-                float3 shape : TEXCOORD1;
+                float4 shape : TEXCOORD1;
+                float2 canvasPosition : TEXCOORD2;
             };
 
             sampler2D _MainTex;
+            float4 _MainTex_TexelSize;
             half4 _StrokeColor;
             float _StrokeWidth;
+            float4 _ClipRect;
 
             Varyings Vert(Input v)
             {
@@ -50,23 +55,36 @@ Shader "WhiteCastle/Board Surface"
                 o.color = v.color;
                 o.uv = v.uv;
                 o.shape = v.shape;
+                o.canvasPosition = v.vertex.xy;
                 return o;
             }
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float2 halfSize = i.shape.xy;
-                float radius = i.shape.z;
-                float2 edge = abs((2.0 * i.uv - 1.0) * halfSize) - halfSize + radius;
-                float distance = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius;
+                // The arched outline supplies its edge distance through the mesh.
+                float distance = i.shape.x;
+                if (i.shape.w >= 0.0)
+                {
+                    float2 halfSize = i.shape.xy;
+                    float radius = i.shape.z;
+                    float2 edge = abs((2.0 * i.uv - 1.0) * halfSize) - halfSize + radius;
+                    distance = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius;
+                }
                 // Cover the pixel footprint in screen space, regardless of board scale or angle.
                 float pixel = max(fwidth(distance), 0.0001);
                 half fillCoverage = saturate(0.5 - distance / pixel);
+                if (i.shape.w > 0.0)
+                    fillCoverage -= saturate(0.5 - (distance + i.shape.w) / pixel);
                 half outerCoverage = saturate(0.5 + (_StrokeWidth - distance) / pixel);
-                half4 fill = tex2D(_MainTex, i.uv) * i.color;
+                float2 halfTexel = abs(_MainTex_TexelSize.xy) * 0.5;
+                half4 fill = tex2D(_MainTex, clamp(i.uv, halfTexel, 1.0 - halfTexel)) * i.color;
                 fill.a *= fillCoverage;
                 half strokeAlpha = _StrokeColor.a * (outerCoverage - fillCoverage);
-                return half4(fill.rgb * fill.a + _StrokeColor.rgb * strokeAlpha, fill.a + strokeAlpha);
+                half4 result = half4(fill.rgb * fill.a + _StrokeColor.rgb * strokeAlpha, fill.a + strokeAlpha);
+                #ifdef UNITY_UI_CLIP_RECT
+                result *= UnityGet2DClipping(i.canvasPosition, _ClipRect);
+                #endif
+                return result;
             }
             ENDCG
         }

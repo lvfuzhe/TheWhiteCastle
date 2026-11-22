@@ -28,7 +28,6 @@ namespace WhiteCastle
         TMP_FontAsset font, coinFont;
         Material counterFontMaterial, coinFontMaterial, boardSurfaceMaterial;
         TabletopMotion motion;
-        Sprite glowSprite;
         RectTransform inspectionSource;
         Match replay;
         Match resume;
@@ -88,7 +87,7 @@ namespace WhiteCastle
             home=Rect(root,"Home",Vector2.zero,new Vector2(1920,1080));home.localScale=Vector3.one*2;
             table=Rect(root,"Table",Vector2.zero,new Vector2(3840,2160));
             draftLayer=Rect(root,"StartingCardsLayer",Vector2.zero,new Vector2(3840,2160));
-            flightLayer=Rect(root,"Flights",Vector2.zero,new Vector2(3840,2160));motion=flightLayer.gameObject.AddComponent<TabletopMotion>();motion.Configure(null);
+            flightLayer=Rect(root,"Flights",Vector2.zero,new Vector2(3840,2160));motion=flightLayer.gameObject.AddComponent<TabletopMotion>();motion.Configure(boardSurfaceMaterial);
             inspectLayer=Rect(root,"LongPressDetails",Vector2.zero,new Vector2(1920,1080));
             inspectLayer.localScale=Vector3.one*2;
             overlay=Rect(root,"Overlay",Vector2.zero,new Vector2(1920,1080));
@@ -138,19 +137,26 @@ namespace WhiteCastle
         }
         RectTransform Box(Transform parent,string name,Vector2 position,Vector2 size,Color color)
         {
-            var rect=Rect(parent,name,position,size);var graphic=rect.gameObject.AddComponent<TabletopRoundedRectGraphic>();graphic.cornerRadius=12;graphic.color=color;return rect;
+            return BoardSurface(parent, name, position, size, color, 12f).rectTransform;
         }
         TabletopBoardSurface BoardSurface(Transform parent, string name, Vector2 position, Vector2 size,
-            Color color, float cornerRadius, Texture artwork = null)
+            Color color, float cornerRadius, Texture artwork = null, float borderWidth = 0)
         {
             var surface = Rect(parent, name, position, size).gameObject.AddComponent<TabletopBoardSurface>();
             surface.color = color;
-            surface.Configure(boardSurfaceMaterial, cornerRadius, artwork);
+            surface.Configure(boardSurfaceMaterial, cornerRadius, artwork, borderWidth);
             return surface;
         }
         UnityEngine.UI.Image Image(Transform parent,string name,string asset,Vector2 position,Vector2 size)
         {
-            var rect=Rect(parent,name,position,size);var image=rect.gameObject.AddComponent<UnityEngine.UI.Image>();image.sprite=Sprite(asset);image.preserveAspect=true;image.raycastTarget=false;return image;
+            var rect = Rect(parent, name, position, size);
+            bool isCard = TabletopCardImage.IsCardAsset(asset);
+            var image = isCard ? rect.gameObject.AddComponent<TabletopCardImage>() : rect.gameObject.AddComponent<Image>();
+            if (isCard) image.material = boardSurfaceMaterial;
+            image.sprite = Sprite(asset);
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            return image;
         }
         TextMeshProUGUI Label(Transform parent,string text,Vector2 position,Vector2 size,int sizeFont=20,Color? color=null,TextAnchor align=TextAnchor.MiddleCenter)
         {
@@ -574,24 +580,17 @@ namespace WhiteCastle
         {
             float scale=root.InverseTransformVector(target.TransformVector(Vector3.right)).magnitude;
             float padding=workstation?5f/Mathf.Max(.01f,scale):3;
-            var halo=Rect(target,"LegalGlow",Vector2.zero,target.sizeDelta+Vector2.one*(2*padding));
-            if(glowSprite==null)
-            {
-                var texture=new Texture2D(32,32,TextureFormat.RGBA32,false);
-                var pixels=new Color[1024];
-                for(int y=0;y<32;y++) for(int x=0;x<32;x++) pixels[y*32+x]=x<3||y<3||x>28||y>28?Color.white:Color.clear;
-                texture.SetPixels(pixels);texture.Apply();
-                glowSprite=UnityEngine.Sprite.Create(texture,new UnityEngine.Rect(0,0,32,32),new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect,new Vector4(4,4,4,4));
-            }
-            var image=halo.gameObject.AddComponent<UnityEngine.UI.Image>();image.raycastTarget=false;image.sprite=glowSprite;image.type=UnityEngine.UI.Image.Type.Sliced;
-            image.pixelsPerUnitMultiplier=workstation?Mathf.Max(.01f,scale):1;
+            float borderWidth = workstation ? 3f / Mathf.Max(.01f, scale) : 3f;
+            var halo = BoardSurface(target, "LegalGlow", Vector2.zero, target.sizeDelta + Vector2.one * (2 * padding),
+                Color.white, 0f, borderWidth: borderWidth);
+            halo.raycastTarget = false;
             Graphic fill=null;
             if(workstation)
             {
                 fill=Box(target,"LegalFill",Vector2.zero,target.sizeDelta,Color.clear).GetComponent<Graphic>();fill.raycastTarget=false;
                 fill.transform.SetAsFirstSibling();
             }
-            var pulse=target.gameObject.AddComponent<TabletopTokenPulse>();pulse.Configure(image,fill,workstation,selected);pulse.SetAvailable(active);
+            var pulse=target.gameObject.AddComponent<TabletopTokenPulse>();pulse.Configure(halo,fill,workstation,selected);pulse.SetAvailable(active);
         }
         void HoldCard(RectTransform card,string asset,string caption)
         {

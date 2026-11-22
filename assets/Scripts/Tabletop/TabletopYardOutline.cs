@@ -24,20 +24,32 @@ public sealed class TabletopYardOutline : MaskableGraphic, ICanvasRaycastFilter
         // Extend the visible stroke beyond the arch while keeping the tile itself as the hit area.
         const float outerScale = 1.08f;
         var innerScale = new Vector2(.96f, .95f);
+        // Signed distances are interpolated from a padded strip on each side of the stroke.
         for (int i = 0; i < Shape.Length; i++)
         {
             var point = Vector2.Scale(Shape[i], bounds.size / ShapeSize) + bounds.min;
             var offset = point - bounds.center;
             var inner = bounds.center + Vector2.Scale(offset, innerScale);
-            mesh.AddVert(bounds.center + offset * outerScale, color, Vector2.zero);
-            mesh.AddVert(inner, color, Vector2.zero);
+            var outer = bounds.center + offset * outerScale;
+            var across = outer - inner;
+            AddEdgeVertex(mesh, outer + across, 2f);
+            AddEdgeVertex(mesh, (outer + inner) * .5f, -1f);
+            AddEdgeVertex(mesh, inner - across, 2f);
         }
         for (int i = 0; i < Shape.Length; i++)
         {
-            int edge = i * 2, next = (i + 1) % Shape.Length * 2;
-            mesh.AddTriangle(edge, next, next + 1);
-            mesh.AddTriangle(edge, next + 1, edge + 1);
+            int start = i * 3, next = (i + 1) % Shape.Length * 3;
+            for (int band = 0; band < 2; band++)
+            {
+                mesh.AddTriangle(start + band, next + band, next + band + 1);
+                mesh.AddTriangle(start + band, next + band + 1, start + band + 1);
+            }
         }
+    }
+
+    private void AddEdgeVertex(VertexHelper mesh, Vector2 position, float distance)
+    {
+        TabletopBoardSurface.AddVertex(mesh, position, Vector2.zero, new Vector4(distance, 0, 0, -1), color);
     }
 
     public bool IsRaycastLocationValid(Vector2 screenPoint, Camera eventCamera)

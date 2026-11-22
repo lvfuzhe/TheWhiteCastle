@@ -108,6 +108,7 @@ namespace WhiteCastle
             artwork.GetComponent<Image>().raycastTarget = false;
             var outline = Rect(artwork, "LegalGlow", Vector2.zero, artwork.sizeDelta)
                 .gameObject.AddComponent<TabletopYardOutline>();
+            outline.material = boardSurfaceMaterial;
             var pulse = artwork.gameObject.AddComponent<TabletopTokenPulse>();
             pulse.Configure(outline, boardTarget: true, expand: false);
             pulse.SetAvailable(true);
@@ -274,7 +275,7 @@ namespace WhiteCastle
         void ValidateWorkstation(RectTransform target,bool active)
         {
             var pulse=target.GetComponent<TabletopTokenPulse>();var fill=target.Find("LegalFill").GetComponent<Graphic>();
-            var glow=target.Find("LegalGlow").GetComponent<Image>();
+            var glow=target.Find("LegalGlow").GetComponent<Graphic>();
             if(pulse==null || pulse.IsAvailable!=active || glow.enabled!=active || fill.enabled!=active || fill.raycastTarget || glow.raycastTarget)
                 throw new Exception("Smoke: workstation highlight is missing or does not match legal availability");
         }

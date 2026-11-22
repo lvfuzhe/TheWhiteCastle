@@ -1258,7 +1258,7 @@ namespace WhiteCastle
                     var button=boardChoiceButtons[row.id];ValidateButtonRaycast(button);
                     if(button.transform.parent!=cardRects[0]) throw new Exception("Smoke: matching action highlight is not on the triggering room card");
                 }
-                var glow=boardChoiceButtons[rows[0].id].transform.Find("LegalGlow").GetComponent<Image>();
+                var glow=boardChoiceButtons[rows[0].id].transform.Find("LegalGlow").GetComponent<Graphic>();
                 float until=Time.realtimeSinceStartup+1.2f;
                 while(glow.color.a<.85f && Time.realtimeSinceStartup<until) yield return null;
                 if(glow.color.a<.85f) throw new Exception("Smoke: the card action's highlight never becomes bright");
@@ -1353,7 +1353,7 @@ namespace WhiteCastle
                     throw new Exception("Smoke: outside actions are not on the two sides of the occupied workstation");
                 foreach(string family in families) ValidateButtonRaycast(boardChoiceButtons["principal:"+family]);
                 float deadline=Time.realtimeSinceStartup+1.2f;
-                while(left.Find("LegalGlow").GetComponent<Image>().color.a<.85f && Time.realtimeSinceStartup<deadline) yield return null;
+                while(left.Find("LegalGlow").GetComponent<Graphic>().color.a<.85f && Time.realtimeSinceStartup<deadline) yield return null;
                 CaptureValidation(Path.Combine(output,"outside-actions-"+space+"-"+count+".png"));
                 string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
                 SaveProgress();var saved=History.Autosave();if(saved==null) throw new Exception("Smoke: outside action choice did not save");
@@ -1595,11 +1595,70 @@ namespace WhiteCastle
             Debug.Log($"WHITE_CASTLE_BOARD_EDGE_AA_OK: 4K, 2.5 degrees, {softEdge} artwork and {softStroke} outline blended pixels");
         }
 
+        IEnumerator SmokeCardAndControlEdges()
+        {
+            var backing = Box(root, "Edge test background", Vector2.zero, new Vector2(3840, 2160), Color.black);
+            var size = new Vector2(170, 118);
+            var rotation = Quaternion.Euler(0, 0, 2.5f);
+            var card = Rect(backing, "Test card", new Vector2(-330, 0), size).gameObject.AddComponent<TabletopCardImage>();
+            card.material = boardSurfaceMaterial;
+            var white = Texture2D.whiteTexture;
+            card.sprite = UnityEngine.Sprite.Create(white, new UnityEngine.Rect(0, 0, white.width, white.height), new Vector2(.5f, .5f));
+            card.rectTransform.localRotation = rotation;
+
+            var button = Button(backing, "", new Vector2(-110, 0), size, () => {}, color: Color.white);
+            button.transform.localRotation = rotation;
+            var action = Rect(backing, "Test action", new Vector2(110, 0), size);
+            action.localRotation = rotation;
+            Glow(action, true, workstation: true);
+            var yard = Rect(backing, "Test arch", new Vector2(330, 0), size).gameObject.AddComponent<TabletopYardOutline>();
+            yard.rectTransform.localRotation = rotation;
+            yard.material = boardSurfaceMaterial;
+
+            var viewport = Rect(backing, "Clipped menu viewport", new Vector2(0, -130), new Vector2(80, 30));
+            viewport.gameObject.AddComponent<RectMask2D>();
+            Button(viewport, "", Vector2.zero, new Vector2(160, 30), () => {}, color: Color.white);
+            // Fix the pulse at a bright sample independent of startup frame timing.
+            yield return null;
+            var halo = action.Find("LegalGlow").GetComponent<Graphic>();
+            halo.color = Color.white;
+            action.Find("LegalFill").GetComponent<Graphic>().enabled = false;
+            yield return new WaitForEndOfFrame();
+
+            var previous = RenderTexture.active;
+            var sample = new Texture2D(880, 250, TextureFormat.RGB24, false);
+            RenderTexture.active = validationTarget;
+            sample.ReadPixels(new UnityEngine.Rect(1480, 920, sample.width, sample.height), 0, 0, false);
+            RenderTexture.active = previous;
+            var colors = sample.GetPixels32();
+            int clippedRow = 30 * sample.width;
+            if (colors[clippedRow + 440].r < 240 || colors[clippedRow + 385].r > 10 || colors[clippedRow + 495].r > 10)
+                throw new Exception("Smoke: the antialiased button ignored its scroll viewport");
+            if (colors[160 * sample.width + 550].r > 10)
+                throw new Exception("Smoke: the action outline filled its center");
+            var blended = new int[4];
+            for (int i = 70 * sample.width; i < colors.Length; i++)
+            {
+                int region = i % sample.width / 220;
+                byte red = colors[i].r;
+                if (red > 12 && red < 240) blended[region]++;
+            }
+            Destroy(sample);
+            Destroy(card.sprite);
+            backing.gameObject.SetActive(false);
+            Destroy(backing.gameObject);
+            string result = string.Join(", ", blended);
+            if (blended.Any(count => count < 30))
+                throw new Exception("Smoke: missing edge coverage on cards, buttons, action outlines or training tiles: " + result);
+            Debug.Log("WHITE_CASTLE_CARD_AND_CONTROL_AA_OK: 4K, 2.5 degrees, blended pixels per element: " + result);
+        }
+
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
             yield return SmokeBoardEdges();
+            yield return SmokeCardAndControlEdges();
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
             yield return SmokeReserveRows(output);

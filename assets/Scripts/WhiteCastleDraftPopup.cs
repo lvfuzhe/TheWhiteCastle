@@ -107,7 +107,7 @@ namespace WhiteCastle
                     throw new Exception("Smoke: bridge die is missing its depth effect");
                 if(rect.GetComponent<TabletopTokenPulse>().IsAvailable!=button.interactable)
                     throw new Exception("Smoke: selectable dice are missing their pulsing highlight");
-                if(!motion.IsBusy && (rect.Find("LegalGlow").GetComponent<Image>().enabled!=button.interactable ||
+                if(!motion.IsBusy && (rect.Find("LegalGlow").GetComponent<Graphic>().enabled!=button.interactable ||
                     rect.Find("LegalFill").GetComponent<Graphic>().enabled!=button.interactable))
                     throw new Exception("Smoke: a bridge die lost its highlight after moving");
             }
