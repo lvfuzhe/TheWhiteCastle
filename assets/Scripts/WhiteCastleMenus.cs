@@ -1752,10 +1752,63 @@ namespace WhiteCastle
             Debug.Log("WHITE_CASTLE_CARD_AND_CONTROL_AA_OK: 4K, 2.5 degrees, blended pixels per element: " + result);
         }
 
+        IEnumerator SmokePaintedFigures(string output)
+        {
+            StartGame(2, 728);
+            draftShown = false;
+            Refresh();
+            // Read actual player pixels at each type of subject and at a static patch of sky.
+            var locations = new[] { BoardArtworkPoint(1246, 620), BoardArtworkPoint(2170, 372),
+                BoardArtworkPoint(1065, 58), BoardArtworkPoint(760, 291) };
+            var sheet = new Texture2D(96 * locations.Length, 96, TextureFormat.RGB24, false);
+            for (int pose = 0; pose < 2; pose++)
+            {
+                board.localRotation = Quaternion.Euler(0, 0, pose * 8);
+                board.localScale *= pose == 0 ? 1 : .92f;
+                Color32[] first = null;
+                var changed = new int[locations.Length];
+                for (int frame = 0; frame < 10; frame++)
+                {
+                    yield return new WaitForSecondsRealtime(.14f);
+                    Canvas.ForceUpdateCanvases();
+                    validationCamera.Render();
+                    var previous = RenderTexture.active;
+                    RenderTexture.active = validationTarget;
+                    for (int i = 0; i < locations.Length; i++)
+                    {
+                        var center = validationCamera.WorldToScreenPoint(board.TransformPoint(locations[i]));
+                        sheet.ReadPixels(new Rect(Mathf.Round(center.x)-48, Mathf.Round(center.y)-48, 96, 96), 96*i, 0, false);
+                    }
+                    RenderTexture.active = previous;
+                    var pixels = sheet.GetPixels32();
+                    if (first == null) first = pixels;
+                    for (int i = 0; i < locations.Length; i++)
+                    {
+                        int count = 0;
+                        for (int y = 32; y < 64; y++)
+                        for (int x = 32; x < 64; x++)
+                        {
+                            int index = y * sheet.width + i * 96 + x;
+                            if (Mathf.Abs(pixels[index].r - first[index].r) > 8) count++;
+                        }
+                        changed[i] = Mathf.Max(changed[i], count);
+                    }
+                    if (pose == 0) File.WriteAllBytes(Path.Combine(output, "scenery-" + frame + ".png"), sheet.EncodeToPNG());
+                }
+                if (changed.Take(3).Any(n => n < 12) || changed[3] > 2)
+                    throw new Exception("Smoke: painted figures or static sky rendered incorrectly: " + string.Join(", ", changed));
+                Debug.Log("WHITE_CASTLE_SCENERY_OK: rotation=" + pose*8 + ", moving pixels=" + string.Join(", ", changed));
+            }
+            Destroy(sheet);
+            ShowHome();
+        }
+
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
+            yield return SmokePaintedFigures(output);
+            if (Environment.GetCommandLineArgs().Contains("-sceneryOnly")) { Application.Quit(0); yield break; }
             yield return SmokeBoardEdges();
             yield return SmokeCardAndControlEdges();
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));

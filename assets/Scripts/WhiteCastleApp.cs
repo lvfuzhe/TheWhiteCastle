@@ -28,7 +28,7 @@ namespace WhiteCastle
         TMP_FontAsset font, coinFont;
         Material counterFontMaterial, coinFontMaterial, boardSurfaceMaterial;
         TabletopMotion motion;
-        RectTransform inspectionSource;
+        RectTransform inspectionSource, boardScenery;
         Match replay;
         Match resume;
         bool replayPlaying,finishedSaved;
@@ -195,9 +195,9 @@ namespace WhiteCastle
                 personal && !enabled ? new Color(.66f, .66f, .66f) : paper);
             button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy) action();});return button;
         }
-        void Clear(Transform transform)
+        void Clear(Transform transform, Transform keep = null)
         {
-            for(int i=transform.childCount-1;i>=0;i--) {var child=transform.GetChild(i);child.gameObject.SetActive(false);Destroy(child.gameObject);child.SetParent(null);}
+            for(int i=transform.childCount-1;i>=0;i--) {var child=transform.GetChild(i);if(child==keep) continue;child.gameObject.SetActive(false);Destroy(child.gameObject);child.SetParent(null);}
         }
         void ShowHome()
         {
@@ -241,6 +241,8 @@ namespace WhiteCastle
             board = BoardSurface(table, "MainBoard", Vector2.zero, new Vector2(1140, MainHeightMm * BoardUnitsPerMm),
                 Color.white, 0f, mainArt).rectTransform;
             PlacePhysical(board,physicalLayout.placements[0]);
+            boardScenery = Rect(board, "PaintedFigures", Vector2.zero, board.sizeDelta);
+            boardScenery.gameObject.AddComponent<TabletopBoardScenery>();
             var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure();gestures.Add(boardGesture);
             actions=null;
             for(int p=0;p<n;p++)
@@ -396,7 +398,7 @@ namespace WhiteCastle
             new Vector2(611.6667f,395),new Vector2(940,395),new Vector2(1250,721.6667f),new Vector2(1381.6667f,721.6667f),new Vector2(420,710)};
         void Refresh()
         {
-            Clear(board);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();placedDieRects.Clear();cardRects.Clear();lanternCardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
+            Clear(board,boardScenery);Clear(inspectLayer);ClearDraftPopup();actions=null;dieRects.Clear();spaceRects.Clear();placedDieRects.Clear();cardRects.Clear();lanternCardRects.Clear();boardChoiceButtons.Clear();auxiliaryChoiceButtons.Clear();
             var s=Game.State;var choices=IsReplay?new List<Choice>():Game.Choices();
             if(freeActionsOwner!=s.active) {freeActionsOwner=s.active;freeActionsShown=false;}
             if(!choices.Any(c=>c.id.StartsWith("trade:"))) freeActionsShown=false;
