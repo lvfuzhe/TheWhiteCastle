@@ -9,6 +9,7 @@ namespace WhiteCastle
     {
         public State State { get; private set; }
         public Player Current { get { return State.players[State.active]; } }
+        bool CanUseDomainBonus => !State.domainBonusUsed;
         public const int LastInfluenceSpace = 20;
         const int SealLimit = 5;
         List<(int player, Resource resource, int amount)> resourceChanges;
@@ -23,7 +24,8 @@ namespace WhiteCastle
                 foreach(var player in State.players)
                     if(player.Get(Resource.Influence) >= 15) player.resources[(int)Resource.Influence]--;
             }
-            State.version = 3;
+            State.RestoreLegacyDomainBonus();
+            State.version = WhiteCastle.State.CurrentVersion;
             if (resume && State.tasks.Count > 0) Pump();
         }
         public static Rules NewGame(int count, int seed, string[] names = null)
@@ -122,7 +124,7 @@ namespace WhiteCastle
         public int Difference(Die die,Space space) { return die.value-(space.id==7 || space.dice.Count==0?space.value:space.dice[space.dice.Count-1].value); }
         public bool CanPlace(Die die,Space space)
         {
-            if(space.owner>=0 && (space.owner!=State.active || (space.id-8)%3!=die.color || !CanActivateDomain(die.color))) return false;
+            if(space.owner>=0 && (space.owner!=State.active || (space.id-8)%3!=die.color)) return false;
             if(space.id!=7 && space.dice.Count >= (space.owner>=0 || State.players.Length==2?1:2)) return false;
             if(space.id<5)
             {
@@ -205,11 +207,11 @@ namespace WhiteCastle
                         }
                         else if (child.kind == "pay")
                         {
-                            if (CanPayForAction(child) && (!PersonalDomainEffect(child) || HasAvailableDomain()))
+                            if (CanPayForAction(child))
                                 add("pay-effect:" + i, Catalog.Describe(child), null, -1);
                             add("skip-effect:" + i, "放弃 " + Catalog.Describe(child.children[0]), null, -1);
                         }
-                        else if(PersonalDomainEffect(child) && !HasAvailableDomain())
+                        else if(IsDomainBonus(child) && !CanUseDomainBonus)
                             add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
                         else add("effect:"+i,Catalog.Describe(child),null,-1);
                     }
@@ -222,7 +224,7 @@ namespace WhiteCastle
                         var reward = Catalog.Garden(cardId);
                         if (reward.kind == "pay" && CastleTileEffect(reward) == null)
                         {
-                            if (CanPayForAction(reward) && (!PersonalDomainEffect(reward) || HasAvailableDomain()))
+                            if (CanPayForAction(reward))
                                 add("pay-effect:"+i, Catalog.Describe(reward), null, -1);
                             add("skip-effect:"+i, "放弃 "+Catalog.Describe(reward.children[0]), null, -1);
                         }
@@ -231,7 +233,7 @@ namespace WhiteCastle
                     return;
                 case "pay":
                     if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
-                    else if(CanPayForAction(task) && (!PersonalDomainEffect(task) || HasAvailableDomain()))
+                    else if(CanPayForAction(task))
                         add("pay",Catalog.Describe(task),null,-1);
                     break;
                 case "influence":
@@ -280,8 +282,9 @@ namespace WhiteCastle
                     }
                     break;
                 case "domain": case "tile-color": // The old name for the three-color Personal Domain icon.
-                    for(int c=0;c<3;c++) if(CanActivateDomain(c))
-                        add("domain:"+c,Catalog.ColorNames[c]+"色领地 · "+Catalog.Describe(DomainReward(c)),null,8+s.active*3+c);
+                    if (CanUseDomainBonus)
+                        for(int c=0;c<3;c++)
+                            add("domain:"+c,Catalog.ColorNames[c]+"色领地 · "+Catalog.Describe(DomainReward(c)),null,8+s.active*3+c);
                     break;
                 case "light":
                     var card=Catalog.Cards[task.arg>0?task.arg:p.actionCard];
@@ -302,11 +305,7 @@ namespace WhiteCastle
             var selection = effect.kind == "pay" ? effect.children[0] : effect;
             return selection.kind.StartsWith("tile-") && selection.kind != "tile-color" ? selection : null;
         }
-        static bool PersonalDomainEffect(Effect effect)
-        {
-            var action = effect.kind == "pay" ? effect.children[0] : effect;
-            return action.kind == "domain" || action.kind == "tile-color";
-        }
+        static bool IsDomainBonus(Effect effect) => effect.kind == "domain" || effect.kind == "tile-color";
         bool AddTileChoices(List<Choice> options, Effect source, string command)
         {
             if (source.kind == "pay" && Current.resources[source.arg] < source.amount) return false;
@@ -377,7 +376,7 @@ namespace WhiteCastle
                 else if(space.id==5) effects.Add(new Effect("principal-choice",0));
                 else if(space.id==6) effects.Add(new Effect("principal-choice",1));
                 else if(space.id==7) effects.Add(Catalog.Do("well"));
-                else effects.Add(ActivateDomain(die.color));
+                else effects.Add(DomainReward(die.color));
                 PushSequence(effects);return;
             }
             if(id=="confirm")
@@ -471,7 +470,8 @@ namespace WhiteCastle
                     }
                     break;
                 case "domain":
-                    Push(ActivateDomain(int.Parse(a[1])));break;
+                    s.domainBonusUsed = true;
+                    Push(DomainReward(int.Parse(a[1])));break;
                 case "light": Push(Catalog.Cards[task.arg>0?task.arg:p.actionCard].rows[int.Parse(a[1])]);break;
                 case "favor":
                     int favor=int.Parse(a[1]);
@@ -512,6 +512,7 @@ namespace WhiteCastle
         }
         bool CanPayForAction(Effect payment, Effect source = null)
         {
+            if (IsDomainBonus(payment.children[0]) && !CanUseDomainBonus) return false;
             int remaining = Current.resources[payment.arg];
             if (source != null && source.kind == "pay" && source.arg == payment.arg) remaining -= source.amount;
             return remaining >= payment.amount;
@@ -531,15 +532,6 @@ namespace WhiteCastle
         {
             return Catalog.Gain(new[]{Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron}[State.well[i]]);
         }
-        public bool CanActivateDomain(int color) => (State.domainMask & (1 << color)) == 0;
-        bool HasAvailableDomain() => Enumerable.Range(0,3).Any(CanActivateDomain);
-
-        Effect ActivateDomain(int color)
-        {
-            State.domainMask |= 1 << color;
-            return DomainReward(color);
-        }
-
         Effect DomainReward(int color)
         {
             var player = Current;
@@ -674,7 +666,7 @@ namespace WhiteCastle
         }
         void EndTurn()
         {
-            var s=State;s.turn++;s.placed=false;s.domainMask=0;
+            var s=State;s.turn++;s.placed=false;s.domainBonusUsed=false;
             if(s.turn<3*s.players.Length) { s.active=s.order[s.turn%s.players.Length];return; }
             s.order=s.order.OrderByDescending(i=>s.players[i].Get(Resource.Influence)).ThenByDescending(i=>s.players[i].influenceStamp).ToArray();
             if(s.round==3) { s.phase=Phase.Finished;s.active=s.order[0];return; }
@@ -687,7 +679,7 @@ namespace WhiteCastle
         }
         void NextGardener()
         {
-            var s=State;s.domainMask=0;
+            var s=State;s.domainBonusUsed=false;
             if(s.roundGardeners.Count>0)
             {
                 s.placed=true;
@@ -716,7 +708,7 @@ namespace WhiteCastle
         }
         public static void Validate(State s)
         {
-            if(s==null || s.version<1 || s.version>3 || s.players==null || s.players.Length<2 || s.players.Length>4)
+            if(s==null || s.version<1 || s.version>WhiteCastle.State.CurrentVersion || s.players==null || s.players.Length<2 || s.players.Length>4)
                 throw new InvalidOperationException("无效局面版本 / 人数");
             int count=s.players.Length;
             if(s.order==null || s.order.Length!=count || !s.order.OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,count)) || s.active<0 || s.active>=count)

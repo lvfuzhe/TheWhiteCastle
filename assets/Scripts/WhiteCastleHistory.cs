@@ -57,7 +57,7 @@ namespace WhiteCastle
                     if(new FileInfo(candidate).Length>64*1024*1024) throw new InvalidDataException("存档过大");
                     var match=JsonUtility.FromJson<Match>(File.ReadAllText(candidate,Encoding.UTF8));
                     Check(match);
-                    RestoreLegacyBridgeSides(match);
+                    RestoreLegacyState(match);
                     Error=null;return match;
                 }
                 catch(Exception e) { Error="无法读取存档："+e.Message;Debug.LogWarning(Error); }
@@ -65,12 +65,26 @@ namespace WhiteCastle
             return null;
         }
         public static Match Autosave() { return Load(Path.Combine(DirectoryPath,"autosave.json")); }
-        static void RestoreLegacyBridgeSides(Match match)
+        static void RestoreLegacyState(Match match)
         {
             State previous = null;
+            int previousDomainMask = 0;
+            int placedDomainBit = 0;
             foreach (var frame in match.frames)
             {
                 var state = frame.state;
+                if (previous == null || !UndoPolicy.SameTurn(previous, state))
+                    placedDomainBit = 0;
+                else if (state.version < 4 && state.phase == Phase.Playing && !previous.placed && state.placed)
+                {
+                    // Some older rules recorded the physical die, others only recorded icon rewards.
+                    var placement = state.spaces.FirstOrDefault(space =>
+                        space.owner == state.active && space.dice.Count > previous.spaces[space.id].dice.Count);
+                    if (placement != null)
+                        placedDomainBit = (1 << placement.dice.Last().color) & state.domainMask & ~previousDomainMask;
+                }
+                previousDomainMask = state.domainMask;
+                state.RestoreLegacyDomainBonus(placedDomainBit);
                 if (state.version < 3 && previous != null && state.round == previous.round)
                 {
                     state.rightBridgeMask = previous.rightBridgeMask;

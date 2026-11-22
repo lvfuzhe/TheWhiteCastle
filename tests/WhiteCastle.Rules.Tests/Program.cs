@@ -555,52 +555,52 @@ foreach (bool fromGarden in new[] { false, true })
         "an exchange reports outgoing seals and incoming food");
 }
 {
-    var r = Ready();
-    r.State.yards[1] = 7; // Three-color die with the Personal Domain symbol.
-    r.State.domainMask = 1;
-    r.Current.resources[(int)Resource.Iron] = 3;
-    r.State.tasks.Add(Catalog.Do("warrior"));
-    r.Apply("yard:1");
-    Check(r.Choices().Where(c => c.id != "skip" && !c.id.StartsWith("trade:")).Select(c => c.id).SequenceEqual(new[] { "domain:1", "domain:2" }),
-        "the Domain tile only highlights eligible rows on the personal board");
-    r.Apply("domain:1");
-    Check(r.State.domainMask == 3, "the selected Domain row is consumed for the turn");
-}
-{
     var r = Ready(3);
     int player = r.State.active;
-    int whiteSpace = 8 + player * 3 + 2;
-    r.State.gardens[4] = 5; // Pay four coins to activate a Personal Domain column.
-    r.Current.actionCard = 113; // The white column unlocks a gardener action for one seal.
-    r.Current.resources = new[] { 7, 0, 0, 20, 1, 0, 0 };
-    var die = r.Ends().Last(d => d.color == 2);
-    r.Apply($"place:{die.id}:{whiteSpace}");
-    r.Apply("pay");
-    r.Apply("garden:4");
-    r.Apply("pay");
-    Check(r.Choices().Where(c => c.id.StartsWith("domain:")).Select(c => c.id).SequenceEqual(new[] { "domain:0", "domain:1" }),
-        "a direct white placement consumes only the white column for subsequent effects");
-    r.Apply("domain:0");
-    Check(r.State.domainMask == 5 && r.Current.Get(Resource.Iron) == 2,
-        "another column can still pay its benefits in the same turn");
+    int blackSpace = 8 + player * 3 + 1;
+    r.State.yards[1] = 7; // The three-iron yard grants a Personal Domain icon.
+    r.Current.actionCard = 302; // The black column grants another warrior action.
+    r.Current.resources = new[] { 0, 6, 0, 20, 0, 0, 0 };
+    var die = r.Ends().Last(d => d.color == 1);
+    r.Apply($"place:{die.id}:{blackSpace}");
+    r.Apply("yard:1");
+    Check(r.Choices().Where(c => c.id.StartsWith("domain:")).Select(c => c.id).SequenceEqual(new[] { "domain:0", "domain:1", "domain:2" }),
+        "the first icon reward offers all three columns, including the one that received the die");
+    r.Apply("domain:1");
+    Check(r.Current.Get(Resource.Iron) == 5, "the same column grants its printed resource again");
+    r.Apply("yard:1");
+    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }),
+        "a chained second icon reward offers no column");
+    var options = new JsonSerializerOptions { IncludeFields = true };
+    r = new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(r.State, options), options));
+    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }), "saving and resuming do not restore a spent icon reward");
+    r.Apply("skip");
     r.Apply("confirm");
-    Check(r.State.active != player && Enumerable.Range(0, 3).All(r.CanActivateDomain), "turn confirmation clears the column limits");
+    r.State.tasks.Add(Catalog.Do("domain"));
+    Check(r.State.active != player && r.Choices().Count(c => c.id.StartsWith("domain:")) == 3,
+        "the next player gets a fresh icon reward");
 }
 {
     var r = Ready();
-    r.Current.actionCard = 301;
-    r.Current.resources = new[] { 0, 0, 0, 15, 0, 0, 0 };
-    r.State.tasks.Add(Catalog.Do("domain"));
-    r.Apply("domain:0");
+    r.Current.actionCard = 106; // The black column offers a gardener action for one seal.
+    r.Current.resources = new[] { 7, 3, 0, 20, 1, 0, 0 };
+    r.State.yards[1] = 7;
+    r.State.gardens[4] = 5; // Pay four coins for a Personal Domain icon.
+    var die = r.Ends().Last(d => d.color == 1);
+    r.Apply($"place:{die.id}:6");
+    r.Apply("principal:warrior");
+    r.Apply("yard:1");
+    r.Apply("domain:1");
+    r.Apply("pay");
+    r.Apply("garden:4");
+    int coins = r.Current.Get(Resource.Coin);
+    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }),
+        "a garden cannot sell a second icon reward after the yard's icon, even with no die in the Domain");
     r.Apply("skip");
-    int space = 8 + r.State.active * 3;
-    Check(!r.Choices().Any(c => c.id.StartsWith("place:") && c.target == space), "an indirect activation also prevents a later direct placement on that column");
-    r.State.domainMask = 7;
-    r.State.tasks.Add(Catalog.Pay(Resource.Coin, 4, Catalog.Do("domain")));
-    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }), "cannot pay for a domain activation when all three columns are used");
-    r.State.tasks[0] = new Effect("order", 1, 0, Catalog.Do("domain"), Catalog.Do("well"));
+    Check(r.Current.Get(Resource.Coin) == coins, "skipping the unavailable reward spends no coins");
+    r.State.tasks.Add(new Effect("order", 1, 0, Catalog.Do("tile-color"), Catalog.Do("well")));
     Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip-effect:0", "effect:1" }),
-        "an exhausted domain does not block other ordered effects");
+        "the legacy name for a spent icon reward does not block other ordered effects");
 }
 {
     var r = Ready(3);

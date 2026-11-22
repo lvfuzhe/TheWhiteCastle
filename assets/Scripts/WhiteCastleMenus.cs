@@ -500,6 +500,37 @@ namespace WhiteCastle
             }
             ResetTableLayout();
         }
+        static void SmokeLegacyDomainBonus(State ready, string output)
+        {
+            var path = Path.Combine(output, "legacy-domain.json");
+            foreach (bool countedPlacement in new[] { false, true })
+            {
+                var rules = new Rules(ready);
+                var match = new Match();
+                int version = countedPlacement ? 3 : 2;
+                void Append(int mask)
+                {
+                    var state = rules.State.Copy();
+                    state.version = version;
+                    state.domainMask = mask;
+                    state.domainBonusUsed = false;
+                    History.Append(match, state, "Legacy Domain validation");
+                }
+                var die = rules.Ends().Last(d => d.color == 1);
+                Append(0);
+                rules.Apply($"place:{die.id}:{8 + rules.State.active * 3 + die.color}");
+                int placementMask = countedPlacement ? 2 : 0;
+                Append(placementMask);
+                // The older rule could grant a bonus on the die's own column.
+                Append(placementMask | (countedPlacement ? 4 : 2));
+                File.WriteAllText(path, JsonUtility.ToJson(match));
+                var loaded = History.Load(path);
+                if (loaded == null || new Rules(loaded.frames[1].state).State.domainBonusUsed ||
+                    !new Rules(loaded.frames[2].state).State.domainBonusUsed)
+                    throw new Exception("Smoke: legacy Domain save must distinguish a physical die from an icon reward");
+            }
+            File.Delete(path);
+        }
         IEnumerator SmokeBoardWorkstations(string output)
         {
             StartGame(4,1111);
@@ -507,6 +538,7 @@ namespace WhiteCastle
                 Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
             if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: workstation setup draft did not finish");
             var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
+            SmokeLegacyDomainBonus(ready, output);
             yield return SmokeMemberLandings(ready, output);
             yield return SmokeCourtierLayout(ready);
             yield return SmokeDaimyoClimb(ready, output);
