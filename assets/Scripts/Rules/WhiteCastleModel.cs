@@ -85,6 +85,8 @@ namespace WhiteCastle
         public int[] yards = new int[4];
         public int daimyo;
         public int[] favorOwners = { -1, -1, -1 };
+        public int[] favorPieces = { -1, -1, -1 };
+        public List<int> daimyoArrivals = new List<int>(); // Player index * 5 + reserve slot.
         public int[] draftResources;
         public int[] draftActions;
         public List<Effect> tasks = new List<Effect>();
@@ -98,9 +100,30 @@ namespace WhiteCastle
             copy.stewardDeck = new List<int>(stewardDeck); copy.diplomatDeck = new List<int>(diplomatDeck);
             copy.rooms = (int[])rooms.Clone(); copy.roomColors = (int[])roomColors.Clone(); copy.well = (int[])well.Clone();
             copy.gardens = (int[])gardens.Clone(); copy.yards = (int[])yards.Clone(); copy.favorOwners = (int[])favorOwners.Clone();
+            copy.favorPieces = favorPieces?.Length == 3 ? (int[])favorPieces.Clone() : new[] { -1, -1, -1 };
+            copy.daimyoArrivals = daimyoArrivals == null ? new List<int>() : new List<int>(daimyoArrivals);
             copy.draftResources = (int[])draftResources.Clone(); copy.draftActions = (int[])draftActions.Clone();
             copy.tasks = tasks.Select(x => x.Copy()).ToList(); copy.roundGardeners = new List<int>(roundGardeners);
             return copy;
+        }
+
+        public IEnumerable<int> DaimyoCourtiers()
+        {
+            var current = players.SelectMany((player, index) => player.courtiers.Select((room, piece) =>
+                room == 6 ? index * 5 + piece : -1)).Where(id => id >= 0).ToArray();
+            return current.Except(daimyoArrivals).Concat(daimyoArrivals.Intersect(current));
+        }
+
+        public int[] DaimyoFavorCourtiers()
+        {
+            var top = DaimyoCourtiers().ToArray();
+            var slots = favorOwners.Select((owner, slot) => owner >= 0 && favorPieces[slot] >= 0 &&
+                top.Contains(owner * 5 + favorPieces[slot]) ? owner * 5 + favorPieces[slot] : -1).ToArray();
+            // Older saves recorded the owner but did not identify the individual piece.
+            for (int slot = 0; slot < slots.Length; slot++)
+                if (slots[slot] < 0 && favorOwners[slot] >= 0)
+                    slots[slot] = top.Where(id => id / 5 == favorOwners[slot] && !slots.Contains(id)).DefaultIfEmpty(-1).First();
+            return slots;
         }
     }
 

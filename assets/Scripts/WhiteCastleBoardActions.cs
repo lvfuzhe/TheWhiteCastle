@@ -60,7 +60,15 @@ namespace WhiteCastle
             BoardAction(choice,card,new Vector2(0,card.rect.height*.5f-(row+.5f)*height),new Vector2(card.rect.width,height));
         }
         static Vector2 CourtierPoint(int room)
-        { return room==0?new Vector2(1015,715):room==6?new Vector2(765,226):roomPoints[room-1]; }
+        { return room==0?new Vector2(1015,715):roomPoints[room-1]; }
+
+        void DaimyoFavorAction(Choice choice, int slot)
+        {
+            var size = DaimyoCardSize();
+            var center = DaimyoFavorPoint(slot);
+            center.y = DaimyoCardPoint().y;
+            BoardAction(choice, board, center, new Vector2(size.x / 3f, size.y));
+        }
         // Bounds in the board artwork's 900 × 460 coordinates, ordered by iron cost.
         static readonly Rect[] trainingYardBounds =
         {
@@ -190,8 +198,7 @@ namespace WhiteCastle
                         index=int.Parse(parts[1]);
                         BoardAction(choice,seats[player],PlayerDomainPoint(index),PlayerSizeMm(22,22));break;
                     case "favor":
-                        index=int.Parse(parts[1]);
-                        BoardAction(choice,board,BoardPoint(765,226)+BoardSizeMm((index-1)*CardHeightMm/3,0),BoardSizeMm(CardHeightMm/3,CardWidthMm));break;
+                        DaimyoFavorAction(choice,int.Parse(parts[1]));break;
                     case "tile": case "effect-tile":
                         int roomPart=parts.Length-2;
                         index=int.Parse(parts[roomPart]);
@@ -222,8 +229,18 @@ namespace WhiteCastle
                 if(piece!=selectedCourtier) continue;
                 foreach(var choice in group)
                 {
-                    int room=int.Parse(choice.id.Split(':')[2]);var point=CourtierPoint(room);
-                    BoardAction(choice,board,BoardPoint(point.x,point.y),BoardSizeMm(room==6?60:40,room==6?35:55));
+                    var parts = choice.id.Split(':');
+                    int room = int.Parse(parts[2]);
+                    if (room == 6)
+                    {
+                        if (parts.Length == 4) DaimyoFavorAction(choice, int.Parse(parts[3]));
+                        else BoardAction(choice, board, DaimyoCardPoint(), DaimyoCardSize());
+                    }
+                    else
+                    {
+                        var point = CourtierPoint(room);
+                        BoardAction(choice, board, BoardPoint(point.x, point.y), BoardSizeMm(40, 55));
+                    }
                 }
             }
         }

@@ -396,6 +396,7 @@ namespace WhiteCastle
             var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
             yield return SmokeMemberLandings(ready);
             yield return SmokeCourtierLayout(ready);
+            yield return SmokeDaimyoClimb(ready);
             yield return SmokeRoundAndOrder(ready);
             yield return SmokeFiveIronYard(ready);
             yield return SmokeYardScrollAndTrack(ready, output);

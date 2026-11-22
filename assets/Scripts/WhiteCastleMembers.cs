@@ -56,25 +56,54 @@ namespace WhiteCastle
         }
 
         // Room edges in the archived BGA layout's 900 x 460 coordinate system.
-        static readonly int[] CourtierAreaRight = { 686, 485, 681, 879, 523, 719, 622 };
-        static readonly int[] CourtierAreaBottom = { 460, 385, 385, 385, 286, 286, 188 };
+        static readonly int[] CourtierAreaRight = { 686, 485, 681, 879, 523, 719 };
+        static readonly int[] CourtierAreaBottom = { 460, 385, 385, 385, 286, 286 };
         static string CourtierName(int player, int piece) => $"Courtier_{player}_{piece}";
+
+        Vector2 DaimyoCardPoint() => BoardPoint(765, 226);
+        Vector2 DaimyoCardSize() => BoardSizeMm(CardHeightMm, CardWidthMm);
+        Vector2 DaimyoFavorPoint(int slot) => DaimyoCardPoint() + Vector2.Scale(DaimyoCardSize(), new Vector2((slot - 1) / 3f, -.125f));
+
+        IEnumerable<(int player, int piece, Vector2 point, Vector2 size)> DaimyoLayout(State state)
+        {
+            var claimed = state.DaimyoFavorCourtiers();
+            int waiting = 0;
+            var size = new Vector2(19, 24);
+            // Keep earlier arrivals in place as the queue grows upward behind the first row.
+            var first = BoardArtworkPoint(1280, 391);
+            foreach (int id in state.DaimyoCourtiers())
+            {
+                int slot = Array.IndexOf(claimed, id);
+                if (slot >= 0) yield return (id / 5, id % 5, DaimyoFavorPoint(slot), size);
+                else
+                {
+                    int col = waiting % 6, row = waiting / 6;
+                    yield return (id / 5, id % 5, first + new Vector2(col * 23, row * 27), size);
+                    waiting++;
+                }
+            }
+        }
 
         IEnumerable<(int player, int piece, Vector2 point, Vector2 size)> CourtierLayout(State state, int room)
         {
+            if (room == 6)
+            {
+                foreach (var piece in DaimyoLayout(state)) yield return piece;
+                yield break;
+            }
             var pieces = state.players.SelectMany((player, index) => player.courtiers
                 .Select((location, piece) => (player: index, piece, location))).Where(p => p.location == room).ToArray();
             if (pieces.Length == 0) yield break;
 
-            float left = room == 0 || room == 6
+            float left = room == 0
                 ? BoardArtworkPoint((CourtierAreaRight[room] - 100) * 2.5f, 0).x
                 : BoardPoint(roomPoints[room-1].x, 0).x + BoardSizeMm(CardWidthMm / 2, 0).x;
             float right = BoardArtworkPoint(CourtierAreaRight[room] * 2.5f, 0).x;
-            float bottom = BoardArtworkPoint(0, (CourtierAreaBottom[room] - (room == 0 || room == 6 ? 8 : 4)) * 2.5f).y;
+            float bottom = BoardArtworkPoint(0, (CourtierAreaBottom[room] - (room == 0 ? 8 : 4)) * 2.5f).y;
             const float inset = 3f, gap = 2f;
-            int columns = Math.Min(pieces.Length, room == 0 || room == 6 ? 5 : pieces.Length > 8 ? 3 : 2);
+            int columns = Math.Min(pieces.Length, room == 0 ? 5 : pieces.Length > 8 ? 3 : 2);
             int rows = (pieces.Length + columns - 1) / columns;
-            float height = BoardArtworkSize(new Vector2(0, room == 0 || room == 6 ? 140f : 215f)).y;
+            float height = BoardArtworkSize(new Vector2(0, room == 0 ? 140f : 215f)).y;
             float scale = Mathf.Min(1f, (right - left - 2 * inset - (columns - 1) * gap) / (columns * 19f),
                 (height - (rows - 1) * gap) / (rows * 27f));
             var size = new Vector2(19, 27) * scale;
@@ -98,7 +127,8 @@ namespace WhiteCastle
         void AnimateCourtiers(State old)
         {
             int active = old.active;
-            if (old.players[active].courtiers.SequenceEqual(Game.State.players[active].courtiers)) return;
+            if (old.players[active].courtiers.SequenceEqual(Game.State.players[active].courtiers) &&
+                old.favorOwners.SequenceEqual(Game.State.favorOwners)) return;
             var previous = Enumerable.Range(0, 7).SelectMany(room => CourtierLayout(old, room))
                 .ToDictionary(piece => (piece.player, piece.piece));
             int reserve = old.players[active].courtiers.Count(room => room >= 0);
@@ -325,6 +355,60 @@ namespace WhiteCastle
                 ValidateButtonRaycast(target);
             }
             Debug.Log("WHITE_CASTLE_COURTIER_LAYOUT_OK: colored pieces are distinct, clear of the cards and individually selectable");
+        }
+
+        IEnumerator SmokeDaimyoClimb(State ready)
+        {
+            var setup = ready.Copy();
+            int player = setup.active, opponent = (player + 1) % setup.players.Length;
+            setup.daimyo = 1;
+            setup.players[player].courtiers = new[] { 4, 4, 4, -1, -1 };
+            setup.players[player].resources[(int)Resource.Seal] = 0;
+            setup.players[player].lantern.Clear();
+            setup.players[opponent].courtiers[0] = 6;
+            setup.favorOwners[1] = opponent;
+            setup.tasks.AddRange(Enumerable.Repeat(Catalog.Do("climb"), 3));
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Daimyo climb validation");
+            BuildTable(); Refresh();
+
+            yield return SelectCourtier(0);
+            var options = boardChoiceButtons.Keys.Where(id => id.StartsWith("climb:0:6")).ToArray();
+            if (!options.SequenceEqual(new[] { "climb:0:6:0", "climb:0:6:2" }))
+                throw new Exception("Smoke: only unoccupied Daimyo slots should be clickable when climbing");
+            foreach (var option in options) ValidateButtonRaycast(boardChoiceButtons[option]);
+            boardChoiceButtons["climb:0:6:2"].onClick.Invoke();
+            var arrived = board.Find(CourtierName(player, 0)).GetComponent<Image>();
+            if (arrived.enabled || !motion.IsBusy || Game.State.favorOwners[2] != player)
+                throw new Exception("Smoke: a single click must claim the favor and launch the selected courtier");
+            while (motion.IsBusy) yield return null;
+            if (!arrived.enabled || arrived.rectTransform.anchoredPosition != DaimyoFavorPoint(2) ||
+                Game.Choices().Any(choice => choice.id.StartsWith("favor:")))
+                throw new Exception("Smoke: the courtier must land at the selected favor's center without another choice");
+
+            yield return SelectCourtier(1);
+            boardChoiceButtons["climb:1:6:0"].onClick.Invoke();
+            while (motion.IsBusy) yield return null;
+            yield return SelectCourtier(2);
+            var full = boardChoiceButtons["climb:2:6"];
+            if (((RectTransform)full.transform).sizeDelta != DaimyoCardSize() ||
+                boardChoiceButtons.Keys.Any(id => id.StartsWith("climb:2:6:")))
+                throw new Exception("Smoke: a full Daimyo card should highlight its whole surface");
+            ValidateButtonRaycast(full);
+            full.onClick.Invoke();
+            while (motion.IsBusy) yield return null;
+            var layout = DaimyoLayout(Game.State).ToArray();
+            if (layout.Length != 4 || layout.Where(piece => piece.player == player && piece.piece == 2).Single().point.x <=
+                DaimyoCardPoint().x + DaimyoCardSize().x * .5f)
+                throw new Exception("Smoke: each top courtier is drawn once and overflow starts behind the card's occupied slots");
+            Debug.Log("WHITE_CASTLE_DAIMYO_CLIMB_OK: slot selection, centered landing and full-card overflow");
+
+            IEnumerator SelectCourtier(int piece)
+            {
+                boardChoiceButtons["courtier:" + piece].onClick.Invoke();
+                yield return new WaitForEndOfFrame();
+            }
         }
 
         static float ReservePieceX(int piece) { return 905f + ReserveSlotPitch * piece; }

@@ -336,8 +336,40 @@ foreach (int seals in new[] { 3, 4, 5 })
     Check(p.courtiers[0]==1 && p.resources[2]==5,"social climbing cost and floor");
     Check(p.actionCard==incoming && p.lanternCards.Contains(old),"card swap and lantern flip");
     Drain(r);
-    p.resources[2]=7;s.tasks.Add(Catalog.Do("courtier"));r.Apply("climb:0:6");
+    p.resources[2]=7;s.tasks.Add(Catalog.Do("courtier"));r.Apply("climb:0:6:0");
     Check(p.courtiers[0]==6 && p.resources[2]==2,"two-floor climb");Drain(r);
+}
+{
+    var r = Ready();
+    var s = r.State;
+    int player = s.active, opponent = 1 - player;
+    s.daimyo = 1;
+    r.Current.resources = new[] { 0, 0, 7, 0, 0, 0, 0 };
+    r.Current.lantern = new List<Effect> { Catalog.Gain(Resource.Coin) };
+    r.Current.courtiers[0] = r.Current.courtiers[1] = r.Current.courtiers[2] = 4;
+    s.players[opponent].courtiers[0] = 6;
+    s.favorOwners[1] = opponent; // An old save only has the owner in this slot.
+    s.tasks.Add(Catalog.Do("climb"));
+    Check(r.Choices().Where(c => c.id.StartsWith("climb:0:")).Select(c => c.id).SequenceEqual(new[] { "climb:0:6:0", "climb:0:6:2" }),
+        "top climbs are aimed directly at the two unoccupied favors");
+    r.Apply("climb:0:6:2");
+    Check(r.Current.Get(Resource.Pearl) == 5 && r.Current.Get(Resource.Coin) == 1 && r.Current.Get(Resource.Seal) == 2 &&
+        s.tasks.Count == 0 && s.DaimyoFavorCourtiers().SequenceEqual(new[] { -1, opponent * 5, player * 5 }),
+        "one climb pays once and grants both the lantern and selected favor while assigning the exact piece");
+
+    s.tasks.Add(Catalog.Do("climb"));
+    r.Apply("climb:1:6:0");
+    s.tasks.Add(Catalog.Do("climb"));
+    Check(r.Choices().Where(c => c.id.StartsWith("climb:")).Select(c => c.id).SequenceEqual(new[] { "climb:2:6" }),
+        "a full card still allows a climb without a favor");
+    r.Apply("climb:2:6");
+    Check(r.Current.Get(Resource.Pearl) == 1 && r.Current.Get(Resource.Coin) == 4 && r.Current.Get(Resource.Seal) == 2 &&
+        s.tasks.Count == 0 && s.DaimyoCourtiers().Except(s.DaimyoFavorCourtiers()).SequenceEqual(new[] { player * 5 + 2 }),
+        "a full card grants the lantern and queues exactly one piece without changing its three favors");
+    var options = new JsonSerializerOptions { IncludeFields = true };
+    var restored = new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(s, options), options));
+    Check(restored.State.DaimyoCourtiers().SequenceEqual(s.DaimyoCourtiers()) &&
+        restored.State.DaimyoFavorCourtiers().SequenceEqual(s.DaimyoFavorCourtiers()), "top placements survive save and reload");
 }
 {
     var r=Ready();var p=r.Current;var s=r.State;p.resources[0]=7;s.tasks.Add(Catalog.Do("gardener"));

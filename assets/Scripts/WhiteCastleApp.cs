@@ -391,10 +391,8 @@ namespace WhiteCastle
                 int tile=r<3?r*3:9+(r-3)*2;
                 for(int row=0;row<(r<3?3:2);row++) Image(board,"DieTile_"+(tile+row),"Bga/components/base/die-tiles/"+Catalog.Colors[s.roomColors[tile+row]],DieTilePoint(tile+row),DieTileSize());
             }
-            var favorCard=Image(board,"Daimyo",Catalog.DaimyoAsset(s.daimyo),BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));
+            var favorCard=Image(board,"Daimyo",Catalog.DaimyoAsset(s.daimyo),DaimyoCardPoint(),DaimyoCardSize());
             HoldCard(favorCard.rectTransform,Catalog.DaimyoAsset(s.daimyo),"大名恩惠：每格仅一名家臣");
-            for(int i=0;i<3;i++) if(s.favorOwners[i]>=0)
-                MemberPiece(board,"FavorCourtier",s.favorOwners[i],0,BoardPoint(705+i*68,251),new Vector2(24,30));
             for (int tile = 0; tile < trainingYardTileBounds.Length; tile++)
             {
                 var bounds = TrainingYardBoardRect(trainingYardTileBounds[tile]);

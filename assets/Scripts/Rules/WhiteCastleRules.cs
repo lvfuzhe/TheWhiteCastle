@@ -237,7 +237,17 @@ namespace WhiteCastle
                         int floor=Floor(p.courtiers[piece]);
                         for(int levels=1;levels<=2;levels++) if(floor+levels<=3 && p.Get(Resource.Pearl)>=(levels==1?2:5))
                         for(int room=1;room<=6;room++) if(Floor(room)==floor+levels)
-                            add("climb:"+piece+":"+room,"家臣 "+(piece+1)+" → "+RoomName(room)+" · 支付 "+(levels==1?2:5)+" 珍珠",null,room);
+                        {
+                            string id = "climb:" + piece + ":" + room;
+                            string label = "家臣 " + (piece+1) + " → " + RoomName(room) + " · 支付 " + (levels==1?2:5) + " 珍珠";
+                            if (room != 6 || s.favorOwners.All(owner => owner >= 0)) add(id,label,null,room);
+                            else
+                            {
+                                var rewards = Catalog.Favors(s.daimyo);
+                                for (int slot = 0; slot < rewards.Length; slot++) if (s.favorOwners[slot] < 0)
+                                    add(id + ":" + slot, label + " · " + Catalog.Describe(rewards[slot]), Catalog.DaimyoAsset(s.daimyo), room);
+                            }
+                        }
                     }
                     break;
                 case "domain": case "tile-color": // The old name for the three-color Personal Domain icon.
@@ -399,7 +409,18 @@ namespace WhiteCastle
                     int piece=int.Parse(a[1]),room=int.Parse(a[2]);int levels=Floor(room)-Floor(p.courtiers[piece]);
                     Spend(Resource.Pearl,levels==1?2:5);p.courtiers[piece]=room;
                     ContinueCourtierAction(task, 2);
-                    if(room==6) PushSequence(new[]{Catalog.Do("lantern"),Catalog.Do("favor")});
+                    if(room==6)
+                    {
+                        s.daimyoArrivals.Add(s.active * 5 + piece);
+                        if (a.Length == 4)
+                        {
+                            int slot = int.Parse(a[3]);
+                            s.favorOwners[slot] = s.active;
+                            s.favorPieces[slot] = piece;
+                            Push(Catalog.Favors(s.daimyo)[slot]);
+                        }
+                        Push(Catalog.Do("lantern"));
+                    }
                     else
                     {
                         var deck=room<=3?s.stewardDeck:s.diplomatDeck;
@@ -415,7 +436,12 @@ namespace WhiteCastle
                     Push(ActivateDomain(int.Parse(a[1])));break;
                 case "light": Push(Catalog.Cards[task.arg>0?task.arg:p.actionCard].rows[int.Parse(a[1])]);break;
                 case "favor":
-                    int favor=int.Parse(a[1]);s.favorOwners[favor]=s.active;Push(Catalog.Favors(s.daimyo)[favor]);break;
+                    int favor=int.Parse(a[1]);
+                    var occupied = s.DaimyoFavorCourtiers();
+                    int courtier = s.DaimyoCourtiers().Where(id => id / 5 == s.active && !occupied.Contains(id)).DefaultIfEmpty(-1).Last();
+                    s.favorOwners[favor]=s.active;
+                    s.favorPieces[favor] = courtier < 0 ? -1 : courtier % 5;
+                    Push(Catalog.Favors(s.daimyo)[favor]);break;
                 case "effect-tile":
                     int selectedIndex = int.Parse(a[1]);
                     var source = task.children[selectedIndex];
