@@ -569,12 +569,13 @@ foreach (bool fromGarden in new[] { false, true })
     r.Apply("domain:1");
     Check(r.Current.Get(Resource.Iron) == 5, "the same column grants its printed resource again");
     r.Apply("yard:1");
-    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }),
-        "a chained second icon reward offers no column");
     var options = new JsonSerializerOptions { IncludeFields = true };
     r = new Rules(JsonSerializer.Deserialize<State>(JsonSerializer.Serialize(r.State, options), options));
-    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }), "saving and resuming do not restore a spent icon reward");
-    r.Apply("skip");
+    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "domain:0", "domain:2", "skip" }),
+        "a chained icon still offers the other columns after resuming a save");
+    r.Apply("domain:2");
+    Check(r.Current.Get(Resource.Pearl) == 3, "the second icon grants the white column's printed pearls for two deployed warriors");
+    Drain(r);
     r.Apply("confirm");
     r.State.tasks.Add(Catalog.Do("domain"));
     Check(r.State.active != player && r.Choices().Count(c => c.id.StartsWith("domain:")) == 3,
@@ -594,8 +595,21 @@ foreach (bool fromGarden in new[] { false, true })
     r.Apply("pay");
     r.Apply("garden:4");
     int coins = r.Current.Get(Resource.Coin);
+    r.Apply("pay");
+    Check(r.Current.Get(Resource.Coin) == coins - 4 &&
+        r.Choices().Select(c => c.id).SequenceEqual(new[] { "domain:0", "domain:2", "skip" }),
+        "the paid garden and the training yard share the same per-column limits");
+    r.Apply("domain:0");
+    Drain(r);
+    r.State.tasks.Add(Catalog.Do("tile-color"));
+    Check(r.Choices().Where(c => c.id.StartsWith("domain:")).Select(c => c.id).SequenceEqual(new[] { "domain:2" }),
+        "a third icon can select the last unused column");
+    r.Apply("domain:2");
+    Drain(r);
+    r.State.tasks.Add(Catalog.Pay(Resource.Coin, 4, Catalog.Do("domain")));
     Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }),
-        "a garden cannot sell a second icon reward after the yard's icon, even with no die in the Domain");
+        "the payment is unavailable after all three columns have granted their icon reward");
+    coins = r.Current.Get(Resource.Coin);
     r.Apply("skip");
     Check(r.Current.Get(Resource.Coin) == coins, "skipping the unavailable reward spends no coins");
     r.State.tasks.Add(new Effect("order", 1, 0, Catalog.Do("tile-color"), Catalog.Do("well")));
@@ -668,14 +682,13 @@ foreach (int face in new[] { 3, 4, 5, 6 })
 {
     var r = Ready();
     var s = r.State;
-    s.version = 1;
-    r.Current.resources[(int)Resource.Influence] = 15;
-    s.players[1 - s.active].resources[(int)Resource.Influence] = 21;
+    r.Current.resources[(int)Resource.Influence] = 14;
+    s.players[1 - s.active].resources[(int)Resource.Influence] = 20;
     r.Current.resources[(int)Resource.Seal] = 3;
     s.tasks.Add(new Effect("influence", 1));
     var restored = new Rules(s);
     Check(restored.Current.Get(Resource.Influence) == 14 && restored.Scores().Single(x => x.player != s.active).influence == 15,
-        "old saves retain the third checkpoint and the final score");
+        "a loaded game retains the third checkpoint and the final score");
     restored.Apply("cross");
     Check(restored.Current.Get(Resource.Influence) == 15 && restored.Current.Get(Resource.Seal) == 0 &&
         restored.Scores().Single(x => x.player == s.active).influence == 10,

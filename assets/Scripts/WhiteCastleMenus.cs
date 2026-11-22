@@ -500,36 +500,17 @@ namespace WhiteCastle
             }
             ResetTableLayout();
         }
-        static void SmokeLegacyDomainBonus(State ready, string output)
+        static void SmokeObsoleteSave(State ready, string output)
         {
-            var path = Path.Combine(output, "legacy-domain.json");
-            foreach (bool countedPlacement in new[] { false, true })
-            {
-                var rules = new Rules(ready);
-                var match = new Match();
-                int version = countedPlacement ? 3 : 2;
-                void Append(int mask)
-                {
-                    var state = rules.State.Copy();
-                    state.version = version;
-                    state.domainMask = mask;
-                    state.domainBonusUsed = false;
-                    History.Append(match, state, "Legacy Domain validation");
-                }
-                var die = rules.Ends().Last(d => d.color == 1);
-                Append(0);
-                rules.Apply($"place:{die.id}:{8 + rules.State.active * 3 + die.color}");
-                int placementMask = countedPlacement ? 2 : 0;
-                Append(placementMask);
-                // The older rule could grant a bonus on the die's own column.
-                Append(placementMask | (countedPlacement ? 4 : 2));
-                File.WriteAllText(path, JsonUtility.ToJson(match));
-                var loaded = History.Load(path);
-                if (loaded == null || new Rules(loaded.frames[1].state).State.domainBonusUsed ||
-                    !new Rules(loaded.frames[2].state).State.domainBonusUsed)
-                    throw new Exception("Smoke: legacy Domain save must distinguish a physical die from an icon reward");
-            }
+            var path = Path.Combine(output, "obsolete-save.json");
+            var match = new Match();
+            History.Append(match, ready, "Old save validation");
+            match.frames[0].state.version = State.CurrentVersion - 1;
+            File.WriteAllText(path, JsonUtility.ToJson(match));
+            if (History.Load(path) != null || History.Error != null)
+                throw new Exception("Smoke: obsolete saves must be skipped");
             File.Delete(path);
+            Debug.Log("WHITE_CASTLE_OBSOLETE_SAVE_OK");
         }
         IEnumerator SmokeBoardWorkstations(string output)
         {
@@ -538,7 +519,7 @@ namespace WhiteCastle
                 Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
             if(Game.State.phase!=Phase.Playing) throw new Exception("Smoke: workstation setup draft did not finish");
             var ready=Game.State.Copy();var player=ready.players[ready.active];player.resources=new[]{7,7,7,20,5,0,0};player.courtiers[0]=0;
-            SmokeLegacyDomainBonus(ready, output);
+            SmokeObsoleteSave(ready, output);
             yield return SmokeMemberLandings(ready, output);
             yield return SmokeCourtierLayout(ready);
             yield return SmokeDaimyoClimb(ready, output);
@@ -556,10 +537,15 @@ namespace WhiteCastle
             for(int scenario=0;scenario<scenarios.Length;scenario++)
             {
                 var setup=ready.Copy();setup.tasks.Clear();setup.tasks.Add(scenarios[scenario]);
+                bool domainIcon = scenarios[scenario].kind == "domain";
+                if (domainIcon) setup.domainBonusMask = 1 << 1;
                 Game=new Rules(setup);Recording=new Match();History.Append(Recording,Game.State,"Workstation validation");
                 selectedDie=selectedCourtier=-1;BuildTable();Refresh();
                 if(scenario%2!=0) board.localScale*=.75f;
                 yield return new WaitForEndOfFrame();ValidateEmbeddedActions();ValidateNormalDice();
+                if (domainIcon && (boardChoiceButtons.ContainsKey("domain:1") ||
+                    !boardChoiceButtons.ContainsKey("domain:0") || !boardChoiceButtons.ContainsKey("domain:2")))
+                    throw new Exception("Smoke: a chained Domain icon highlights only the unused columns");
                 if (scenarios[scenario].kind == "warrior")
                 {
                     for (int tile = 0; tile < setup.yards.Length; tile++)

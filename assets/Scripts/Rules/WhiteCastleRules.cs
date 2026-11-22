@@ -9,7 +9,8 @@ namespace WhiteCastle
     {
         public State State { get; private set; }
         public Player Current { get { return State.players[State.active]; } }
-        bool CanUseDomainBonus => !State.domainBonusUsed;
+        public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
+        bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
         public const int LastInfluenceSpace = 20;
         const int SealLimit = 5;
         List<(int player, Resource resource, int amount)> resourceChanges;
@@ -18,14 +19,6 @@ namespace WhiteCastle
         {
             Validate(state);
             State = state.Copy();
-            if(State.version == 1)
-            {
-                // The old track had an extra space at the end of the third season.
-                foreach(var player in State.players)
-                    if(player.Get(Resource.Influence) >= 15) player.resources[(int)Resource.Influence]--;
-            }
-            State.RestoreLegacyDomainBonus();
-            State.version = WhiteCastle.State.CurrentVersion;
             if (resume && State.tasks.Count > 0) Pump();
         }
         public static Rules NewGame(int count, int seed, string[] names = null)
@@ -211,7 +204,7 @@ namespace WhiteCastle
                                 add("pay-effect:" + i, Catalog.Describe(child), null, -1);
                             add("skip-effect:" + i, "放弃 " + Catalog.Describe(child.children[0]), null, -1);
                         }
-                        else if(IsDomainBonus(child) && !CanUseDomainBonus)
+                        else if(IsDomainBonus(child) && !HasAvailableDomainBonus)
                             add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
                         else add("effect:"+i,Catalog.Describe(child),null,-1);
                     }
@@ -282,8 +275,8 @@ namespace WhiteCastle
                     }
                     break;
                 case "domain": case "tile-color": // The old name for the three-color Personal Domain icon.
-                    if (CanUseDomainBonus)
-                        for(int c=0;c<3;c++)
+                    for(int c=0;c<3;c++)
+                        if (CanUseDomainBonus(c))
                             add("domain:"+c,Catalog.ColorNames[c]+"色领地 · "+Catalog.Describe(DomainReward(c)),null,8+s.active*3+c);
                     break;
                 case "light":
@@ -470,8 +463,9 @@ namespace WhiteCastle
                     }
                     break;
                 case "domain":
-                    s.domainBonusUsed = true;
-                    Push(DomainReward(int.Parse(a[1])));break;
+                    int column = int.Parse(a[1]);
+                    s.domainBonusMask |= 1 << column;
+                    Push(DomainReward(column));break;
                 case "light": Push(Catalog.Cards[task.arg>0?task.arg:p.actionCard].rows[int.Parse(a[1])]);break;
                 case "favor":
                     int favor=int.Parse(a[1]);
@@ -512,7 +506,7 @@ namespace WhiteCastle
         }
         bool CanPayForAction(Effect payment, Effect source = null)
         {
-            if (IsDomainBonus(payment.children[0]) && !CanUseDomainBonus) return false;
+            if (IsDomainBonus(payment.children[0]) && !HasAvailableDomainBonus) return false;
             int remaining = Current.resources[payment.arg];
             if (source != null && source.kind == "pay" && source.arg == payment.arg) remaining -= source.amount;
             return remaining >= payment.amount;
@@ -666,7 +660,7 @@ namespace WhiteCastle
         }
         void EndTurn()
         {
-            var s=State;s.turn++;s.placed=false;s.domainBonusUsed=false;
+            var s=State;s.turn++;s.placed=false;s.domainBonusMask=0;
             if(s.turn<3*s.players.Length) { s.active=s.order[s.turn%s.players.Length];return; }
             s.order=s.order.OrderByDescending(i=>s.players[i].Get(Resource.Influence)).ThenByDescending(i=>s.players[i].influenceStamp).ToArray();
             if(s.round==3) { s.phase=Phase.Finished;s.active=s.order[0];return; }
@@ -679,7 +673,7 @@ namespace WhiteCastle
         }
         void NextGardener()
         {
-            var s=State;s.domainBonusUsed=false;
+            var s=State;s.domainBonusMask=0;
             if(s.roundGardeners.Count>0)
             {
                 s.placed=true;
@@ -708,8 +702,10 @@ namespace WhiteCastle
         }
         public static void Validate(State s)
         {
-            if(s==null || s.version<1 || s.version>WhiteCastle.State.CurrentVersion || s.players==null || s.players.Length<2 || s.players.Length>4)
+            if(s==null || s.version!=WhiteCastle.State.CurrentVersion || s.players==null || s.players.Length<2 || s.players.Length>4)
                 throw new InvalidOperationException("无效局面版本 / 人数");
+            if ((s.domainBonusMask & ~WhiteCastle.State.AllDomainBonusColumns) != 0)
+                throw new InvalidOperationException("无效领地状态");
             int count=s.players.Length;
             if(s.order==null || s.order.Length!=count || !s.order.OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,count)) || s.active<0 || s.active>=count)
                 throw new InvalidOperationException("无效行动顺序");
@@ -723,10 +719,9 @@ namespace WhiteCastle
             if(s.spaces==null || s.spaces.Count!=8+count*3 || !s.spaces.Select(x=>x.id).SequenceEqual(Enumerable.Range(0,8+count*3))) throw new InvalidOperationException("无效放置区");
             if(s.roomColors==null || s.roomColors.Length!=13 || s.roomColors.Any(x=>x<0 || x>2) || s.well==null || s.well.Length!=2 || s.well.Any(x=>x<0 || x>4) ||
                 s.yards==null || s.yards.Length!=4 || s.yards.Any(x=>x<0 || x>15) || s.daimyo<1 || s.daimyo>9) throw new InvalidOperationException("无效板块");
-            int influenceCap=s.version==1?21:LastInfluenceSpace;
             foreach(var p in s.players)
             {
-                if(p.resources==null || p.resources.Length!=7 || p.resources.Any(x=>x<0) || p.resources.Take(3).Any(x=>x>7) || p.resources[4]>5 || p.resources[6]>influenceCap)
+                if(p.resources==null || p.resources.Length!=7 || p.resources.Any(x=>x<0) || p.resources.Take(3).Any(x=>x>7) || p.resources[4]>5 || p.resources[6]>LastInfluenceSpace)
                     throw new InvalidOperationException("无效资源");
                 if(p.courtiers==null || p.courtiers.Length!=5 || p.courtiers.Any(x=>x< -1 || x>6) || p.gardeners==null || p.gardeners.Length!=5 ||
                     p.gardeners.Any(x=>x< -1 || x>5) || p.gardeners.Where(x=>x>=0).Distinct().Count()!=p.gardeners.Count(x=>x>=0) ||

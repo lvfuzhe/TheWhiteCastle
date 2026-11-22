@@ -66,13 +66,13 @@ namespace WhiteCastle
     [Serializable]
     public sealed class State
     {
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
+        internal const int AllDomainBonusColumns = 0b111;
         public int version = CurrentVersion;
         public uint random;
         public Phase phase;
         public int round = 1, turn, active, draftIndex, stamp, nextDie;
-        public int domainMask; // Legacy saves counted physical placements and icon rewards together.
-        public bool domainBonusUsed;
+        public int domainBonusMask;
         public bool placed;
         public Player[] players;
         public int[] order;
@@ -95,13 +95,6 @@ namespace WhiteCastle
         public List<Effect> tasks = new List<Effect>();
         public List<int> roundGardeners = new List<int>();
         public string last = "";
-
-        public void RestoreLegacyDomainBonus(int placedDomainBit = 0)
-        {
-            if (version >= 4) return;
-            domainBonusUsed |= (domainMask & ~placedDomainBit) != 0;
-            domainMask = 0;
-        }
 
         // Update only when removing a die leaves its opposite end occupied.
         public void UpdateBridgeSide(IEnumerable<Die> previousBridge, int color)
