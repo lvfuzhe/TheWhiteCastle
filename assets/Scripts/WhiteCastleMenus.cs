@@ -1558,10 +1558,48 @@ namespace WhiteCastle
                 throw new Exception("Smoke: board transformations changed gameplay or history");
             Debug.Log("WHITE_CASTLE_BOARD_GESTURES_OK: independent pinch, rotation, bounds, collision and settings reset");
         }
+        IEnumerator SmokeBoardEdges()
+        {
+            var backing = Box(root, "Edge test background", Vector2.zero, new Vector2(3840, 2160), Color.black);
+            var testSize = new Vector2(600, 170);
+            var square = BoardSurface(backing, "Artwork edge", new Vector2(-450, 0), testSize, Color.white, 0,
+                Texture2D.whiteTexture);
+            var rounded = BoardSurface(backing, "Pulsing edge", new Vector2(450, 0), testSize, Color.white, 12);
+            square.rectTransform.localRotation = rounded.rectTransform.localRotation = Quaternion.Euler(0, 0, 2.5f);
+            var pulse = rounded.gameObject.AddComponent<TabletopBoardPulse>();
+            pulse.Configure(rounded);
+            pulse.SetActive(true);
+            yield return new WaitForEndOfFrame();
+
+            var previous = RenderTexture.active;
+            var sample = new Texture2D(1550, 240, TextureFormat.RGB24, false);
+            RenderTexture.active = validationTarget;
+            sample.ReadPixels(new UnityEngine.Rect(1145, 960, sample.width, sample.height), 0, 0, false);
+            RenderTexture.active = previous;
+            var colors = sample.GetPixels32();
+            int softEdge = 0, softStroke = 0;
+            for (int y = 0; y < sample.height; y++)
+            for (int x = 0; x < sample.width; x++)
+            {
+                var color = colors[x + y * sample.width];
+                if (x < sample.width / 2 && color.r > 10 && color.r < 245 && color.r == color.g && color.g == color.b)
+                    softEdge++;
+                if (x > sample.width / 2 && color.r > 25 && color.r < 190 && color.r > color.b + 15)
+                    softStroke++;
+            }
+            Destroy(sample);
+            backing.gameObject.SetActive(false);
+            Destroy(backing.gameObject);
+            if (softEdge < 100 || softStroke < 100)
+                throw new Exception($"Smoke: rotated 4K edges lack partial pixel coverage ({softEdge}, {softStroke})");
+            Debug.Log($"WHITE_CASTLE_BOARD_EDGE_AA_OK: 4K, 2.5 degrees, {softEdge} artwork and {softStroke} outline blended pixels");
+        }
+
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
+            yield return SmokeBoardEdges();
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);
             yield return SmokeReserveRows(output);

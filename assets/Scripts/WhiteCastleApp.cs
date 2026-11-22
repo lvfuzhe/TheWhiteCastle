@@ -26,7 +26,7 @@ namespace WhiteCastle
         readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
         readonly List<TabletopBoardPulse> seatPulses=new List<TabletopBoardPulse>();
         TMP_FontAsset font, coinFont;
-        Material counterFontMaterial, coinFontMaterial;
+        Material counterFontMaterial, coinFontMaterial, boardSurfaceMaterial;
         TabletopMotion motion;
         Sprite glowSprite;
         RectTransform inspectionSource;
@@ -75,7 +75,10 @@ namespace WhiteCastle
             coinFont=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF") ?? font;
             if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));
             var canvas=new GameObject("WhiteCastleCanvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
-            canvas.GetComponent<Canvas>().renderMode=RenderMode.ScreenSpaceOverlay;
+            var rootCanvas = canvas.GetComponent<Canvas>();
+            rootCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            rootCanvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1;
+            boardSurfaceMaterial = new Material(Resources.Load<Shader>("BoardSurface"));
             var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution=new Vector2(3840,2160);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) PrepareValidationCanvas(canvas.GetComponent<Canvas>(),scaler);
@@ -92,6 +95,9 @@ namespace WhiteCastle
             overlay.localScale=Vector3.one*2;
             RaiseUiLayer(inspectLayer,30);RaiseUiLayer(overlay,40);
             resume=History.Autosave();ShowHome();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            CheckAndroidDisplay();
+#endif
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) StartCoroutine(Smoke());
         }
         void Update()
@@ -110,6 +116,7 @@ namespace WhiteCastle
         {
             if (counterFontMaterial != null) Destroy(counterFontMaterial);
             if (coinFontMaterial != null) Destroy(coinFontMaterial);
+            if (boardSurfaceMaterial != null) Destroy(boardSurfaceMaterial);
         }
         void SaveProgress()
         {
@@ -132,6 +139,14 @@ namespace WhiteCastle
         RectTransform Box(Transform parent,string name,Vector2 position,Vector2 size,Color color)
         {
             var rect=Rect(parent,name,position,size);var graphic=rect.gameObject.AddComponent<TabletopRoundedRectGraphic>();graphic.cornerRadius=12;graphic.color=color;return rect;
+        }
+        TabletopBoardSurface BoardSurface(Transform parent, string name, Vector2 position, Vector2 size,
+            Color color, float cornerRadius, Texture artwork = null)
+        {
+            var surface = Rect(parent, name, position, size).gameObject.AddComponent<TabletopBoardSurface>();
+            surface.color = color;
+            surface.Configure(boardSurfaceMaterial, cornerRadius, artwork);
+            return surface;
         }
         UnityEngine.UI.Image Image(Transform parent,string name,string asset,Vector2 position,Vector2 size)
         {
@@ -216,17 +231,20 @@ namespace WhiteCastle
             Array.Clear(reserveRowsRaised,0,reserveRowsRaised.Length);
             home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
             int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
-            board=Box(table,"MainBoard",Vector2.zero,new Vector2(1140,MainHeightMm*BoardUnitsPerMm),Color.white);
+            var mainArt = Sprite("Bga/original/img/twc-main-board").texture;
+            board = BoardSurface(table, "MainBoard", Vector2.zero, new Vector2(1140, MainHeightMm * BoardUnitsPerMm),
+                Color.white, 0f, mainArt).rectTransform;
             PlacePhysical(board,physicalLayout.placements[0]);
             var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure();gestures.Add(boardGesture);
             actions=null;
             for(int p=0;p<n;p++)
             {
-                var seat=Box(table,"Player_"+p,Vector2.zero,PlayerSizeMm(PlayerBlockWidthMm,PlayerBlockHeightMm),panel);
+                var surface = BoardSurface(table, "Player_" + p, Vector2.zero,
+                    PlayerSizeMm(PlayerBlockWidthMm, PlayerBlockHeightMm), panel, 12f);
+                var seat = surface.rectTransform;
                 PlacePhysical(seat,physicalLayout.placements[p+1]);seats[p]=seat;
                 var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure();gestures.Add(gesture);
-                var outline=seat.gameObject.AddComponent<Outline>();outline.effectColor=clanColors[p];outline.effectDistance=new Vector2(3,-3);
-                var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(outline);seatPulses.Add(pulse);
+                var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(surface);seatPulses.Add(pulse);
             }
             var chrome=Rect(table,"TableChrome",Vector2.zero,new Vector2(1920,1080));chrome.localScale=Vector3.one*2;
             var blockers = gestures.Select(gesture => (RectTransform)gesture.transform).ToList();
@@ -357,7 +375,6 @@ namespace WhiteCastle
             if(freeActionsOwner!=s.active) {freeActionsOwner=s.active;freeActionsShown=false;}
             if(!choices.Any(c=>c.id.StartsWith("trade:"))) freeActionsShown=false;
             if(s.phase==Phase.Draft && draftOwner!=s.active) {draftOwner=s.active;draftShown=true;}
-            Image(board,"BoardArt","Bga/original/img/twc-main-board",Vector2.zero,board.sizeDelta);
             for(int i=0;i<2;i++)
             {
                 string resource=new[]{"coin","resource","food","pearl","iron"}[s.well[i]];
@@ -440,7 +457,9 @@ namespace WhiteCastle
         void RefreshSeat(int index,List<Choice> choices)
         {
             var seat=seats[index];Clear(seat);var s=Game.State;var p=s.players[index];
-            Image(seat,"DomainArt","Bga/components/base/player-boards/"+Catalog.PlayerColors[index],PlayerArtCenter,new Vector2(1750,PlayerArtHeight));
+            var art = Sprite("Bga/components/base/player-boards/" + Catalog.PlayerColors[index]).texture;
+            var artSize = FitArtwork(new Vector2(1750, PlayerArtHeight), new Vector2(art.width, art.height));
+            BoardSurface(seat, "DomainArt", PlayerArtCenter, artSize, Color.white, 0f, art).raycastTarget = false;
             // BGA name wrapper: right/top 15 px, white 70% background on a 700 px board.
             float nameWidth=Mathf.Clamp(p.name.Length*35+75,225,475),nameHeight=85;
             var nameplate=Box(seat,"PlayerName",PlayerPoint(1750-37.5f-nameWidth*.5f,37.5f+nameHeight*.5f),new Vector2(nameWidth,nameHeight),new Color(1,1,1,.7f));
