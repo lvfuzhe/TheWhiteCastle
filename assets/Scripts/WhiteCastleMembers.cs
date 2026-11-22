@@ -168,7 +168,13 @@ namespace WhiteCastle
             // Draw each new warrior lower and in front so the earlier heads remain visible.
             for (int layer = 1; layer < ReserveSlots; layer++)
                 MemberPiece(image.transform, "WarriorLayer_" + layer, player, family, new Vector2(0, -layer * WarriorStackStep), size);
-            var badge = Box(image.transform, "WarriorCount", Vector2.zero, Vector2.one * 16f, Color.black);
+            RenderCountBadge(image.transform, "WarriorCount", Vector2.zero, count);
+            SetBoardMemberCount(image, count);
+        }
+
+        void RenderCountBadge(Transform parent, string name, Vector2 position, int count)
+        {
+            var badge = Box(parent, name, position, Vector2.one * 16f, Color.black);
             var face = Box(badge, "Face", Vector2.zero, Vector2.one * 13.5f, Color.white);
             badge.GetComponent<Graphic>().raycastTarget = false;
             face.GetComponent<Graphic>().raycastTarget = false;
@@ -176,7 +182,13 @@ namespace WhiteCastle
             label.fontStyle = FontStyles.Bold;
             label.enableWordWrapping = false;
             label.overflowMode = TextOverflowModes.Overflow;
-            SetBoardMemberCount(image, count);
+            if (count >= 10)
+            {
+                label.rectTransform.sizeDelta = new Vector2(12f, 24f);
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 8f;
+                label.fontSizeMax = 12f;
+            }
         }
 
         static void SetBoardMemberCount(Image image, int count)

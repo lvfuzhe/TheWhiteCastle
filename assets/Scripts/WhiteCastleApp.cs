@@ -383,15 +383,16 @@ namespace WhiteCastle
         }
         void RenderCastleDecks(State state)
         {
-            RenderCastleDeck("StewardDeck", BoardArtworkPoint(659, 843), state.stewardDeck.Count);
-            RenderCastleDeck("DiplomatDeck", BoardArtworkPoint(755, 601), state.diplomatDeck.Count);
+            RenderCastleDeck("StewardDeck", "steward", BoardArtworkPoint(659, 843), state.stewardDeck.Count);
+            RenderCastleDeck("DiplomatDeck", "diplomat", BoardArtworkPoint(755, 601), state.diplomatDeck.Count);
         }
-        void RenderCastleDeck(string deckName, Vector2 center, int remaining)
+        void RenderCastleDeck(string deckName, string family, Vector2 center, int remaining)
         {
-            var deck = Rect(board, deckName, center, BoardSizeMm(CardWidthMm, CardHeightMm));
-            var badge = Box(deck, "DeckCountBadge", Vector2.zero, Vector2.one * 32f, new Color(.05f, .10f, .14f, .88f));
-            badge.GetComponent<Graphic>().raycastTarget = false;
-            Label(badge, remaining.ToString(), Vector2.zero, badge.sizeDelta, 22, Color.white).fontStyle = FontStyles.Bold;
+            var size = BoardSizeMm(CardWidthMm, CardHeightMm);
+            var back = Image(board, deckName, "Bga/cards/base/" + family + "/shared-back", center, size);
+            back.raycastTarget = false;
+            float bottom = -FitArtwork(size, back.sprite.rect.size).y * .5f;
+            RenderCountBadge(back.transform, "DeckCountBadge", new Vector2(0, bottom), remaining);
         }
         // Centers of the printed workstations, matching the BGA 900px board slots.
         static readonly Vector2[] slotPoints={new Vector2(548.3333f,558.3333f),new Vector2(875,558.3333f),new Vector2(1205,558.3333f),
@@ -769,7 +770,7 @@ namespace WhiteCastle
                 replacement.enabled=false;
                 var deck=(RectTransform)board.Find(room<3?"StewardDeck":"DiplomatDeck");
                 motion.Fly(replacement.sprite,deck,destination,destination.sizeDelta,flip:true,
-                    back:Sprite("Bga/cards/base/"+Catalog.Cards[cardId].family+"/shared-back"),
+                    back:deck.GetComponent<Image>().sprite,
                     landed:()=>{if(replacement!=null) replacement.enabled=true;});
             }
         }
