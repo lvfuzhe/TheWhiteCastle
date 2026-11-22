@@ -92,7 +92,7 @@ namespace WhiteCastle
                 parts.Add(new ActionButtonPart("支付"));int influence=Game.Current.Get(Resource.Influence);
                 AddResourceParts(parts,Resource.Seal,Rules.InfluenceCrossingCost(influence).ToString());
                 parts.Add(new ActionButtonPart("→"));parts.Add(new ActionButtonPart(icon:"action-passage-of-time"));
-                parts.Add(new ActionButtonPart("下一季"));
+                parts.Add(new ActionButtonPart(Catalog.CrossCheckpoint));
             }
             return parts;
         }

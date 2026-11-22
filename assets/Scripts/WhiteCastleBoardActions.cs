@@ -58,8 +58,7 @@ namespace WhiteCastle
             float height=card.rect.height/count;
             BoardAction(choice,card,new Vector2(0,card.rect.height*.5f-(row+.5f)*height),new Vector2(card.rect.width,height));
         }
-        static Vector2 CourtierPoint(int room)
-        { return room==0?new Vector2(1015,715):roomPoints[room-1]; }
+        Vector2 CourtierPoint(int room) => room == 0 ? BoardPoint(1015, 715) : CastleCardPoint(room - 1);
 
         void DaimyoFavorAction(Choice choice, int slot)
         {
@@ -225,8 +224,7 @@ namespace WhiteCastle
                     }
                     else
                     {
-                        var point = CourtierPoint(room);
-                        BoardAction(choice, board, BoardPoint(point.x, point.y), BoardSizeMm(40, 55));
+                        BoardAction(choice, board, CourtierPoint(room), BoardSizeMm(40, 55));
                     }
                 }
             }

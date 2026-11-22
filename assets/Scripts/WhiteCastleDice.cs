@@ -92,13 +92,18 @@ namespace WhiteCastle
             // BGA: left=237, width=63; top=84/160/237, height=59 on a 700px board.
             return PlayerPoint(671.25f,new[]{283.75f,473.75f,666.25f}[row]);
         }
-        Vector2 DiceStackOffset(Space space,int index,bool personal)
+        Vector2 DiceStackOffset(int index,bool personal)
         {
             if(index==0 || personal) return Vector2.zero;
             // The bottom die rests on the printed center. Stagger later dice so both faces remain visible.
-            // The well can hold more than two dice; start another pair to its right.
-            return BoardSizeMm((space.id==7?index/2*19:0)+index%2*4.8f,index%2*4.8f);
+            return BoardSizeMm(4.8f, 4.8f);
         }
+        const float WellDieSideMm = 11.5f;
+        const int WellDicePerRow = 4;
+
+        // Use the strip to the right of both reward tiles. Three rows can fit a full four-player round.
+        Vector2 WellDiePoint(int index) => BoardArtworkPoint(913 + index % WellDicePerRow * 57,
+            1036 + index / WellDicePerRow * 47);
         Image DieFace(Transform parent,string name,Die die,Vector2 baseCenter,Vector2 size)
         {
             var face=Image(parent,name,"Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,
@@ -108,10 +113,15 @@ namespace WhiteCastle
         }
         void RenderPlacedDice(RectTransform slot,Space space,bool personal)
         {
-            var size=personal?PlayerSizeMm(DieSideMm,DieSideMm):BoardSizeMm(DieSideMm,DieSideMm);
+            bool well = space.id == 7;
+            var layout = well ? Rect(board, "WellDice", Vector2.zero, Vector2.zero) : slot;
+            float side = well ? WellDieSideMm : DieSideMm;
+            var size = personal ? PlayerSizeMm(side, side) : BoardSizeMm(side, side);
             for(int index=0;index<space.dice.Count;index++)
             {
-                var die=space.dice[index];var visual=Rect(slot,"PlacedDie_"+die.id,DiceStackOffset(space,index,personal),size);
+                var die = space.dice[index];
+                var center = well ? WellDiePoint(index) : DiceStackOffset(index, personal);
+                var visual = Rect(layout, "PlacedDie_" + die.id, center, size);
                 var face=DieFace(visual,"DieFace",die,Vector2.zero,size);
                 placedDieRects[die.id]=face.rectTransform;
             }
@@ -124,23 +134,26 @@ namespace WhiteCastle
             foreach(var space in Game.State.spaces)
             {
                 var slot=spaceRects[space.id];
-                if(slot.Cast<Transform>().Count(t=>t.name.StartsWith("PlacedDie_"))!=space.dice.Count)
+                bool well = space.id == 7;
+                var layout = well ? (RectTransform)board.Find("WellDice") : slot;
+                if (layout.Cast<Transform>().Count(t => t.name.StartsWith("PlacedDie_")) != space.dice.Count ||
+                    (well && slot.Cast<Transform>().Any(t => t.name.StartsWith("PlacedDie_"))))
                     throw new Exception("Smoke: workstation dice count differs from its game state");
                 for(int index=0;index<space.dice.Count;index++)
                 {
                     var die=space.dice[index];var face=placedDieRects[die.id];var visual=(RectTransform)face.parent;
                     var baseCenter = face.TransformPoint(face.rect.center + TabletopPieceDepth.DieBaseOffset(face.rect.size));
-                    var expectedBase = slot.TransformPoint(DiceStackOffset(space,index,space.owner>=0));
-                    if(visual.parent!=slot || Vector3.Distance(baseCenter,expectedBase)>.01f ||
+                    var expectedBase = layout.TransformPoint(well ? WellDiePoint(index) : DiceStackOffset(index,space.owner>=0));
+                    if(visual.parent!=layout || Vector3.Distance(baseCenter,expectedBase)>.01f ||
                         face.GetComponent<Image>().sprite!=Sprite("Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value))
                         throw new Exception("Smoke: die base is off-center or a stacked face is incorrect");
                     face.GetWorldCorners(corners);
                     float side=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
-                    if(Mathf.Abs(side-DieSideMm*PhysicalUnits((RectTransform)slot.parent))>.1f ||
+                    if(Mathf.Abs(side-(well ? WellDieSideMm : DieSideMm)*PhysicalUnits((RectTransform)slot.parent))>.1f ||
                         face.GetComponent<TabletopPieceDepth>()?.IsDie!=true ||
                         (!motion.IsBusy && !visual.gameObject.activeInHierarchy))
                         throw new Exception("Smoke: die scale, depth, shadow or landed visibility is incorrect");
-                    if(index>0 && (visual.anchoredPosition==Vector2.zero || visual.GetSiblingIndex()<=placedDieRects[space.dice[index-1].id].parent.GetSiblingIndex()))
+                    if(!well && index>0 && (visual.anchoredPosition==Vector2.zero || visual.GetSiblingIndex()<=placedDieRects[space.dice[index-1].id].parent.GetSiblingIndex()))
                         throw new Exception("Smoke: stacked dice do not expose the lower face in the correct drawing order");
                 }
             }

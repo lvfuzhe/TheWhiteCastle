@@ -370,7 +370,15 @@ namespace WhiteCastle
                 Destroy(source.gameObject);
             }
         }
-        static readonly Vector2[] roomPoints={new Vector2(704,557),new Vector2(1030,557),new Vector2(1350,557),new Vector2(745,398),new Vector2(1075,398)};
+        // Straight sides of the printed card outlines, in 2250 x 1150 artwork pixels.
+        static readonly float[] CastleCardAnchorX = { 957, 1449, 1941, 1196, 1689 };
+        Vector2 CastleCardPoint(int room)
+        {
+            bool firstFloor = room < 3;
+            var corner = BoardArtworkPoint(CastleCardAnchorX[room], firstFloor ? 730 : 485);
+            var halfSize = BoardSizeMm(CardWidthMm, CardHeightMm) * .5f;
+            return corner + new Vector2(firstFloor ? halfSize.x : -halfSize.x, -halfSize.y);
+        }
         // Centers of the printed workstations, matching the BGA 900px board slots.
         static readonly Vector2[] slotPoints={new Vector2(548.3333f,558.3333f),new Vector2(875,558.3333f),new Vector2(1205,558.3333f),
             new Vector2(611.6667f,395),new Vector2(940,395),new Vector2(1250,721.6667f),new Vector2(1381.6667f,721.6667f),new Vector2(420,710)};
@@ -416,7 +424,7 @@ namespace WhiteCastle
             }
             for(int r=0;r<5;r++)
             {
-                var point=BoardPoint(roomPoints[r].x,roomPoints[r].y);
+                var point=CastleCardPoint(r);
                 var size=BoardSizeMm(CardWidthMm,CardHeightMm);
                 int cardId=s.rooms[r];
                 if (cardId == 0) cardRects[r]=Rect(board,"EmptyRoom_"+r,point,size);
@@ -567,9 +575,10 @@ namespace WhiteCastle
         { var card=Catalog.Cards[cardId];return "Bga/cards/base/"+card.family+"/shared-back"; }
         Vector2 LanternCardPoint(int index)
         {
-            // The board cutout starts at x=775. Overlap it by two pixels to hide the seam.
-            const float leftEdge = 773f;
-            return PlayerPoint(leftEdge + CardHeightMm * PlayerUnitsPerMm * .5f + 140f * index, 961.25f);
+            // Start at the left edge of the cutout, where the printed lantern arrow ends.
+            const float leftEdge = 775f, topEdge = 765f, overlapStep = 140f;
+            return PlayerPoint(leftEdge + CardHeightMm * PlayerUnitsPerMm * .5f + overlapStep * index,
+                topEdge + CardWidthMm * PlayerUnitsPerMm * .5f);
         }
         void Relay(RectTransform child,RectTransform owner)
         {

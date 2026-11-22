@@ -231,8 +231,8 @@ namespace WhiteCastle
                     break;
                 case "influence":
                     int price=InfluenceCrossingCost(p.Get(Resource.Influence));
-                    if(p.Get(Resource.Seal)>=price) add("cross","支付 "+price+" 大名印，进入下一季",null,-1);
-                    add("stop","停在关口，放弃剩余影响力",null,-1);return;
+                    if(p.Get(Resource.Seal)>=price) add("cross","支付 "+price+" 大名印，"+Catalog.CrossCheckpoint,null,-1);
+                    add("stop","停在检查点，放弃剩余步数",null,-1);return;
                 case "gardener":
                     if(p.gardeners.Contains(-1)) for(int i=0;i<6;i++) if(!p.gardeners.Contains(i) && p.Get(Resource.Food)>=Catalog.GardenCost[s.gardens[i]-1])
                         add("garden:"+i,"花园 "+(i+1)+" · 支付 "+Catalog.GardenCost[s.gardens[i]-1]+" 粮食 · "+Catalog.Describe(Catalog.Garden(s.gardens[i])),Catalog.GardenAsset(s.gardens[i]),i);

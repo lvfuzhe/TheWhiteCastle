@@ -131,7 +131,7 @@ namespace WhiteCastle
                 new Vector2(1180, 2 * halfHeight), dismissLabel: "最小化");
             scoreDock.gameObject.SetActive(false);
 
-            var headers = new[] { "家族", "局中分", "余资", "影响力", "家臣", "园丁", "武士", "总分" };
+            var headers = new[] { "家族", "局中分", "余资", Catalog.TimeTrackName, "家臣", "园丁", "武士", "总分" };
             for (int i = 0; i < headers.Length; i++)
                 Label(scorePanel, headers[i], new Vector2(-475 + i * 137, halfHeight - 166), new Vector2(i == 0 ? 150 : 120, 50), 23, accent);
             for (int row = 0; row < scores.Length; row++)
@@ -390,7 +390,7 @@ namespace WhiteCastle
                 if(controls.rect.width<=controls.rect.height*3 || controls.anchoredPosition.y-controls.rect.height*controls.localScale.y*.5f<=art.anchoredPosition.y+art.rect.height*.5f)
                     throw new Exception("Smoke: controls must form a horizontal strip above the artwork");
                 var buttons=seat.GetComponentsInChildren<Button>();
-                if(buttons.Any(b=>b.name.StartsWith("Button_灯笼 ×")) || seat.GetComponentsInChildren<TMP_Text>().Any(t=>t.transform.parent==seat && (t.text.Contains("影响力") || t.text.StartsWith("家臣 "))))
+                if(buttons.Any(b=>b.name.StartsWith("Button_灯笼 ×")) || seat.GetComponentsInChildren<TMP_Text>().Any(t=>t.transform.parent==seat && (t.text.Contains(Catalog.TimeTrackName) || t.text.StartsWith("家臣 "))))
                     throw new Exception("Smoke: removed player footer or influence display remains");
                 foreach(var button in buttons.Where(b=>b.name=="Button_撤销" || b.name=="Button_确定"))
                     if(button.transform.parent!=controls) throw new Exception("Smoke: undo/confirm must live inside the control panel");
@@ -1140,6 +1140,52 @@ namespace WhiteCastle
                 ResetTableLayout();
             }
         }
+        IEnumerator SmokeWellDice(string output)
+        {
+            StartGame(4, 2067);
+            while (Game.State.phase == Phase.Draft)
+                Game.Apply(Game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+            var state = Game.State;
+            state.turn = 11;
+            state.players[state.active].resources[(int)Resource.Coin] = 30;
+            state.spaces[7].dice.AddRange(state.bridge.Take(11));
+            state.bridge.RemoveRange(0, 11);
+            Recording = new Match();
+            History.Append(Recording, state, "Well dice validation");
+            Refresh();
+
+            var placement = Game.Choices().First(choice => choice.target == 7 && choice.id.StartsWith("place:"));
+            InvokeTableChoice(placement);
+            int arriving = int.Parse(placement.id.Split(':')[1]);
+            if (!motion.IsBusy || placedDieRects[arriving].parent.gameObject.activeSelf)
+                throw new Exception("Smoke: the incoming well die has no separate landing view");
+            while (motion.IsBusy) yield return null;
+            ValidatePlacedDice();
+
+            var dice = state.spaces[7].dice.Select(die => placedDieRects[die.id]).ToArray();
+            var lowerRight = BoardArtworkPoint(1125, 1150);
+            var upperLeft = BoardArtworkPoint(875, 1009);
+            var occupied = new List<Rect>();
+            foreach (var die in dice)
+            {
+                // The visible front face and sides must fit beyond the rewards, above the board edge.
+                var center = ((RectTransform)die.parent).anchoredPosition;
+                var topFace = center + die.anchoredPosition;
+                var half = die.rect.size * .5f;
+                var bounds = UnityEngine.Rect.MinMaxRect(topFace.x - half.x, center.y - half.y, center.x + half.x, topFace.y + half.y);
+                if (bounds.xMin < upperLeft.x || bounds.xMax > lowerRight.x || bounds.yMin < lowerRight.y - 1f ||
+                    bounds.yMax > upperLeft.y + 1f || occupied.Any(existing => existing.Overlaps(bounds)))
+                    throw new Exception("Smoke: well dice overlap each other or leave the right-side area");
+                occupied.Add(bounds);
+            }
+            yield return new WaitForEndOfFrame();
+            CaptureValidation(Path.Combine(output, "well-dice.png"));
+            OpenReplay(Recording);
+            Seek(1);
+            ValidatePlacedDice();
+            Debug.Log("WHITE_CASTLE_WELL_DICE_OK: twelve dice, separate landing, no overlap and replay");
+        }
+
         IEnumerator SmokeBridgeDice(string output)
         {
             for(int count=2;count<=4;count++)
@@ -1665,6 +1711,7 @@ namespace WhiteCastle
             yield return SmokeStartingLanterns(output);
             yield return SmokeBoardWorkstations(output);
             yield return SmokeDiceStacks(output);
+            yield return SmokeWellDice(output);
             yield return SmokeBridgeDice(output);
             yield return SmokeActionRows(output);
             yield return SmokeCardActions(output);

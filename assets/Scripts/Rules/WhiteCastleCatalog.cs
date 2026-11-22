@@ -7,13 +7,15 @@ namespace WhiteCastle
     // IDs and artwork follow the archived BGA base-game CSS (260825-0951).
     public static class Catalog
     {
+        public const string TimeTrackName = "时间流逝轨";
+        public const string CrossCheckpoint = "跨过检查点";
         public static Effect Gain(Resource r, int n = 1) { return new Effect("gain", n, (int)r); }
         public static Effect Do(string kind) { return new Effect(kind); }
         public static Effect All(params Effect[] effects) { return new Effect("all", 1, 0, effects); }
         public static Effect Pay(Resource r, int n, Effect benefit)
         { return new Effect("pay", n, (int)r, benefit); }
         public static string ResourceName(Resource r)
-        { return new[] { "粮食", "铁", "珍珠", "钱币", "大名印", "家族分", "影响力", "任意资源" }[(int)r]; }
+        { return new[] { "粮食", "铁", "珍珠", "钱币", "大名印", "家族分", TimeTrackName, "任意资源" }[(int)r]; }
         public static readonly string[] Colors = { "red", "black", "white" };
         public static readonly string[] ColorNames = { "红", "黑", "白" };
         public static readonly string[] PlayerColors = { "blue", "red", "green", "yellow" };
@@ -123,7 +125,7 @@ namespace WhiteCastle
                 case "tile-light": return "城堡任意白底行动";
                 case "tile-red": return "红色骰子板块"; case "tile-black": return "黑色骰子板块";
                 case "tile-white": return "白色骰子板块"; case "favor": return "选择大名恩惠";
-                case "light": return "选择新卡的白底行动"; case "influence": return "推进影响力";
+                case "light": return "选择新卡的白底行动"; case "influence": return "沿"+TimeTrackName+"前进";
                 case "garden-repeat": return "再次结算花园 "+(e.arg+1);
                 default: return "选择收益顺序";
             }

@@ -41,7 +41,9 @@ namespace WhiteCastle
 
         Vector2 GardenCardPoint(int location)
         {
-            return BoardPoint(IsPaidGardenSlot(location) ? 244 : 80, 297 + (location / 2) * 213);
+            // Center each card between its slot's side lines and align its top to the printed edge.
+            var top = BoardArtworkPoint(IsPaidGardenSlot(location) ? 370 : 124, 333 + location / 2 * 322);
+            return top - new Vector2(0, BoardSizeMm(0, CardWidthMm).y * .5f);
         }
 
         Vector2 BoardMemberPoint(int player, int family, int location)
@@ -101,7 +103,7 @@ namespace WhiteCastle
 
             float left = room == 0
                 ? BoardArtworkPoint((CourtierAreaRight[room] - 100) * 2.5f, 0).x
-                : BoardPoint(roomPoints[room-1].x, 0).x + BoardSizeMm(CardWidthMm / 2, 0).x;
+                : CastleCardPoint(room - 1).x + BoardSizeMm(CardWidthMm / 2, 0).x;
             float right = BoardArtworkPoint(CourtierAreaRight[room] * 2.5f, 0).x;
             float bottom = BoardArtworkPoint(0, (CourtierAreaBottom[room] - (room == 0 ? 8 : 4)) * 2.5f).y;
             const float inset = 3f, gap = 2f;
