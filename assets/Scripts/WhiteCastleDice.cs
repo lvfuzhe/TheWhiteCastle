@@ -81,7 +81,7 @@ namespace WhiteCastle
                     {
                         float x=dice.Length==1?(Game.State.SingleBridgeDieOnRight(color)?250.8333f:75.8333f):75.8333f+175f*i/(dice.Length-1);
                         var expected=BoardPoint(x,new[]{178.3333f,390.8333f,604.1667f}[color]);
-                        if(Vector2.Distance(target.anchoredPosition,expected)>.01f)
+                        if(Vector2.Distance(target.anchoredPosition+TabletopPieceDepth.DieBaseOffset(target.rect.size),expected)>.01f)
                             throw new Exception("Smoke: confirmed bridge dice do not occupy fixed ends with evenly spaced interiors");
                     }
                 }
@@ -95,13 +95,14 @@ namespace WhiteCastle
         Vector2 DiceStackOffset(Space space,int index,bool personal)
         {
             if(index==0 || personal) return Vector2.zero;
-            // The first face stays at the exact printed center. Later dice rise above it.
+            // The bottom die rests on the printed center. Stagger later dice so both faces remain visible.
             // The well can hold more than two dice; start another pair to its right.
             return BoardSizeMm((space.id==7?index/2*19:0)+index%2*4.8f,index%2*4.8f);
         }
-        Image DieFace(Transform parent,string name,Die die,Vector2 position,Vector2 size)
+        Image DieFace(Transform parent,string name,Die die,Vector2 baseCenter,Vector2 size)
         {
-            var face=Image(parent,name,"Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,position,size);
+            var face=Image(parent,name,"Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,
+                baseCenter-TabletopPieceDepth.DieBaseOffset(size),size);
             face.gameObject.AddComponent<TabletopPieceDepth>().IsDie=true;
             return face;
         }
@@ -128,10 +129,11 @@ namespace WhiteCastle
                 for(int index=0;index<space.dice.Count;index++)
                 {
                     var die=space.dice[index];var face=placedDieRects[die.id];var visual=(RectTransform)face.parent;
-                    if(visual.parent!=slot || face.anchoredPosition!=Vector2.zero ||
-                        (index==0 && visual.anchoredPosition!=Vector2.zero) ||
+                    var baseCenter = face.TransformPoint(face.rect.center + TabletopPieceDepth.DieBaseOffset(face.rect.size));
+                    var expectedBase = slot.TransformPoint(DiceStackOffset(space,index,space.owner>=0));
+                    if(visual.parent!=slot || Vector3.Distance(baseCenter,expectedBase)>.01f ||
                         face.GetComponent<Image>().sprite!=Sprite("Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value))
-                        throw new Exception("Smoke: first die is off-center or a stacked face is incorrect");
+                        throw new Exception("Smoke: die base is off-center or a stacked face is incorrect");
                     face.GetWorldCorners(corners);
                     float side=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
                     if(Mathf.Abs(side-DieSideMm*PhysicalUnits((RectTransform)slot.parent))>.1f ||

@@ -1099,7 +1099,7 @@ namespace WhiteCastle
                     if(Game.State.spaces[0].dice.Count!=1 || Recording.frames.Count!=frames || JsonUtility.ToJson(Game.State)!=before)
                         throw new Exception("Smoke: stack undo failed to preserve the centered first die");
                 }
-                Debug.Log("WHITE_CASTLE_DICE_STACK_OK: players="+count+"; first face centered; depth, landing, undo and persistence checked");
+                Debug.Log("WHITE_CASTLE_DICE_STACK_OK: players="+count+"; base centered; depth, landing, undo and persistence checked");
                 ResetTableLayout();
             }
         }
@@ -1153,7 +1153,8 @@ namespace WhiteCastle
                     {
                         bool rightEnd = taken % 2 == 0;
                         var expected=BoardPoint(rightEnd?250.8333f:75.8333f,178.3333f);
-                        if(Vector2.Distance(dieRects[remaining[0].id].anchoredPosition,expected)>.01f)
+                        var lastDie = dieRects[remaining[0].id];
+                        if(Vector2.Distance(lastDie.anchoredPosition+TabletopPieceDepth.DieBaseOffset(lastDie.rect.size),expected)>.01f)
                             throw new Exception("Smoke: the final bridge die moved from its original end");
                         yield return new WaitForEndOfFrame();CaptureValidation(Path.Combine(output,"bridge-single-"+(rightEnd?"right":"left")+"-"+count+".png"));
                     }
