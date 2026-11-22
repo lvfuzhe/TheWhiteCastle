@@ -154,7 +154,9 @@ namespace WhiteCastle
             switch(effect.kind)
             {
                 case "domain": case "tile-color":
-                    for(int row=0;row<3;row++) BoardAction(choice,seats[player],PlayerDomainPoint(row),PlayerSizeMm(22,22));break;
+                    for(int row=0;row<3;row++) if(Game.CanActivateDomain(row))
+                        BoardAction(choice,seats[player],PlayerDomainPoint(row),PlayerSizeMm(22,22));
+                    break;
                 case "favor":
                     BoardAction(choice,board,BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));break;
                 case "light":

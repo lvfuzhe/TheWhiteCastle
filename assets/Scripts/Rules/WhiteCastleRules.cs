@@ -116,7 +116,7 @@ namespace WhiteCastle
         public int Difference(Die die,Space space) { return die.value-(space.id==7 || space.dice.Count==0?space.value:space.dice[space.dice.Count-1].value); }
         public bool CanPlace(Die die,Space space)
         {
-            if(space.owner>=0 && (space.owner!=State.active || (space.id-8)%3!=die.color)) return false;
+            if(space.owner>=0 && (space.owner!=State.active || (space.id-8)%3!=die.color || !CanActivateDomain(die.color))) return false;
             if(space.id!=7 && space.dice.Count >= (space.owner>=0 || State.players.Length==2?1:2)) return false;
             if(space.id<5)
             {
@@ -197,12 +197,15 @@ namespace WhiteCastle
                             if(!AddTileChoices(options,child,"effect-tile:"+i))
                                 add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
                         }
+                        else if(PersonalDomainEffect(child) && !HasAvailableDomain())
+                            add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
                         else add("effect:"+i,Catalog.Describe(child),null,-1);
                     }
                     return;
                 case "pay":
                     if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
-                    else if(CanPayForAction(task)) add("pay",Catalog.Describe(task),null,-1);
+                    else if(CanPayForAction(task) && (!PersonalDomainEffect(task) || HasAvailableDomain()))
+                        add("pay",Catalog.Describe(task),null,-1);
                     break;
                 case "influence":
                     int price=InfluenceCrossingCost(p.Get(Resource.Influence));
@@ -238,7 +241,7 @@ namespace WhiteCastle
                     }
                     break;
                 case "domain": case "tile-color": // The old name for the three-color Personal Domain icon.
-                    for(int c=0;c<3;c++) if((s.domainMask&(1<<c))==0)
+                    for(int c=0;c<3;c++) if(CanActivateDomain(c))
                         add("domain:"+c,Catalog.ColorNames[c]+"色领地 · "+Catalog.Describe(DomainReward(c)),null,8+s.active*3+c);
                     break;
                 case "light":
@@ -259,6 +262,11 @@ namespace WhiteCastle
         {
             var selection = effect.kind == "pay" ? effect.children[0] : effect;
             return selection.kind.StartsWith("tile-") && selection.kind != "tile-color" ? selection : null;
+        }
+        static bool PersonalDomainEffect(Effect effect)
+        {
+            var action = effect.kind == "pay" ? effect.children[0] : effect;
+            return action.kind == "domain" || action.kind == "tile-color";
         }
         bool AddTileChoices(List<Choice> options, Effect source, string command)
         {
@@ -327,7 +335,7 @@ namespace WhiteCastle
                 else if(space.id==5) effects.Add(new Effect("principal-choice",0));
                 else if(space.id==6) effects.Add(new Effect("principal-choice",1));
                 else if(space.id==7) effects.Add(Catalog.Do("well"));
-                else effects.Add(DomainReward(die.color));
+                else effects.Add(ActivateDomain(die.color));
                 PushSequence(effects);return;
             }
             if(id=="confirm")
@@ -404,7 +412,7 @@ namespace WhiteCastle
                     }
                     break;
                 case "domain":
-                    int c=int.Parse(a[1]);s.domainMask|=1<<c;Push(DomainReward(c));break;
+                    Push(ActivateDomain(int.Parse(a[1])));break;
                 case "light": Push(Catalog.Cards[task.arg>0?task.arg:p.actionCard].rows[int.Parse(a[1])]);break;
                 case "favor":
                     int favor=int.Parse(a[1]);s.favorOwners[favor]=s.active;Push(Catalog.Favors(s.daimyo)[favor]);break;
@@ -454,7 +462,16 @@ namespace WhiteCastle
         {
             return Catalog.Gain(new[]{Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron}[State.well[i]]);
         }
-        public Effect DomainReward(int color)
+        public bool CanActivateDomain(int color) => (State.domainMask & (1 << color)) == 0;
+        bool HasAvailableDomain() => Enumerable.Range(0,3).Any(CanActivateDomain);
+
+        Effect ActivateDomain(int color)
+        {
+            State.domainMask |= 1 << color;
+            return DomainReward(color);
+        }
+
+        Effect DomainReward(int color)
         {
             var player = Current;
             var members = color == 0 ? player.courtiers : color == 1 ? player.gardeners : player.warriors;

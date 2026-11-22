@@ -470,6 +470,60 @@ foreach (bool fromGarden in new[] { false, true })
     r.Apply("domain:1");
     Check(r.State.domainMask == 3, "the selected Domain row is consumed for the turn");
 }
+{
+    var r = Ready(3);
+    int player = r.State.active;
+    int whiteSpace = 8 + player * 3 + 2;
+    r.State.gardens[4] = 5; // Pay four coins to activate a Personal Domain column.
+    r.Current.actionCard = 113; // The white column unlocks a gardener action for one seal.
+    r.Current.resources = new[] { 7, 0, 0, 20, 1, 0, 0 };
+    var die = r.Ends().Last(d => d.color == 2);
+    r.Apply($"place:{die.id}:{whiteSpace}");
+    r.Apply("pay");
+    r.Apply("garden:4");
+    r.Apply("pay");
+    Check(r.Choices().Where(c => c.id.StartsWith("domain:")).Select(c => c.id).SequenceEqual(new[] { "domain:0", "domain:1" }),
+        "a direct white placement consumes only the white column for subsequent effects");
+    r.Apply("domain:0");
+    Check(r.State.domainMask == 5 && r.Current.Get(Resource.Iron) == 2,
+        "another column can still pay its benefits in the same turn");
+    r.Apply("confirm");
+    Check(r.State.active != player && Enumerable.Range(0, 3).All(r.CanActivateDomain), "turn confirmation clears the column limits");
+}
+{
+    var r = Ready();
+    r.Current.actionCard = 301;
+    r.Current.resources = new[] { 0, 0, 0, 15, 0, 0, 0 };
+    r.State.tasks.Add(Catalog.Do("domain"));
+    r.Apply("domain:0");
+    r.Apply("skip");
+    int space = 8 + r.State.active * 3;
+    Check(!r.Choices().Any(c => c.id.StartsWith("place:") && c.target == space), "an indirect activation also prevents a later direct placement on that column");
+    r.State.domainMask = 7;
+    r.State.tasks.Add(Catalog.Pay(Resource.Coin, 4, Catalog.Do("domain")));
+    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip" }), "cannot pay for a domain activation when all three columns are used");
+    r.State.tasks[0] = new Effect("order", 1, 0, Catalog.Do("domain"), Catalog.Do("well"));
+    Check(r.Choices().Select(c => c.id).SequenceEqual(new[] { "skip-effect:0", "effect:1" }),
+        "an exhausted domain does not block other ordered effects");
+}
+{
+    var r = Ready(3);
+    int player = r.State.active;
+    r.State.rooms[0] = 113;
+    r.State.roomColors[0] = r.State.roomColors[2] = 0;
+    r.State.roomColors[1] = 1;
+    r.State.gardens[0] = 1; // Activates a castle row of any color.
+    r.Current.resources = new[] { 7, 0, 0, 20, 1, 0, 0 };
+    var die = r.Ends().Last(d => d.color == 0);
+    r.Apply($"place:{die.id}:0");
+    r.Apply("card-row:0");
+    Check(r.Current.Get(Resource.Iron) == 2, "the first castle activation grants its printed reward");
+    r.Apply("card-row:2");
+    r.Apply("garden:0");
+    r.Apply("tile:0:0");
+    Check(r.Current.Get(Resource.Iron) == 4 && r.State.active == player && r.Choices().Any(c => c.id == "confirm"),
+        "a linked effect can activate the same castle row again before the turn ends");
+}
 foreach (int color in new[] { 0, 1, 2 })
 for (int deployed = 0; deployed <= 5; deployed++)
 {
