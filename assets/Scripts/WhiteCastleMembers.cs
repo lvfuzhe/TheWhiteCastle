@@ -15,6 +15,8 @@ namespace WhiteCastle
         static readonly string[] MemberFamilies = { "courtier", "gardener", "warrior" };
         const float ReserveSlotPitch = 88f;
         const int ReserveSlots = 5;
+        const float WarriorStackStep = 4.25f;
+        const float WarriorBadgeOffset = 18f;
         readonly bool[,] reserveRowsRaised = new bool[4, MemberFamilies.Length];
 
         static string MemberAsset(int player, int family)
@@ -159,10 +161,10 @@ namespace WhiteCastle
                 BoardMemberPoint(player, family, location), size);
             if (family == 1) return;
 
-            // Leave each color its own column and stack upwards below the action tiles.
+            // Draw each new warrior lower and in front so the earlier heads remain visible.
             for (int layer = 1; layer < ReserveSlots; layer++)
-                MemberPiece(image.transform, "WarriorLayer_" + layer, player, family, new Vector2(0, layer * 4.25f), size);
-            var badge = Box(image.transform, "WarriorCount", new Vector2(0, -18), Vector2.one * 16f, Color.black);
+                MemberPiece(image.transform, "WarriorLayer_" + layer, player, family, new Vector2(0, -layer * WarriorStackStep), size);
+            var badge = Box(image.transform, "WarriorCount", Vector2.zero, Vector2.one * 16f, Color.black);
             var face = Box(badge, "Face", Vector2.zero, Vector2.one * 13.5f, Color.white);
             badge.GetComponent<Graphic>().raycastTarget = false;
             face.GetComponent<Graphic>().raycastTarget = false;
@@ -181,7 +183,9 @@ namespace WhiteCastle
             for (int layer = 1; layer < ReserveSlots; layer++)
                 image.transform.Find("WarriorLayer_" + layer).gameObject.SetActive(count > layer);
             label.text = count.ToString();
-            label.transform.parent.gameObject.SetActive(count > 1);
+            var badge = (RectTransform)label.transform.parent;
+            badge.anchoredPosition = new Vector2(0, -WarriorBadgeOffset - Mathf.Max(0, count - 1) * WarriorStackStep);
+            badge.gameObject.SetActive(count > 1);
         }
 
         void AnimateMembers(State old)
@@ -313,17 +317,22 @@ namespace WhiteCastle
                         var label = badge.GetComponentInChildren<TMP_Text>();
                         label.ForceMeshUpdate();
                         if (badge.GetComponent<Graphic>().color != Color.black || face.GetComponent<Graphic>().color != Color.white ||
-                            label.color != Color.black || face.rect.width >= badge.rect.width || badge.anchoredPosition.y >= 0f ||
+                            label.color != Color.black || face.rect.width >= badge.rect.width ||
                             label.textInfo.characterCount != 1 || !label.textInfo.characterInfo[0].isVisible)
                             throw new Exception("Smoke: warrior count needs a black rim, a white center and black text below the stack");
                         float previousY = 0f;
+                        int previousSibling = -1;
                         for (int layer = 1; layer < Game.State.players[p].warriors.Count(yard => yard == scenario.location); layer++)
                         {
                             var piece = (RectTransform)stack.Find("WarriorLayer_" + layer);
-                            if (!piece.gameObject.activeSelf || piece.anchoredPosition.x != 0f || piece.anchoredPosition.y <= previousY)
-                                throw new Exception("Smoke: same-color warriors must stack upwards in a single column");
+                            if (!piece.gameObject.activeSelf || piece.anchoredPosition.x != 0f ||
+                                piece.anchoredPosition.y >= previousY || piece.GetSiblingIndex() <= previousSibling)
+                                throw new Exception("Smoke: each added warrior must cover the feet while leaving the earlier heads exposed");
                             previousY = piece.anchoredPosition.y;
+                            previousSibling = piece.GetSiblingIndex();
                         }
+                        if (badge.anchoredPosition.y >= previousY + stack.rect.yMin)
+                            throw new Exception("Smoke: the warrior count must sit below the front warrior");
                     }
                     yield return new WaitForEndOfFrame();
                     CaptureValidation(Path.Combine(output, "warrior-stacks.png"));

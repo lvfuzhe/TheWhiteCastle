@@ -99,7 +99,8 @@ namespace WhiteCastle
             var bounds = TrainingYardBoardRect(trainingYardBounds[yard]);
             const float colorPitch = 30f;
             float lane = player - (Game.State.players.Length - 1) * .5f;
-            return new Vector2(bounds.center.x + lane * colorPitch, bounds.yMin + 26.5f);
+            float frontSlotY = bounds.yMin + 26.5f;
+            return new Vector2(bounds.center.x + lane * colorPitch, frontSlotY + (ReserveSlots - 1) * WarriorStackStep);
         }
 
         void TrainingYardAction(Choice choice, int tile)
