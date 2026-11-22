@@ -17,6 +17,8 @@ namespace WhiteCastle
         Camera validationCamera;
         bool freeActionsShown;
         int freeActionsOwner=-1;
+        Button scoreDock;
+        RectTransform scorePanel;
         Button replayPrevious, replayPlay, replayNext;
         Slider replaySlider;
         TMP_Text replayPlayText, replayProgress;
@@ -53,8 +55,7 @@ namespace WhiteCastle
         }
         void RefreshActions(List<Choice> choices)
         {
-            var s=Game.State;
-            RefreshActionButtons(actions,s.active,choices);
+            RefreshActionButtons(actions,Game.State.active,choices);
             var auxiliary=choices.Where(IsAuxiliaryChoice)
                 .Where(c=>c.id.StartsWith("trade:")==freeActionsShown || c.id=="claim-seals" || c.id=="cross").ToList();
             var items=new List<Tuple<string,string,Action>>();
@@ -69,7 +70,6 @@ namespace WhiteCastle
                 }
                 items.Add(Tuple.Create(option.id,label,(Action)(()=>Choose(option.id))));
             }
-            if(!freeActionsShown && s.phase==Phase.Finished) items.Add(Tuple.Create("scores","终局计分",(Action)ShowScores));
             var content=Rect(actions,"AuxiliaryActions",Vector2.zero,new Vector2(1010,52));
             var buttons=new List<RectTransform>();
             foreach(var item in items)
@@ -92,14 +92,14 @@ namespace WhiteCastle
             Button(controls,"撤销",new Vector2(318,0),new Vector2(118,52),Undo,active && CanUndoStep,personal:true);
             Button(controls,"确定",new Vector2(448,0),new Vector2(118,52),()=>Choose("confirm"),active && choices.Any(x=>x.id=="confirm"),personal:true);
         }
-        RectTransform Modal(string title,Vector2? size=null)
+        RectTransform Modal(string title,Vector2? size=null,string dismissLabel="关闭")
         {
             Clear(overlay);Clear(inspectLayer);
             Box(overlay,"InputBlocker",Vector2.zero,new Vector2(1920,1080),new Color(0,0,0,.72f));
             var dimensions=size??new Vector2(1180,860);
             var modal=Box(overlay,title,Vector2.zero,dimensions,panel);
             Label(modal,title,new Vector2(0,dimensions.y*.5f-58),new Vector2(dimensions.x-160,65),32,accent);
-            Button(modal,"关闭",new Vector2(dimensions.x*.5f-70,dimensions.y*.5f-50),new Vector2(100,44),CloseOverlay);
+            Button(modal,dismissLabel,new Vector2(dimensions.x*.5f-70,dimensions.y*.5f-50),new Vector2(100,44),CloseOverlay);
             foreach(var g in gestures) g.SetInputSuspended(true);
             foreach(var pulse in seatPulses) pulse.SetActive(false);
             return modal;
@@ -124,22 +124,29 @@ namespace WhiteCastle
         }
         void ShowScores()
         {
-            var box=Modal("终局计分 · "+Game.State.players[Game.Scores()[0].player].name+" 获胜");
-            var headers=new[]{"家族","局中分","余资","影响力","家臣","园丁","武士","总分"};
-            for(int i=0;i<headers.Length;i++) Label(box,headers[i],new Vector2(-475+i*137,240),new Vector2(i==0?150:120,50),23,accent);
-            var scores=Game.Scores();
-            for(int row=0;row<scores.Length;row++)
+            if (Game.State.phase != Phase.Finished) return;
+            var scores = Game.Scores();
+            float halfHeight = (392 + (scores.Length - 1) * 94) * .5f;
+            scorePanel = Modal("终局计分 · " + Game.State.players[scores[0].player].name + " 获胜",
+                new Vector2(1180, 2 * halfHeight), dismissLabel: "最小化");
+            scoreDock.gameObject.SetActive(false);
+
+            var headers = new[] { "家族", "局中分", "余资", "影响力", "家臣", "园丁", "武士", "总分" };
+            for (int i = 0; i < headers.Length; i++)
+                Label(scorePanel, headers[i], new Vector2(-475 + i * 137, halfHeight - 166), new Vector2(i == 0 ? 150 : 120, 50), 23, accent);
+            for (int row = 0; row < scores.Length; row++)
             {
-                var score=scores[row];var cells=new[]{Game.State.players[score.player].name,""+score.earned,""+score.resources,""+score.influence,""+score.castle,""+score.garden,""+score.warrior,""+score.total};
-                Box(box,"ScoreRow",new Vector2(0,150-row*94),new Vector2(1120,78),new Color(.13f,.23f,.24f));
-                for(int col=0;col<cells.Length;col++) Label(box,cells[col],new Vector2(-475+col*137,150-row*94),new Vector2(col==0?150:120,70),col==7?32:23,clanColors[score.player]);
+                var score = scores[row];
+                var cells = new[] { Game.State.players[score.player].name, ""+score.earned, ""+score.resources, ""+score.influence,
+                    ""+score.castle, ""+score.garden, ""+score.warrior, ""+score.total };
+                float y = halfHeight - 249 - row * 94;
+                Box(scorePanel, "ScoreRow", new Vector2(0, y), new Vector2(1120, 78), new Color(.13f,.23f,.24f));
+                for (int col = 0; col < cells.Length; col++)
+                    Label(scorePanel, cells[col], new Vector2(-475 + col * 137, y), new Vector2(col == 0 ? 150 : 120, 70), col == 7 ? 32 : 23, clanColors[score.player]);
             }
-            Label(box,"同分时按第三轮结算后的行动顺序排名。",new Vector2(0,-245),new Vector2(1000,50),20,muted);
-            Button(box,"返回桌面",new Vector2(-310,-340),new Vector2(260,60),CloseOverlay);
-            Button(box,"回放本局",new Vector2(0,-340),new Vector2(260,60),()=>OpenReplay(IsReplay?replay:Recording));
-            Button(box,"返回主页",new Vector2(310,-340),new Vector2(260,60),()=>{SaveProgress();ShowHome();});
+            Label(scorePanel,"同分时按第三轮结算后的行动顺序排名。",new Vector2(0,-halfHeight+67),new Vector2(1000,50),20,muted);
             if(!IsReplay && !finishedSaved) {finishedSaved=History.Save(Recording,false);SaveProgress();}
-            if(History.Error!=null) Label(box,History.Error,new Vector2(0,-400),new Vector2(1100,40),18,accent);
+            if(History.Error!=null) Label(scorePanel,History.Error,new Vector2(0,-halfHeight+24),new Vector2(1100,32),18,accent);
         }
         void ShowHistory() { ShowHistoryMode(false); }
         void ShowHistoryMode(bool ranking)
@@ -193,6 +200,7 @@ namespace WhiteCastle
             index=Mathf.Clamp(index,0,last);
             if(index==last) replayPlaying=false;
             if(index==ReplayIndex) {RefreshReplayPanel();return;}
+            if (index != last && scorePanel != null && scorePanel.parent == overlay) Clear(overlay);
             motion.DiscardImmediately();ReplayIndex=index;
             Game=new Rules(replay.frames[ReplayIndex].state);selectedDie=selectedCourtier=-1;Refresh();
         }
@@ -238,7 +246,7 @@ namespace WhiteCastle
             replayProgress=Label(bar,"",new Vector2(300,0),new Vector2(108,34),19);
             replayProgress.enableWordWrapping=false;
             replayProgress.enableAutoSizing=true;replayProgress.fontSizeMin=13;replayProgress.fontSizeMax=19;
-            Control("终局",407,96,()=>{Seek(replay.frames.Count-1);ShowScores();});
+            Control("终局",407,96,()=>{Seek(replay.frames.Count-1);ShowScores();}).interactable = replay.complete;
             Control("退出回放",535,142,()=>{ShowHome();ShowHistory();});
         }
         void RefreshReplayPanel()
@@ -250,6 +258,30 @@ namespace WhiteCastle
             replayPlayText.text=replayPlaying?"暂停":"播放";
             replaySlider.SetValueWithoutNotify(ReplayIndex);
             replayProgress.text=$"{ReplayIndex+1} / {count}";
+        }
+
+        IEnumerator SmokeScoreMinimization()
+        {
+            yield return new WaitForEndOfFrame();
+            var dismiss = scorePanel.GetComponentsInChildren<Button>().Single();
+            if (dismiss.name != "Button_最小化" || scoreDock.gameObject.activeSelf)
+                throw new Exception("Smoke: the score panel should offer only a minimize button");
+            ValidateButtonRaycast(dismiss);
+            string before = JsonUtility.ToJson(Game.State);
+            int frame = ReplayIndex;
+            dismiss.onClick.Invoke();
+            yield return new WaitForEndOfFrame();
+            var settings = scoreDock.transform.parent.Find("Button_设置");
+            if (overlay.childCount != 0 || !scoreDock.gameObject.activeSelf ||
+                (IsReplay ? settings != null : settings == null || settings.localPosition.y != scoreDock.transform.localPosition.y ||
+                    settings.localPosition.x >= scoreDock.transform.localPosition.x))
+                throw new Exception("Smoke: minimized scores must use the bottom-left button beside settings or at its replay position");
+            ValidateButtonRaycast(scoreDock);
+            scoreDock.onClick.Invoke();
+            yield return new WaitForEndOfFrame();
+            if (scorePanel.parent != overlay || JsonUtility.ToJson(Game.State) != before || ReplayIndex != frame)
+                throw new Exception("Smoke: restoring the scores changed the game or replay position");
+            Debug.Log("WHITE_CASTLE_SCORE_DOCK_OK: replay=" + IsReplay);
         }
 
         IEnumerator SmokeReplayControls(Match saved)
@@ -308,7 +340,12 @@ namespace WhiteCastle
                 throw new Exception("Smoke: replay did not stop at the last step");
             replayPlay.onClick.Invoke();
             if(ReplayIndex!=0 || !replayPlaying) throw new Exception("Smoke: replay could not restart from the beginning");
+            bar.Find("Button_终局").GetComponent<Button>().onClick.Invoke();
+            if (ReplayIndex != last || replayPlaying) throw new Exception("Smoke: the score shortcut must seek to the final frame");
+            yield return SmokeScoreMinimization();
             Seek(start);
+            if (overlay.childCount != 0 || scoreDock.gameObject.activeSelf)
+                throw new Exception("Smoke: going back in replay left the final score overlay visible");
             Debug.Log("WHITE_CASTLE_REPLAY_CONTROLS_OK: fixed timeline, raycast, continuous drag, playback, pause and restart");
         }
 
@@ -1671,6 +1708,7 @@ namespace WhiteCastle
             }
             if(Game.State.phase!=Phase.Finished) throw new Exception("Smoke: match did not finish");
             Refresh();History.Check(Recording);History.Save(Recording,false);ShowScores();yield return new WaitForSeconds(.4f);
+            yield return SmokeScoreMinimization();
             CaptureValidation(Path.Combine(output,"scores.png"));yield return new WaitForSeconds(.3f);
             // Simulate interruption between the two renames; history must discover the valid backup.
             var historyPath=Path.Combine(History.DirectoryPath,Recording.id+".json");

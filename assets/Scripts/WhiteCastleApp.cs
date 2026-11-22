@@ -236,6 +236,10 @@ namespace WhiteCastle
                 var settingsButton = Button(chrome, "设置", new Vector2(-905, -505), new Vector2(90, 54), ShowSettings);
                 blockers.Add((RectTransform)settingsButton.transform);
             }
+            scoreDock = Button(chrome, "终局计分", new Vector2(IsReplay ? -887 : -785, -505), new Vector2(126, 54), ShowScores);
+            RaiseUiLayer((RectTransform)scoreDock.transform,12);
+            scoreDock.gameObject.SetActive(false);
+            blockers.Add((RectTransform)scoreDock.transform);
             foreach (var gesture in gestures) gesture.SetBlockers(blockers);
         }
         Vector2 BoardPoint(float x,float y)
@@ -429,6 +433,7 @@ namespace WhiteCastle
             }
             RenderCourtiers(s);
             RefreshBoardActions(choices);
+            scoreDock.gameObject.SetActive(s.phase==Phase.Finished && overlay.childCount==0);
             if(IsReplay) RefreshReplayPanel();
             foreach(var g in gestures) g.SetInputSuspended(IsReplay || overlay.childCount>0);
         }
