@@ -1757,6 +1757,9 @@ namespace WhiteCastle
             StartGame(2, 728);
             draftShown = false;
             Refresh();
+            // Sample stable gameplay pixels after the native startup fade.
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+            yield return new WaitForSecondsRealtime(.6f);
             // Read actual player pixels at each type of subject and at a static patch of sky.
             var locations = new[] { BoardArtworkPoint(1246, 620), BoardArtworkPoint(2170, 372),
                 BoardArtworkPoint(1065, 58), BoardArtworkPoint(760, 291) };
@@ -1767,16 +1770,17 @@ namespace WhiteCastle
                 board.localScale *= pose == 0 ? 1 : .92f;
                 Color32[] first = null;
                 var changed = new int[locations.Length];
-                for (int frame = 0; frame < 10; frame++)
+                for (int frame = 0; frame < 15; frame++)
                 {
                     yield return new WaitForSecondsRealtime(.14f);
                     Canvas.ForceUpdateCanvases();
-                    validationCamera.Render();
+                    if (validationCamera != null) validationCamera.Render();
+                    else yield return new WaitForEndOfFrame();
                     var previous = RenderTexture.active;
                     RenderTexture.active = validationTarget;
                     for (int i = 0; i < locations.Length; i++)
                     {
-                        var center = validationCamera.WorldToScreenPoint(board.TransformPoint(locations[i]));
+                        var center = RectTransformUtility.WorldToScreenPoint(validationCamera, board.TransformPoint(locations[i]));
                         sheet.ReadPixels(new Rect(Mathf.Round(center.x)-48, Mathf.Round(center.y)-48, 96, 96), 96*i, 0, false);
                     }
                     RenderTexture.active = previous;
@@ -1797,7 +1801,7 @@ namespace WhiteCastle
                 }
                 if (changed.Take(3).Any(n => n < 12) || changed[3] > 2)
                     throw new Exception("Smoke: painted figures or static sky rendered incorrectly: " + string.Join(", ", changed));
-                Debug.Log("WHITE_CASTLE_SCENERY_OK: rotation=" + pose*8 + ", moving pixels=" + string.Join(", ", changed));
+                Debug.Log("WHITE_CASTLE_SCENERY_OK: canvas=" + root.GetComponent<Canvas>().renderMode + ", screen=" + Screen.width + "x" + Screen.height + ", rotation=" + pose*8 + ", moving pixels=" + string.Join(", ", changed));
             }
             Destroy(sheet);
             ShowHome();
@@ -1806,6 +1810,14 @@ namespace WhiteCastle
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
+            if (Environment.GetCommandLineArgs().Contains("-sceneryWindow"))
+            {
+                string windowOutput = Path.Combine(output, "SceneryWindow");
+                Directory.CreateDirectory(windowOutput);
+                yield return SmokePaintedFigures(windowOutput);
+                Application.Quit(0);
+                yield break;
+            }
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
             yield return SmokePaintedFigures(output);
             if (Environment.GetCommandLineArgs().Contains("-sceneryOnly")) { Application.Quit(0); yield break; }

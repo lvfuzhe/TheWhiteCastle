@@ -3,6 +3,7 @@ Shader "WhiteCastle/Painted Board Figures"
     Properties
     {
         [PerRendererData] _MainTex ("Paint atlas", 2D) = "white" {}
+        [HideInInspector] _PoseTime ("Animation time", Float) = 0
         [HideInInspector] _ArtRight ("Board pixel right", Vector) = (1,0,0,0)
         [HideInInspector] _ArtDown ("Board pixel down", Vector) = (0,-1,0,0)
     }
@@ -22,6 +23,7 @@ Shader "WhiteCastle/Painted Board Figures"
             struct Input { float4 position : POSITION; float2 uv : TEXCOORD0; float4 rig : TEXCOORD1; };
             struct Varying { float4 position : SV_POSITION; float2 uv : TEXCOORD0; half4 tint : COLOR; };
             sampler2D _MainTex;
+            float _PoseTime;
             float4 _ArtRight, _ArtDown, _MainTex_TexelSize;
 
             Varying Vert(Input i)
@@ -39,7 +41,7 @@ Shader "WhiteCastle/Painted Board Figures"
                 float w = i.rig.z, h = i.rig.w;
                 float2 origin = i.uv - float2(u*w, -v*h) * abs(_MainTex_TexelSize.xy);
                 float seed = dot(origin, float2(17.3, 5.7));
-                float time = _Time.y * (1 + .1 * sin(seed)) + seed;
+                float time = _PoseTime * (1 + .1 * sin(seed)) + seed;
                 float2 d = 0;
                 float z = 0, light = 1;
 

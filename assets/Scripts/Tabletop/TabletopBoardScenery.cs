@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // The board, paint repairs, and articulated figures share the original artwork coordinates.
-// A single static mesh carries all three layers. Only the board axes change during gestures.
+// The GPU animates the three layers of one static mesh.
 public sealed class TabletopBoardScenery : MaskableGraphic
 {
     [Serializable]
@@ -20,6 +20,7 @@ public sealed class TabletopBoardScenery : MaskableGraphic
     static Figure[] figures;
     Texture2D atlas;
     Material poseMaterial;
+    static readonly int PoseTime = Shader.PropertyToID("_PoseTime");
     public override Texture mainTexture => atlas;
 
     protected override void Awake()
@@ -48,6 +49,12 @@ public sealed class TabletopBoardScenery : MaskableGraphic
     {
         if (poseMaterial != null) Destroy(poseMaterial);
         base.OnDestroy();
+    }
+
+    void Update()
+    {
+        // An overlay canvas can render without a camera updating the built-in shader clock.
+        poseMaterial.SetFloat(PoseTime, Time.unscaledTime);
     }
 
     Matrix4x4 lastMatrix;

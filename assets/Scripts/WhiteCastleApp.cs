@@ -80,7 +80,7 @@ namespace WhiteCastle
             boardSurfaceMaterial = new Material(Resources.Load<Shader>("BoardSurface"));
             var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution=new Vector2(3840,2160);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
-            if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) PrepareValidationCanvas(canvas.GetComponent<Canvas>(),scaler);
+            if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke") && !Environment.GetCommandLineArgs().Contains("-sceneryWindow")) PrepareValidationCanvas(canvas.GetComponent<Canvas>(),scaler);
             root=canvas.GetComponent<RectTransform>();
             Image(root,"Background","Bga/original/img/twc-background-dark",Vector2.zero,new Vector2(3840,2160)).preserveAspect=false;
             // Menus retain their authoring coordinates; the actual canvas and game table are native 4K.
