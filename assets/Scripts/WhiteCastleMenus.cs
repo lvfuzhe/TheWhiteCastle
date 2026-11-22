@@ -651,6 +651,12 @@ namespace WhiteCastle
             var setup = ready.Copy();
             setup.placed = true;
             setup.turn = 3 * setup.players.Length - 1;
+            foreach (int space in new[] { 0, 7, 8 + setup.active * 3 })
+            {
+                var die = setup.bridge.First();
+                setup.bridge.Remove(die);
+                setup.spaces[space].dice.Add(die);
+            }
             for (int position = 0; position < setup.order.Length; position++)
             {
                 var player = setup.players[setup.order[position]];
@@ -665,11 +671,17 @@ namespace WhiteCastle
             var round = (RectTransform)board.Find("RoundMarker");
             if (Vector2.Distance(round.anchoredPosition, roundStart) > .1f)
                 throw new Exception("Smoke: the round marker must start over the first numeral at the upper right");
+            var oldDice = setup.bridge.Concat(setup.spaces.SelectMany(space => space.dice))
+                .Select(die => "CollectedDie_" + die.id).ToArray();
             var starts = Enumerable.Range(0, setup.order.Length)
                 .Select(i => ((RectTransform)board.Find("TurnOrder_" + i)).anchoredPosition).ToArray();
             InvokeTableChoice(Game.Choices().Single(choice => choice.id == "confirm"));
             round = (RectTransform)board.Find("RoundMarker");
             var leader = (RectTransform)board.Find("TurnOrder_0");
+            var pool = board.Find("RoundDicePool");
+            if (pool == null || oldDice.Any(name => pool.Find(name) == null || pool.Find(name).gameObject.activeSelf) ||
+                dieRects.Values.Any(die => die.gameObject.activeSelf) || placedDieRects.Count != 0)
+                throw new Exception("Smoke: dice from the board and seats must all be collected before the new bridge dice appear");
             if (!motion.IsBusy || Game.State.round != 2 || Vector2.Distance(round.anchoredPosition, roundStart) > .1f ||
                 leader.anchoredPosition != starts.Last() || leader.GetComponent<Image>().sprite !=
                     Sprite("Bga/components/base/pieces/heron-" + Catalog.PlayerColors[setup.order.Last()]))
@@ -679,9 +691,14 @@ namespace WhiteCastle
                 Vector2.Distance(round.anchoredPosition, RoundMarkerPoint(1)) < .001f)
                 throw new Exception("Smoke: both round and order markers must move during the transition");
             while (motion.IsBusy) yield return null;
+            yield return null;
+            ValidateBridgeDice();
+            ValidatePlacedDice();
+            if (board.Find("RoundDicePool") != null || dieRects.Count != oldDice.Length)
+                throw new Exception("Smoke: all dice must be dealt to the bridges and leave the temporary pool empty");
             if (leader.anchoredPosition != starts[0] || Vector2.Distance(round.anchoredPosition, roundEnd) > .1f)
                 throw new Exception("Smoke: the new round and leader must land in their printed slots");
-            Debug.Log("WHITE_CASTLE_ROUND_ORDER_OK: round numeral and changing seat order move together");
+            Debug.Log("WHITE_CASTLE_ROUND_ORDER_OK: round numeral, seat order, and dice transition");
         }
         IEnumerator SmokeAutomaticRewards(State ready)
         {
@@ -1482,6 +1499,11 @@ namespace WhiteCastle
                 var reveal=Game.State.Copy();reveal.placed=true;reveal.players[player].resources=new[]{0,0,7,30,5,0,0};
                 reveal.players[player].courtiers[0]=0;reveal.rooms[0]=102;reveal.tasks.Clear();reveal.tasks.Add(Catalog.Do("courtier"));
                 Game=new Rules(reveal);Recording=new Match();History.Append(Recording,Game.State,"Card reveal undo validation");BuildTable();Refresh();
+                int stewardRemaining = reveal.stewardDeck.Count;
+                string diplomatRemaining = reveal.diplomatDeck.Count.ToString();
+                if (board.Find("StewardDeck").GetComponentInChildren<TMP_Text>().text != stewardRemaining.ToString() ||
+                    board.Find("DiplomatDeck").GetComponentInChildren<TMP_Text>().text != diplomatRemaining)
+                    throw new Exception("Smoke: each castle deck back must show its own remaining card count");
                 string beforeReveal=JsonUtility.ToJson(Game.State);InvokeTableChoice(Game.Choices().Single(c=>c.id=="climb:0:1"));
                 var takenCard = cardRects[10 + player].GetComponent<Image>();
                 if (takenCard.enabled || cardRects[0].GetComponent<Image>()!=null || !CanUndoStep)
@@ -1491,7 +1513,9 @@ namespace WhiteCastle
                     throw new Exception("Smoke: taking the card must leave the room empty until the light action");
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="light:2"));
                 var refill=cardRects[0].GetComponent<Image>();
-                if (refill==null || refill.enabled)
+                if (refill==null || refill.enabled ||
+                    board.Find("StewardDeck").GetComponentInChildren<TMP_Text>().text != (stewardRemaining - 1).ToString() ||
+                    board.Find("DiplomatDeck").GetComponentInChildren<TMP_Text>().text != diplomatRemaining)
                     throw new Exception("Smoke: the new card should now fly from the deck");
                 string afterReveal=JsonUtility.ToJson(Game.State);int revealFrames=Recording.frames.Count;Undo();
                 if(JsonUtility.ToJson(Game.State)!=afterReveal || Recording.frames.Count!=revealFrames || CanUndoStep)

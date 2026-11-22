@@ -379,6 +379,18 @@ namespace WhiteCastle
             var halfSize = BoardSizeMm(CardWidthMm, CardHeightMm) * .5f;
             return corner + new Vector2(firstFloor ? halfSize.x : -halfSize.x, -halfSize.y);
         }
+        void RenderCastleDecks(State state)
+        {
+            RenderCastleDeck("StewardDeck", BoardArtworkPoint(659, 843), state.stewardDeck.Count);
+            RenderCastleDeck("DiplomatDeck", BoardArtworkPoint(755, 601), state.diplomatDeck.Count);
+        }
+        void RenderCastleDeck(string deckName, Vector2 center, int remaining)
+        {
+            var deck = Rect(board, deckName, center, BoardSizeMm(CardWidthMm, CardHeightMm));
+            var badge = Box(deck, "DeckCountBadge", Vector2.zero, Vector2.one * 32f, new Color(.05f, .10f, .14f, .88f));
+            badge.GetComponent<Graphic>().raycastTarget = false;
+            Label(badge, remaining.ToString(), Vector2.zero, badge.sizeDelta, 22, Color.white).fontStyle = FontStyles.Bold;
+        }
         // Centers of the printed workstations, matching the BGA 900px board slots.
         static readonly Vector2[] slotPoints={new Vector2(548.3333f,558.3333f),new Vector2(875,558.3333f),new Vector2(1205,558.3333f),
             new Vector2(611.6667f,395),new Vector2(940,395),new Vector2(1250,721.6667f),new Vector2(1381.6667f,721.6667f),new Vector2(420,710)};
@@ -397,6 +409,7 @@ namespace WhiteCastle
             }
             RenderRoundAndOrder(s);
             RenderInfluenceTrack(s);
+            RenderCastleDecks(s);
             var bridgeLayout=BridgeLayoutDice();
             for(int c=0;c<3;c++)
             {
@@ -575,10 +588,9 @@ namespace WhiteCastle
         { var card=Catalog.Cards[cardId];return "Bga/cards/base/"+card.family+"/shared-back"; }
         Vector2 LanternCardPoint(int index)
         {
-            // Start at the left edge of the cutout, where the printed lantern arrow ends.
-            const float leftEdge = 775f, topEdge = 765f, overlapStep = 140f;
-            return PlayerPoint(leftEdge + CardHeightMm * PlayerUnitsPerMm * .5f + overlapStep * index,
-                topEdge + CardWidthMm * PlayerUnitsPerMm * .5f);
+            // Center the rotated card's ribbon on the printed ribbon at the left of the cutout.
+            const float leftEdge = 775f, ribbonCenterY = 960f, overlapStep = 140f;
+            return PlayerPoint(leftEdge + CardHeightMm * PlayerUnitsPerMm * .5f + overlapStep * index, ribbonCenterY);
         }
         void Relay(RectTransform child,RectTransform owner)
         {
@@ -656,14 +668,18 @@ namespace WhiteCastle
             }
             var anchor=CaptureFlightSource(source,"FlightSource");
             var draftAnchor=CaptureFlightSource(draftCardSource,"DraftCardFlightSource");
+            Dictionary<int, RectTransform> roundDiceSources = null;
             try
             {
                 var resourceChanges=Game.Apply(id);History.Append(Recording,Game.State,Game.State.last);selectedDie=selectedCourtier=-1;notice="";
+                bool roundChanged = old.round != Game.State.round;
+                if (roundChanged) roundDiceSources = CaptureRoundDice();
                 var rewardSource = InfluenceRewardSource(id);
                 Vector3? influenceOrigin = rewardSource == null ? (Vector3?)null : rewardSource.TransformPoint(rewardSource.rect.center);
                 if(!id.StartsWith("trade:")) freeActionsShown=false;
                 Refresh();
-                if(bridgeSources!=null) AnimateBridgeDice(bridgeSources);
+                if (roundChanged) AnimateRoundDice(old, roundDiceSources);
+                else if(bridgeSources!=null) AnimateBridgeDice(bridgeSources);
                 if(anchor!=null)
                 {
                     var parts=id.Split(':');int dieId=int.Parse(parts[1]);RectTransform destination;
@@ -685,7 +701,7 @@ namespace WhiteCastle
                     if (motion.IsBusy) motion.WhenFinished(ShowScores);
                     else ShowScores();
                 }
-                else if(id=="confirm" || id.StartsWith("draft")) SaveProgress();
+                else if(roundChanged || id=="confirm" || id.StartsWith("draft")) SaveProgress();
             }
             catch(Exception e)
             {
@@ -697,6 +713,8 @@ namespace WhiteCastle
                 if(anchor!=null) Destroy(anchor.gameObject);
                 // Fly snapshots its source immediately, so undo cannot leave source anchors behind.
                 if(draftAnchor!=null) Destroy(draftAnchor.gameObject);
+                if (roundDiceSources != null)
+                    foreach (var roundSource in roundDiceSources.Values) Destroy(roundSource.gameObject);
             }
         }
         void AnimateCards(State old,RectTransform draftAnchor=null,string draftAsset=null)
@@ -747,11 +765,10 @@ namespace WhiteCastle
                 var destination=cardRects[room];
                 var replacement=destination.GetComponent<Image>();
                 replacement.enabled=false;
-                var deck=Rect(board,"DeckFlightSource",BoardPoint(room<3?430:495,room<3?565:400),BoardSizeMm(CardWidthMm,CardHeightMm));
+                var deck=(RectTransform)board.Find(room<3?"StewardDeck":"DiplomatDeck");
                 motion.Fly(replacement.sprite,deck,destination,destination.sizeDelta,flip:true,
                     back:Sprite("Bga/cards/base/"+Catalog.Cards[cardId].family+"/shared-back"),
                     landed:()=>{if(replacement!=null) replacement.enabled=true;});
-                Destroy(deck.gameObject);
             }
         }
         public void Undo()

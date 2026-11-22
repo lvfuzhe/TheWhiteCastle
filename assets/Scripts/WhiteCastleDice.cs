@@ -57,12 +57,67 @@ namespace WhiteCastle
                 var source=Rect(board,"BridgeSlideSource",pair.Value,target.sizeDelta);
                 target.gameObject.SetActive(false);
                 motion.Fly(target.GetComponent<Image>().sprite,source,target,target.sizeDelta,duration:.32f,slide:true,
-                    landed:()=>
-                    {
-                        if(target==null) return;target.gameObject.SetActive(true);
-                        var pulse=target.GetComponent<TabletopTokenPulse>();pulse.SetAvailable(pulse.IsAvailable);
-                    });
+                    landed:()=>ShowBridgeDie(target));
                 Destroy(source.gameObject);
+            }
+        }
+        static void ShowBridgeDie(RectTransform target)
+        {
+            if (target == null) return;
+            target.gameObject.SetActive(true);
+            var pulse = target.GetComponent<TabletopTokenPulse>();
+            pulse.SetAvailable(pulse.IsAvailable);
+        }
+        Dictionary<int, RectTransform> CaptureRoundDice()
+        {
+            var sources = new Dictionary<int, RectTransform>();
+            foreach (var pair in dieRects.Concat(placedDieRects))
+                sources.Add(pair.Key, CaptureFlightSource(pair.Value, "RoundDieSource"));
+            return sources;
+        }
+        Vector2 RoundDicePoolPoint(int color, int index) => BoardArtworkPoint(655 + index * 48, 294 + color * 51);
+        void AnimateRoundDice(State previous, Dictionary<int, RectTransform> sources)
+        {
+            const float collectDuration = .4f;
+            const float rollPause = .14f;
+            var pool = Rect(board, "RoundDicePool", Vector2.zero, Vector2.zero);
+            var size = BoardSizeMm(14, 14);
+            var oldDice = previous.bridge.Concat(previous.spaces.SelectMany(space => space.dice)).ToArray();
+            var stagedDice = new List<Image>[] { new List<Image>(), new List<Image>(), new List<Image>() };
+            foreach (var die in oldDice)
+            {
+                if (!sources.TryGetValue(die.id, out var source)) continue;
+                var row = stagedDice[die.color];
+                var staged = DieFace(pool, "CollectedDie_" + die.id, die, RoundDicePoolPoint(die.color, row.Count), size);
+                staged.gameObject.SetActive(false);
+                row.Add(staged);
+                motion.Fly(staged.sprite, source, staged.rectTransform, size, duration: collectDuration,
+                    landed: () => { if (staged != null) staged.gameObject.SetActive(true); });
+            }
+
+            int remaining = Game.State.bridge.Count;
+            for (int color = 0; color < stagedDice.Length; color++)
+            {
+                var row = stagedDice[color];
+                var rolled = Game.State.bridge.Where(die => die.color == color)
+                    .OrderBy(die => die.value).ThenBy(die => die.id).ToArray();
+                for (int index = 0; index < rolled.Length; index++)
+                {
+                    var staged = index < row.Count ? row[index] : null;
+                    var source = staged != null ? staged.rectTransform : Rect(pool, "RollSource",
+                        RoundDicePoolPoint(color, index) - TabletopPieceDepth.DieBaseOffset(size), size);
+                    var target = dieRects[rolled[index].id];
+                    target.gameObject.SetActive(false);
+                    float delay = collectDuration + rollPause + (color + index) * .04f;
+                    motion.Fly(target.GetComponent<Image>().sprite, source, target, target.sizeDelta,
+                        delay: delay, duration: .45f, flip: true, back: staged != null ? staged.sprite : null,
+                        departed: () => { if (staged != null) staged.gameObject.SetActive(false); },
+                        landed: () =>
+                        {
+                            ShowBridgeDie(target);
+                            if (--remaining == 0 && pool != null) Destroy(pool.gameObject);
+                        });
+                }
             }
         }
         void ValidateBridgeDice()
