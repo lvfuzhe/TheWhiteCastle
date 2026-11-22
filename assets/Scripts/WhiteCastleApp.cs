@@ -229,10 +229,14 @@ namespace WhiteCastle
                 var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(outline);seatPulses.Add(pulse);
             }
             var chrome=Rect(table,"TableChrome",Vector2.zero,new Vector2(1920,1080));chrome.localScale=Vector3.one*2;
-            var settingsButton=Button(chrome,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
-            if(IsReplay) BuildReplayPanel(chrome);
-            var chromeBounds=new[]{(RectTransform)settingsButton.transform};
-            foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform).Concat(chromeBounds));
+            var blockers = gestures.Select(gesture => (RectTransform)gesture.transform).ToList();
+            if (IsReplay) BuildReplayPanel(chrome);
+            else
+            {
+                var settingsButton = Button(chrome, "设置", new Vector2(-905, -505), new Vector2(90, 54), ShowSettings);
+                blockers.Add((RectTransform)settingsButton.transform);
+            }
+            foreach (var gesture in gestures) gesture.SetBlockers(blockers);
         }
         Vector2 BoardPoint(float x,float y)
         { var art=FitArtwork(board.sizeDelta,new Vector2(2250,1150));return new Vector2((x/1500f-.5f)*art.x,(.5f-y/767f)*art.y); }
