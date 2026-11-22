@@ -75,48 +75,48 @@ namespace WhiteCastle
                 sources.Add(pair.Key, CaptureFlightSource(pair.Value, "RoundDieSource"));
             return sources;
         }
-        Vector2 RoundDicePoolPoint(int color, int index) => BoardArtworkPoint(655 + index * 48, 294 + color * 51);
         void AnimateRoundDice(State previous, Dictionary<int, RectTransform> sources)
         {
             const float collectDuration = .4f;
             const float rollPause = .14f;
-            var pool = Rect(board, "RoundDicePool", Vector2.zero, Vector2.zero);
-            var size = BoardSizeMm(14, 14);
-            var oldDice = previous.bridge.Concat(previous.spaces.SelectMany(space => space.dice)).ToArray();
-            var stagedDice = new List<Image>[] { new List<Image>(), new List<Image>(), new List<Image>() };
-            foreach (var die in oldDice)
-            {
-                if (!sources.TryGetValue(die.id, out var source)) continue;
-                var row = stagedDice[die.color];
-                var staged = DieFace(pool, "CollectedDie_" + die.id, die, RoundDicePoolPoint(die.color, row.Count), size);
-                staged.gameObject.SetActive(false);
-                row.Add(staged);
-                motion.Fly(staged.sprite, source, staged.rectTransform, size, duration: collectDuration,
-                    landed: () => { if (staged != null) staged.gameObject.SetActive(true); });
-            }
+            var collection = Rect(board, "RoundDiceOnBridges", Vector2.zero, Vector2.zero);
+            var oldDice = previous.bridge.Concat(previous.spaces.SelectMany(space => space.dice))
+                .ToLookup(die => die.color);
+            var bridgeIds = new HashSet<int>(previous.bridge.Select(die => die.id));
 
             int remaining = Game.State.bridge.Count;
-            for (int color = 0; color < stagedDice.Length; color++)
+            for (int color = 0; color < Catalog.Colors.Length; color++)
             {
-                var row = stagedDice[color];
+                var collected = oldDice[color].OrderBy(die => die.value).ThenBy(die => die.id).ToArray();
                 var rolled = Game.State.bridge.Where(die => die.color == color)
                     .OrderBy(die => die.value).ThenBy(die => die.id).ToArray();
+                var faces = Enumerable.Range(1, 6).Select(value => Sprite(DieAsset(color, value))).ToArray();
                 for (int index = 0; index < rolled.Length; index++)
                 {
-                    var staged = index < row.Count ? row[index] : null;
-                    var source = staged != null ? staged.rectTransform : Rect(pool, "RollSource",
-                        RoundDicePoolPoint(color, index) - TabletopPieceDepth.DieBaseOffset(size), size);
+                    var die = collected[index];
                     var target = dieRects[rolled[index].id];
+                    var size = target.sizeDelta;
+                    var staged = DieFace(collection, "CollectedDie_" + die.id, die,
+                        BridgeDiePoint(color, index, rolled.Length), size);
                     target.gameObject.SetActive(false);
+
+                    // Dice still on this bridge slide into the restored row.
+                    if (sources.TryGetValue(die.id, out var source) &&
+                        Vector3.Distance(source.position, staged.rectTransform.position) > .01f)
+                    {
+                        staged.gameObject.SetActive(false);
+                        motion.Fly(staged.sprite, source, staged.rectTransform, size, duration: collectDuration,
+                            slide: bridgeIds.Contains(die.id),
+                            landed: () => { if (staged != null) staged.gameObject.SetActive(true); });
+                    }
+
                     float delay = collectDuration + rollPause + (color + index) * .04f;
-                    motion.Fly(target.GetComponent<Image>().sprite, source, target, target.sizeDelta,
-                        delay: delay, duration: .45f, flip: true, back: staged != null ? staged.sprite : null,
-                        departed: () => { if (staged != null) staged.gameObject.SetActive(false); },
-                        landed: () =>
-                        {
-                            ShowBridgeDie(target);
-                            if (--remaining == 0 && pool != null) Destroy(pool.gameObject);
-                        });
+                    motion.RollDie(staged, faces, die.value - 1, target.GetComponent<Image>().sprite, delay, () =>
+                    {
+                        if (staged != null) staged.gameObject.SetActive(false);
+                        ShowBridgeDie(target);
+                        if (--remaining == 0 && collection != null) Destroy(collection.gameObject);
+                    });
                 }
             }
         }
@@ -159,9 +159,10 @@ namespace WhiteCastle
         // Use the strip to the right of both reward tiles. Three rows can fit a full four-player round.
         Vector2 WellDiePoint(int index) => BoardArtworkPoint(913 + index % WellDicePerRow * 57,
             1036 + index / WellDicePerRow * 47);
+        static string DieAsset(int color, int value) => "Bga/components/base/dice/" + Catalog.Colors[color] + "-" + value;
         Image DieFace(Transform parent,string name,Die die,Vector2 baseCenter,Vector2 size)
         {
-            var face=Image(parent,name,"Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,
+            var face=Image(parent,name,DieAsset(die.color,die.value),
                 baseCenter-TabletopPieceDepth.DieBaseOffset(size),size);
             face.gameObject.AddComponent<TabletopPieceDepth>().IsDie=true;
             return face;

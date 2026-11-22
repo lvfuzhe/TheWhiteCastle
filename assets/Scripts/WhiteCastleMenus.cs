@@ -651,11 +651,13 @@ namespace WhiteCastle
             var setup = ready.Copy();
             setup.placed = true;
             setup.turn = 3 * setup.players.Length - 1;
+            var placedDice = new List<Die>();
             foreach (int space in new[] { 0, 7, 8 + setup.active * 3 })
             {
                 var die = setup.bridge.First();
                 setup.bridge.Remove(die);
                 setup.spaces[space].dice.Add(die);
+                placedDice.Add(die);
             }
             for (int position = 0; position < setup.order.Length; position++)
             {
@@ -671,17 +673,23 @@ namespace WhiteCastle
             var round = (RectTransform)board.Find("RoundMarker");
             if (Vector2.Distance(round.anchoredPosition, roundStart) > .1f)
                 throw new Exception("Smoke: the round marker must start over the first numeral at the upper right");
-            var oldDice = setup.bridge.Concat(setup.spaces.SelectMany(space => space.dice))
-                .Select(die => "CollectedDie_" + die.id).ToArray();
+            var oldDice = setup.bridge.Concat(placedDice).ToArray();
             var starts = Enumerable.Range(0, setup.order.Length)
                 .Select(i => ((RectTransform)board.Find("TurnOrder_" + i)).anchoredPosition).ToArray();
             InvokeTableChoice(Game.Choices().Single(choice => choice.id == "confirm"));
             round = (RectTransform)board.Find("RoundMarker");
             var leader = (RectTransform)board.Find("TurnOrder_0");
-            var pool = board.Find("RoundDicePool");
-            if (pool == null || oldDice.Any(name => pool.Find(name) == null || pool.Find(name).gameObject.activeSelf) ||
-                dieRects.Values.Any(die => die.gameObject.activeSelf) || placedDieRects.Count != 0)
-                throw new Exception("Smoke: dice from the board and seats must all be collected before the new bridge dice appear");
+            var bridges = board.Find("RoundDiceOnBridges");
+            if (bridges == null || dieRects.Values.Any(die => die.gameObject.activeSelf) || placedDieRects.Count != 0)
+                throw new Exception("Smoke: new dice must stay hidden until their roll on the bridge");
+            foreach (var die in oldDice)
+            {
+                var collected = bridges.Find("CollectedDie_" + die.id);
+                if (collected == null || (placedDice.Contains(die) && collected.gameObject.activeSelf) ||
+                    !Game.State.bridge.Where(rolled => rolled.color == die.color)
+                        .Any(rolled => Vector3.Distance(dieRects[rolled.id].position, collected.position) < .01f))
+                    throw new Exception("Smoke: old dice must be collected directly onto the bridge of their own color");
+            }
             if (!motion.IsBusy || Game.State.round != 2 || Vector2.Distance(round.anchoredPosition, roundStart) > .1f ||
                 leader.anchoredPosition != starts.Last() || leader.GetComponent<Image>().sprite !=
                     Sprite("Bga/components/base/pieces/heron-" + Catalog.PlayerColors[setup.order.Last()]))
@@ -694,8 +702,8 @@ namespace WhiteCastle
             yield return null;
             ValidateBridgeDice();
             ValidatePlacedDice();
-            if (board.Find("RoundDicePool") != null || dieRects.Count != oldDice.Length)
-                throw new Exception("Smoke: all dice must be dealt to the bridges and leave the temporary pool empty");
+            if (board.Find("RoundDiceOnBridges") != null || dieRects.Count != oldDice.Length)
+                throw new Exception("Smoke: the rolled dice must replace the temporary dice on the bridges");
             if (leader.anchoredPosition != starts[0] || Vector2.Distance(round.anchoredPosition, roundEnd) > .1f)
                 throw new Exception("Smoke: the new round and leader must land in their printed slots");
             Debug.Log("WHITE_CASTLE_ROUND_ORDER_OK: round numeral, seat order, and dice transition");
@@ -794,7 +802,7 @@ namespace WhiteCastle
             foreach (var (family, destination) in new[] { ("gardener", "garden:1"), ("courtier", "audience"), ("warrior", "yard:0") })
             {
                 yield return new WaitForEndOfFrame();
-                var pay = auxiliaryChoiceButtons.TryGetValue("pay-effect:0",out var orderedPay)?orderedPay:auxiliaryChoiceButtons["pay"];
+                var pay = auxiliaryChoiceButtons["pay-effect:0"];
                 ValidateButtonRaycast(pay);
                 if (pay.transform.Find("ActionContent/ActionIcon_action-" + family) == null)
                     throw new Exception("Smoke: the round-end payment button must identify its member action");
@@ -810,6 +818,27 @@ namespace WhiteCastle
             if (!Game.Choices().Any(choice => choice.id == "confirm"))
                 throw new Exception("Smoke: resolving the three member payments must leave round-end confirmation available");
             Debug.Log("WHITE_CASTLE_ROUND_END_GARDEN_PAYMENTS_OK: direct buttons, one payment each, and member destinations");
+
+            setup.players[player].gardeners = new[] { 0, -1, -1, -1, -1 };
+            setup.gardens[0] = 7;
+            Game = new Rules(setup);
+            Recording = new Match();
+            History.Append(Recording, Game.State, "Single round-end garden validation");
+            BuildTable();
+            Refresh();
+            int beforeCoins = Game.Current.Get(Resource.Coin);
+            InvokeTableChoice(Game.Choices().Single(choice => choice.id == "confirm"));
+            while (motion.IsBusy) yield return null;
+            yield return new WaitForEndOfFrame();
+            if (!boardChoiceButtons.TryGetValue("round-garden:0", out var garden) ||
+                Game.Current.Get(Resource.Coin) != beforeCoins || Game.Choices().Any(choice => choice.id == "confirm"))
+                throw new Exception("Smoke: a single round-end garden must wait for the highlighted card to be clicked");
+            ValidateButtonRaycast(garden);
+            garden.onClick.Invoke();
+            if (Game.Current.Get(Resource.Coin) != beforeCoins + 3 || !Game.Choices().Any(choice => choice.id == "confirm"))
+                throw new Exception("Smoke: clicking the single garden must grant its reward and unlock round-end confirmation");
+            while (motion.IsBusy) yield return null;
+            Debug.Log("WHITE_CASTLE_SINGLE_ROUND_END_GARDEN_OK: the garden reward waits for an explicit click");
         }
         IEnumerator SmokeInfluenceFlight(State ready)
         {

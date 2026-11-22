@@ -492,8 +492,14 @@ foreach (int gardenId in new[] { 7, 8 })
     Check(s.bridge.Any(die => die.color == 0), "garden test has a die left on the red bridge");
     r.Apply("confirm");
     Check(s.phase == Phase.RoundEnd && s.active == gardener &&
+        r.Current.Get(Resource.Coin) == 4 + coins && r.Current.Get(Resource.Seal) == 1 + seals &&
+        r.Choices().Any(c => c.id == "round-garden:1") && !r.Choices().Any(c => c.id == "confirm"),
+        $"the single garden {gardenId} waits for the player to activate it");
+    r = new Rules(s, resume: true);
+    r.Apply("round-garden:1");
+    Check(r.Choices().Any(c => c.id == "confirm") &&
         r.Current.Get(Resource.Coin) == 4 + 2 * coins && r.Current.Get(Resource.Seal) == 1 + 2 * seals,
-        $"garden {gardenId} grants the same printed reward at round end");
+        $"garden {gardenId} grants the printed reward only after activation, including after loading");
 }
 foreach (bool paidFirst in new[] { false, true })
 {
@@ -508,9 +514,9 @@ foreach (bool paidFirst in new[] { false, true })
     Check(r.Choices().Any(c=>c.id=="pay-effect:0") && r.Choices().Any(c=>c.id=="round-garden:1"),
         "both gardens are selectable before settling either reward");
     if (paidFirst) r.Apply("pay-effect:0");
-    else { r.Apply("round-garden:1");r.Apply("claim-seals");r.Apply("pay"); }
+    else { r.Apply("round-garden:1");r.Apply("claim-seals");r.Apply("pay-effect:0"); }
     r.Apply("climb:0:1");r.Apply("light:1");r.Apply("cross");r.Apply("skip");
-    if (paidFirst) r.Apply("claim-seals");
+    if (paidFirst) { r.Apply("round-garden:1");r.Apply("claim-seals"); }
     Check(r.Current.Get(Resource.Seal)==(paidFirst?5:4) && r.Current.Get(Resource.Influence)==6 &&
         r.Choices().Any(c=>c.id=="confirm"),"the chosen round-end order determines whether the incoming seals fit");
 }

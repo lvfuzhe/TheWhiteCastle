@@ -75,6 +75,23 @@ public sealed class TabletopMotion : MonoBehaviour
         if (delay <= 0f) Move(0f);
     }
 
+    public void RollDie(Image die, IReadOnlyList<Sprite> faces, int initialFace, Sprite result, float delay, Action landed)
+    {
+        var rect = die.rectTransform;
+        var rest = rect.anchoredPosition;
+        const float duration = .45f;
+        void Roll(float progress)
+        {
+            if (die == null) return;
+            float bounce = Mathf.Abs(Mathf.Sin(progress * Mathf.PI * 2f)) * (1f - progress);
+            rect.anchoredPosition = rest + Vector2.up * (rect.rect.height * .45f * bounce);
+            rect.localRotation = Quaternion.Euler(0f, 0f, 360f * progress);
+            int step = Mathf.FloorToInt(progress * faces.Count);
+            die.sprite = progress >= .85f ? result : faces[(initialFace + step) % faces.Count];
+        }
+        flights.Add(new Flight { delay = delay, duration = duration, move = Roll, landed = landed });
+    }
+
     public void WhenFinished(Action callback) { finished = callback; }
 
     private void Update()

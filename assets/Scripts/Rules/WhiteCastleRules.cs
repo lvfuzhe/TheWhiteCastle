@@ -638,10 +638,9 @@ namespace WhiteCastle
                         State.tasks.RemoveAt(0);Push(Catalog.All(Catalog.Gain(Resource.Seal),WellTile(0),WellTile(1)));continue;
                     case "principal-choice": forced=false;break;
                     case "round-gardens":
-                        if (task.children.Count > 1) return;
-                        State.tasks.RemoveAt(0);
-                        if (task.children.Count == 1) Push(task.children[0]);
-                        continue;
+                        // A single garden still waits for the player to activate it.
+                        if (task.children.Count > 0) return;
+                        break;
                     case "refill-room":
                         State.rooms[task.arg]=Draw(task.arg<3?State.stewardDeck:State.diplomatDeck);
                         break;
