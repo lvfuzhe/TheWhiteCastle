@@ -159,13 +159,17 @@ namespace WhiteCastle
                 BoardMemberPoint(player, family, location), size);
             if (family == 1) return;
 
-            for (int layer = 1; layer < 3; layer++)
-                MemberPiece(image.transform, "WarriorLayer_" + layer, player, family, new Vector2(layer, layer * 2.5f), size);
-            var badge = Box(image.transform, "WarriorCount", new Vector2(0, -20), Vector2.one * 15f, Color.white);
-            var circle = badge.GetComponent<TabletopRoundedRectGraphic>();
-            circle.cornerRadius = 7.5f;
-            circle.raycastTarget = false;
-            Label(badge, count.ToString(), Vector2.zero, badge.sizeDelta, 12, ink).fontStyle = FontStyles.Bold;
+            // Leave each color its own column and stack upwards below the action tiles.
+            for (int layer = 1; layer < ReserveSlots; layer++)
+                MemberPiece(image.transform, "WarriorLayer_" + layer, player, family, new Vector2(0, layer * 4.25f), size);
+            var badge = Box(image.transform, "WarriorCount", new Vector2(0, -18), Vector2.one * 16f, Color.black);
+            var face = Box(badge, "Face", Vector2.zero, Vector2.one * 13.5f, Color.white);
+            badge.GetComponent<Graphic>().raycastTarget = false;
+            face.GetComponent<Graphic>().raycastTarget = false;
+            var label = Label(badge, count.ToString(), Vector2.zero, new Vector2(24f, 24f), 12, Color.black);
+            label.fontStyle = FontStyles.Bold;
+            label.enableWordWrapping = false;
+            label.overflowMode = TextOverflowModes.Overflow;
             SetBoardMemberCount(image, count);
         }
 
@@ -174,7 +178,7 @@ namespace WhiteCastle
             image.enabled = count > 0;
             var label = image.GetComponentInChildren<TMP_Text>(true);
             if (label == null) return;
-            for (int layer = 1; layer < 3; layer++)
+            for (int layer = 1; layer < ReserveSlots; layer++)
                 image.transform.Find("WarriorLayer_" + layer).gameObject.SetActive(count > layer);
             label.text = count.ToString();
             label.transform.parent.gameObject.SetActive(count > 1);
@@ -201,7 +205,9 @@ namespace WhiteCastle
                     int previousCount = oldPieces[family].Count(value => value == location);
                     int landedCount = newPieces[family].Count(value => value == location);
                     SetBoardMemberCount(destination, previousCount);
-                    var target = destination.rectTransform;
+                    var target = family == 2 && landedCount > 1
+                        ? (RectTransform)destination.transform.Find("WarriorLayer_" + (landedCount - 1))
+                        : destination.rectTransform;
                     var source = previous < 0
                         ? Rect(seats[player], "MemberFlightSource", ReservePiecePoint(player, family, reserveSlot++), PlayerSizeMm(11, 13))
                         : Rect(board, "MemberFlightSource", BoardMemberPoint(player, family, previous), target.sizeDelta);
@@ -212,12 +218,12 @@ namespace WhiteCastle
             }
         }
 
-        IEnumerator SmokeMemberLandings(State ready)
+        IEnumerator SmokeMemberLandings(State ready, string output)
         {
             var cases = new[]
             {
                 (task: "warrior", command: "yard:0", family: 2, location: 0, existing: 0),
-                (task: "warrior", command: "yard:1", family: 2, location: 1, existing: 1),
+                (task: "warrior", command: "yard:1", family: 2, location: 1, existing: 4),
                 (task: "gardener", command: "garden:0", family: 1, location: 0, existing: 0),
                 (task: "gardener", command: "garden:1", family: 1, location: 1, existing: 0),
                 (task: "audience", command: "audience", family: 0, location: 0, existing: 1),
@@ -230,7 +236,12 @@ namespace WhiteCastle
                 setup.tasks.Add(Catalog.Do(scenario.task));
                 int player = setup.active;
                 if (scenario.family == 2 && scenario.existing > 0)
-                    setup.players[player].warriors[0] = scenario.location;
+                {
+                    // Exercise a full stack next to all three other colors.
+                    for (int p = 0; p < setup.players.Length; p++)
+                        for (int piece = 0; piece < (p == player ? scenario.existing : 2); piece++)
+                            setup.players[p].warriors[piece] = scenario.location;
+                }
                 bool grantsSeals = scenario.command == "garden:1";
                 if (grantsSeals)
                 {
@@ -288,13 +299,34 @@ namespace WhiteCastle
                 CheckLandingView(board.Find(name).GetComponent<Image>(), visibleBeforeLanding);
                 while (motion.IsBusy) yield return null;
                 CheckLandingView(board.Find(name).GetComponent<Image>(), visibleBeforeLanding + 1);
-                if (scenario.family == 2 && scenario.existing == 1)
+                if (scenario.family == 2 && scenario.existing > 0)
                 {
-                    var badge = (RectTransform)destination.transform.Find("WarriorCount");
-                    var circle = badge.GetComponent<TabletopRoundedRectGraphic>();
-                    if (!destination.transform.Find("WarriorLayer_1").gameObject.activeSelf || circle.color != Color.white ||
-                        badge.rect.width != badge.rect.height || circle.cornerRadius < badge.rect.width * .5f)
-                        throw new Exception("Smoke: stacked warriors must show a layer and a circular white count below it");
+                    float rightEdge = float.NegativeInfinity;
+                    for (int p = 0; p < setup.players.Length; p++)
+                    {
+                        var stack = (RectTransform)board.Find(BoardMemberName(p, 2, scenario.location));
+                        float leftEdge = stack.anchoredPosition.x + stack.rect.xMin;
+                        if (leftEdge <= rightEdge) throw new Exception("Smoke: different warrior colors overlap");
+                        rightEdge = stack.anchoredPosition.x + stack.rect.xMax + stack.rect.width * .11f;
+                        var badge = (RectTransform)stack.Find("WarriorCount");
+                        var face = (RectTransform)badge.Find("Face");
+                        var label = badge.GetComponentInChildren<TMP_Text>();
+                        label.ForceMeshUpdate();
+                        if (badge.GetComponent<Graphic>().color != Color.black || face.GetComponent<Graphic>().color != Color.white ||
+                            label.color != Color.black || face.rect.width >= badge.rect.width || badge.anchoredPosition.y >= 0f ||
+                            label.textInfo.characterCount != 1 || !label.textInfo.characterInfo[0].isVisible)
+                            throw new Exception("Smoke: warrior count needs a black rim, a white center and black text below the stack");
+                        float previousY = 0f;
+                        for (int layer = 1; layer < Game.State.players[p].warriors.Count(yard => yard == scenario.location); layer++)
+                        {
+                            var piece = (RectTransform)stack.Find("WarriorLayer_" + layer);
+                            if (!piece.gameObject.activeSelf || piece.anchoredPosition.x != 0f || piece.anchoredPosition.y <= previousY)
+                                throw new Exception("Smoke: same-color warriors must stack upwards in a single column");
+                            previousY = piece.anchoredPosition.y;
+                        }
+                    }
+                    yield return new WaitForEndOfFrame();
+                    CaptureValidation(Path.Combine(output, "warrior-stacks.png"));
                 }
                 if (grantsSeals && (Game.Current.Get(Resource.Seal) != seals + 2 || Game.Current.Get(Resource.Coin) != coins))
                     throw new Exception("Smoke: a new gardener must grant its placement reward only once");

@@ -96,8 +96,10 @@ namespace WhiteCastle
 
         Vector2 WarriorPiecePoint(int yard, int player)
         {
-            var center = TrainingYardBoardRect(trainingYardBounds[yard]).center;
-            return center + new Vector2((player - (Game.State.players.Length - 1) * .5f) * 16f, -13f);
+            var bounds = TrainingYardBoardRect(trainingYardBounds[yard]);
+            const float colorPitch = 30f;
+            float lane = player - (Game.State.players.Length - 1) * .5f;
+            return new Vector2(bounds.center.x + lane * colorPitch, bounds.yMin + 26.5f);
         }
 
         void TrainingYardAction(Choice choice, int tile)
