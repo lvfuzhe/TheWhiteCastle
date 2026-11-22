@@ -658,18 +658,32 @@ namespace WhiteCastle
             var fan = seat.Find("PointCounter").GetComponentInChildren<TMP_Text>();
             var seals = seat.Find("SealStock").GetComponentsInChildren<Image>();
             var tokens = flightLayer.GetComponentsInChildren<Image>();
+            var tracked = TrackedResourceFlights(tokens);
             if (tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/coin")) != 3 ||
                 tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/seal")) != 2 ||
                 tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/vp")) != 2 ||
+                tracked[0].Length != 2 || tracked[1].Length != 1 || tracked[2].Length != 2 ||
                 coin.text != "4" || fan.text != "6" || seals.Count(image => image.enabled) != 1 ||
                 markers.Where((marker, index) => marker.anchoredPosition != ResourceSlotPoint(index, index + 1)).Any())
                 throw new Exception("Smoke: resources must start at their previous values with one flight per gained token");
 
+            var destinations = new[] { 3, 3, 5 }.Select((value, track) =>
+                (Vector2)seat.TransformPoint(ResourceSlotPoint(track, value))).ToArray();
+            var startDistances = tracked.Select((group, track) => Vector2.Distance(group[0].rectTransform.position, destinations[track])).ToArray();
+            var approaching = new bool[3];
             do { yield return null; } while (motion.IsBusy && markers[0].anchoredPosition == ResourceSlotPoint(0, 1));
             if (!motion.IsBusy || markers.Where((marker, index) => marker.anchoredPosition.y <= ResourceSlotPoint(index, index + 1).y).Any())
                 throw new Exception("Smoke: the three markers must move up on the rotated player board");
-            while (motion.IsBusy) yield return null;
-            if (coin.text != "7" || fan.text != "8" || seals.Count(image => image.enabled) != 3)
+            while (motion.IsBusy)
+            {
+                for (int track = 0; track < tracked.Length; track++)
+                {
+                    var flight = tracked[track][0];
+                    approaching[track] |= flight != null && Vector2.Distance(flight.rectTransform.position, destinations[track]) < startDistances[track] * .5f;
+                }
+                yield return null;
+            }
+            if (!approaching.All(value => value) || coin.text != "7" || fan.text != "8" || seals.Count(image => image.enabled) != 3)
                 throw new Exception("Smoke: resource numbers and seals must show their totals when the tokens land");
             ValidateResourceTrack(player);
             Debug.Log("WHITE_CASTLE_RESOURCE_FLIGHTS_OK: tracks, coin, seal and fan land on a rotated player board");
@@ -698,25 +712,45 @@ namespace WhiteCastle
             var seals = seat.Find("SealStock");
             var tokens = flightLayer.GetComponentsInChildren<Image>();
             var coinFlights = tokens.Where(image => image.sprite == Sprite("Bga/components/base/icons/coin")).ToArray();
+            var tracked = TrackedResourceFlights(tokens);
             if (coinFlights.Length != 2 || tokens.Count(image => image.sprite == Sprite("Bga/components/base/icons/seal")) != 2 ||
                 Vector2.Distance(coinFlights[0].rectTransform.position, coin.transform.parent.position) > .05f ||
                 coin.text != "3" || seals.GetComponentsInChildren<Image>().Count(image => image.enabled) != 3 ||
                 markers.Where((marker, index) => marker.anchoredPosition != ResourceSlotPoint(index, 3)).Any())
                 throw new Exception("Smoke: payments must fly out from the stock and slides must start at the old slots");
+            if (tracked[0].Length != 1 || tracked[1].Length != 3 || tracked[2].Length != 1 || tracked[1][2].enabled ||
+                tracked.Where((group, track) => !group[0].enabled || Vector2.Distance(group[0].rectTransform.position, markers[track].position) > .05f).Any())
+                throw new Exception("Smoke: tracked payments must depart from their old slots one icon per unit, with the iron gain queued");
 
             do { yield return null; } while (motion.IsBusy && markers[0].anchoredPosition == ResourceSlotPoint(0, 3));
             if (markers.Where((marker, index) => marker.anchoredPosition.y >= ResourceSlotPoint(index, 3).y).Any())
                 throw new Exception("Smoke: the three spent resource markers must move down the rotated tracks");
             bool sawIronDrop = false;
+            bool sawIronGain = false;
             while (motion.IsBusy)
             {
                 sawIronDrop |= markers[1].anchoredPosition.y < ResourceSlotPoint(1, 2).y;
+                var incoming = tracked[1][2];
+                if (incoming != null && incoming.enabled)
+                {
+                    if (tracked[1].Take(2).Any(flight => flight != null && flight.isActiveAndEnabled))
+                        throw new Exception("Smoke: the iron gain must wait for both outgoing iron tokens");
+                    sawIronGain = true;
+                }
                 yield return null;
             }
-            if (!sawIronDrop || coin.text != "2" || seals.childCount != 2 || seals.GetComponentsInChildren<Image>().Any(image => !image.enabled))
+            if (!sawIronDrop || !sawIronGain || coin.text != "2" || seals.childCount != 2 || seals.GetComponentsInChildren<Image>().Any(image => !image.enabled))
                 throw new Exception("Smoke: spending and then regaining iron must visit the lower slot before returning; outgoing stock must settle");
             ValidateResourceTrack(player);
             Debug.Log("WHITE_CASTLE_RESOURCE_SPENDING_OK: descending tracks, outgoing coins and seals, and mixed changes on a rotated player board");
+        }
+        Image[][] TrackedResourceFlights(Image[] tokens)
+        {
+            return new[] { "food", "iron", "pearl" }.Select(icon =>
+            {
+                var sprite = Sprite("Bga/components/base/icons/" + icon);
+                return tokens.Where(image => image.sprite == sprite).ToArray();
+            }).ToArray();
         }
         IEnumerator SmokeFiveIronYard(State ready)
         {

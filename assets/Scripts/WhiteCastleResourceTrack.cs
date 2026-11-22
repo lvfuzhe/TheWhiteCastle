@@ -60,21 +60,52 @@ namespace WhiteCastle
                     else steps.Add(change.amount);
                 }
 
-                if (resource <= Resource.Pearl)
-                {
-                    var marker = (RectTransform)seat.Find("ResourceCube_" + (int)resource);
-                    int value = start;
-                    for (int step = 0; step < steps.Count; step++)
-                    {
-                        int next = value + steps[step];
-                        motion.SlideTo(marker, ResourceSlotPoint((int)resource, value), ResourceSlotPoint((int)resource, next),
-                            delay: step * TabletopMotion.FlightDuration);
-                        value = next;
-                    }
-                    continue;
-                }
+                if (resource <= Resource.Pearl) AnimateTrackedResource(seat, resource, start, steps);
+                else AnimateResourceTokens(seat, resource, start, total, steps);
+            }
+        }
 
-                AnimateResourceTokens(seat, resource, start, total, steps);
+        RectTransform CreateResourceBank(Resource resource)
+        {
+            return Rect(board, "ResourceBank", BoardPoint(385 + 35 * ((int)resource - (int)Resource.Coin), 757), BoardSizeMm(12, 12));
+        }
+
+        static float ResourceFlightStagger(int count) => Mathf.Min(.08f, .44f / Mathf.Max(1, count - 1));
+
+        void AnimateTrackedResource(RectTransform seat, Resource resource, int value, List<int> steps)
+        {
+            int track = (int)resource;
+            var marker = (RectTransform)seat.Find("ResourceCube_" + track);
+            var bank = CreateResourceBank(resource);
+            var sprite = Sprite("Bga/components/base/icons/" + ResourceIcon(resource));
+            float delay = 0f;
+            for (int step = 0; step < steps.Count; step++)
+            {
+                int next = value + steps[step];
+                var from = ResourceSlotPoint(track, value);
+                var to = ResourceSlotPoint(track, next);
+                motion.SlideTo(marker, from, to, delay: delay);
+
+                // Keep the flight endpoint fixed while the marker moves between slots.
+                bool arriving = steps[step] > 0;
+                var slot = Rect(seat, "ResourceFlightSlot", arriving ? to : from, Vector2.one * ResourceSlotDiagonal);
+                var source = arriving ? bank : slot;
+                var destination = arriving ? slot : bank;
+                int amount = Math.Abs(steps[step]);
+                float stagger = ResourceFlightStagger(amount);
+                bool lastStep = step == steps.Count - 1;
+                for (int unit = 0; unit < amount; unit++)
+                {
+                    bool lastUnit = unit == amount - 1;
+                    motion.Fly(sprite, source, destination, destination.sizeDelta, delay: delay + unit * stagger, landed: () =>
+                    {
+                        if (!lastUnit) return;
+                        Destroy(slot.gameObject);
+                        if (lastStep) Destroy(bank.gameObject);
+                    });
+                }
+                value = next;
+                delay += TabletopMotion.FlightDuration + (amount - 1) * stagger;
             }
         }
 
@@ -104,14 +135,14 @@ namespace WhiteCastle
             int displayed = start;
             if (counter != null) counter.text = displayed.ToString();
             var sprite = Sprite("Bga/components/base/icons/" + ResourceIcon(resource));
-            var bank = Rect(board, "ResourceBank", BoardPoint(385 + 35 * ((int)resource - (int)Resource.Coin), 757), BoardSizeMm(12, 12));
+            var bank = CreateResourceBank(resource);
             float delay = 0f;
             int balance = start;
             for (int step = 0; step < steps.Count; step++)
             {
                 bool arriving = steps[step] > 0;
                 int amount = Math.Abs(steps[step]);
-                float stagger = Mathf.Min(.08f, .44f / Mathf.Max(1, amount - 1));
+                float stagger = ResourceFlightStagger(amount);
                 for (int unit = 0; unit < amount; unit++)
                 {
                     var seal = isSeal ? seals[arriving ? balance + unit : balance - unit - 1] : null;
