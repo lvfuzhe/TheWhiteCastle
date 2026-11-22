@@ -99,7 +99,7 @@ namespace WhiteCastle
             if(IsReplay && replayPlaying && Time.unscaledTime>=replayAt)
             {
                 replayAt=Time.unscaledTime+.9f;
-                if(ReplayIndex<replay.frames.Count-1) Seek(ReplayIndex+1);else replayPlaying=false;
+                ShowReplayFrame(ReplayIndex+1);
             }
             if(Input.GetKeyDown(KeyCode.Escape)) { if(overlay.childCount>0) CloseOverlay();else if(table.gameObject.activeSelf) ShowSettings(); }
         }
@@ -184,7 +184,6 @@ namespace WhiteCastle
             gestures.Clear();seatPulses.Clear();home.gameObject.SetActive(true);table.gameObject.SetActive(false);
             Image(home,"Logo","Bga/original/img/twc-logo",new Vector2(0,340),new Vector2(640,210));
             Label(home,"姬路城",new Vector2(0,205),new Vector2(700,80),48,accent);
-            Label(home,"基础版 · 本地触控桌游 · 2—4 人",new Vector2(0,145),new Vector2(700,44),22,muted);
             for(int n=2;n<=4;n++) {int count=n;Button(home,n+" 人",new Vector2((n-3)*170,68),new Vector2(145,58),()=>{playerCount=count;ShowHome();},true,n==playerCount?new Color(.45f,.31f,.14f):panel);}
             for(int i=0;i<playerCount;i++)
             {
@@ -231,6 +230,7 @@ namespace WhiteCastle
             }
             var chrome=Rect(table,"TableChrome",Vector2.zero,new Vector2(1920,1080));chrome.localScale=Vector3.one*2;
             var settingsButton=Button(chrome,"设置",new Vector2(-905,-505),new Vector2(90,54),ShowSettings);
+            if(IsReplay) BuildReplayPanel(chrome);
             var chromeBounds=new[]{(RectTransform)settingsButton.transform};
             foreach(var g in gestures) g.SetBlockers(gestures.Select(x=>(RectTransform)x.transform).Concat(chromeBounds));
         }
@@ -417,6 +417,7 @@ namespace WhiteCastle
             }
             RenderCourtiers(s);
             RefreshBoardActions(choices);
+            if(IsReplay) RefreshReplayPanel();
             foreach(var g in gestures) g.SetInputSuspended(IsReplay || overlay.childCount>0);
         }
         void RefreshSeat(int index,List<Choice> choices)
@@ -469,10 +470,11 @@ namespace WhiteCastle
             var controls=Rect(seat,"PlayerActions_"+index,PlayerControlsCenter,new Vector2(1050,65));
             controls.localScale=Vector3.one*(PlayerControlsWidthMm*PlayerUnitsPerMm/1050);
             RaiseUiLayer(controls,s.active==index?11:10);
-            if(s.active==index) {actions=controls;RefreshActions(choices);}
-            else
+            if(s.active==index) actions=controls;
+            if(!IsReplay)
             {
-                RefreshActionButtons(controls,index,choices);
+                if(s.active==index) RefreshActions(choices);
+                else RefreshActionButtons(controls,index,choices);
             }
             seatPulses[index].SetActive(!IsReplay && s.active==index && s.phase!=Phase.Finished && overlay.childCount==0);
             foreach(var button in seat.GetComponentsInChildren<Button>()) Relay((RectTransform)button.transform,seat);

@@ -17,6 +17,9 @@ namespace WhiteCastle
         Camera validationCamera;
         bool freeActionsShown;
         int freeActionsOwner=-1;
+        Button replayPrevious, replayPlay, replayNext;
+        Slider replaySlider;
+        TMP_Text replayPlayText, replayProgress;
         void PrepareValidationCanvas(Canvas canvas,CanvasScaler scaler)
         {
             // A real 4K render target keeps UI rasterization and pointer tests independent
@@ -51,7 +54,6 @@ namespace WhiteCastle
         void RefreshActions(List<Choice> choices)
         {
             var s=Game.State;
-            if(IsReplay) {RefreshReplayPanel();return;}
             RefreshActionButtons(actions,s.active,choices);
             var auxiliary=choices.Where(IsAuxiliaryChoice)
                 .Where(c=>c.id.StartsWith("trade:")==freeActionsShown || c.id=="claim-seals" || c.id=="cross").ToList();
@@ -181,22 +183,133 @@ namespace WhiteCastle
         }
         public void Seek(int index)
         {
-            if(!IsReplay) return;motion.DiscardImmediately();ReplayIndex=Mathf.Clamp(index,0,replay.frames.Count-1);
+            if(!IsReplay) return;
+            replayPlaying=false;
+            ShowReplayFrame(index);
+        }
+        void ShowReplayFrame(int index)
+        {
+            int last=replay.frames.Count-1;
+            index=Mathf.Clamp(index,0,last);
+            if(index==last) replayPlaying=false;
+            if(index==ReplayIndex) {RefreshReplayPanel();return;}
+            motion.DiscardImmediately();ReplayIndex=index;
             Game=new Rules(replay.frames[ReplayIndex].state);selectedDie=selectedCourtier=-1;Refresh();
+        }
+        void BuildReplayPanel(RectTransform chrome)
+        {
+            var bar=Box(chrome,"ReplayControls",Vector2.zero,new Vector2(1260,40),panel);
+            bar.anchorMin=bar.anchorMax=new Vector2(.5f,0);
+            bar.anchoredPosition=new Vector2(0,21);
+            RaiseUiLayer(bar,12);
+
+            Button Control(string label,float x,float width,Action onClick)
+            {
+                var button=Button(bar,label,new Vector2(x,0),new Vector2(width,34),onClick);
+                var colors=button.colors;
+                colors.disabledColor=new Color(.55f,.55f,.55f);
+                button.colors=colors;
+                return button;
+            }
+            replayPrevious=Control("上一步",-546,134,()=>Seek(ReplayIndex-1));
+            replayPlay=Control("播放",-411,118,()=>
+            {
+                replayPlaying=!replayPlaying;
+                replayAt=Time.unscaledTime+.9f;
+                if(replayPlaying && ReplayIndex==replay.frames.Count-1) ShowReplayFrame(0);
+                else RefreshReplayPanel();
+            });
+            replayPlayText=replayPlay.GetComponentInChildren<TMP_Text>();
+            replayNext=Control("下一步",-276,134,()=>Seek(ReplayIndex+1));
+
+            var timeline=Box(bar,"ReplaySeek",new Vector2(26,0),new Vector2(432,34),new Color(.12f,.21f,.22f));
+            var track=Box(timeline,"Track",Vector2.zero,new Vector2(408,8),new Color(.31f,.42f,.40f));
+            track.GetComponent<Graphic>().raycastTarget=false;
+            var fill=Box(track,"Fill",Vector2.zero,Vector2.zero,accent);
+            fill.GetComponent<Graphic>().raycastTarget=false;
+            var handleArea=Rect(timeline,"HandleArea",Vector2.zero,new Vector2(408,0));
+            var handle=Box(handleArea,"Handle",Vector2.zero,new Vector2(24,26),accent);
+            replaySlider=timeline.gameObject.AddComponent<Slider>();
+            replaySlider.fillRect=fill;replaySlider.handleRect=handle;replaySlider.targetGraphic=handle.GetComponent<Graphic>();
+            replaySlider.minValue=0;replaySlider.maxValue=replay.frames.Count-1;replaySlider.wholeNumbers=true;
+            replaySlider.interactable=replay.frames.Count>1;
+            replaySlider.onValueChanged.AddListener(value=>Seek((int)value));
+
+            replayProgress=Label(bar,"",new Vector2(300,0),new Vector2(108,34),19);
+            replayProgress.enableWordWrapping=false;
+            replayProgress.enableAutoSizing=true;replayProgress.fontSizeMin=13;replayProgress.fontSizeMax=19;
+            Control("终局",407,96,()=>{Seek(replay.frames.Count-1);ShowScores();});
+            Control("退出回放",535,142,()=>{ShowHome();ShowHistory();});
         }
         void RefreshReplayPanel()
         {
-            Button(actions,"上一步",new Vector2(-430,0),new Vector2(130,50),()=>Seek(ReplayIndex-1),ReplayIndex>0,personal:true);
-            Button(actions,replayPlaying?"暂停":"播放",new Vector2(-285,0),new Vector2(130,50),()=>{replayPlaying=!replayPlaying;replayAt=Time.unscaledTime+.9f;Refresh();},personal:true);
-            Button(actions,"下一步",new Vector2(-140,0),new Vector2(130,50),()=>Seek(ReplayIndex+1),ReplayIndex<replay.frames.Count-1,personal:true);
-            var sliderRect=Box(actions,"ReplaySeek",new Vector2(62,0),new Vector2(235,18),new Color(.25f,.35f,.34f));
-            var handleArea=Rect(sliderRect,"HandleArea",Vector2.zero,new Vector2(210,40));
-            var handle=Box(handleArea,"Handle",Vector2.zero,new Vector2(24,38),accent);
-            var slider=sliderRect.gameObject.AddComponent<Slider>();slider.handleRect=handle;slider.targetGraphic=handle.GetComponent<Graphic>();
-            slider.minValue=0;slider.maxValue=replay.frames.Count-1;slider.wholeNumbers=true;slider.SetValueWithoutNotify(ReplayIndex);
-            slider.onValueChanged.AddListener(x=>Seek((int)x));
-            Button(actions,"终局",new Vector2(285,0),new Vector2(130,50),()=>{Seek(replay.frames.Count-1);ShowScores();},personal:true);
-            Button(actions,"退出回放",new Vector2(440,0),new Vector2(150,50),()=>{ShowHome();ShowHistory();},personal:true);
+            int count=replay.frames.Count;
+            replayPrevious.interactable=ReplayIndex>0;
+            replayNext.interactable=ReplayIndex<count-1;
+            replayPlay.interactable=count>1;
+            replayPlayText.text=replayPlaying?"暂停":"播放";
+            replaySlider.SetValueWithoutNotify(ReplayIndex);
+            replayProgress.text=$"{ReplayIndex+1} / {count}";
+        }
+
+        IEnumerator SmokeReplayControls(Match saved)
+        {
+            OpenReplay(saved);
+            yield return new WaitForEndOfFrame();
+            var slider=replaySlider;
+            var bar=(RectTransform)slider.transform.parent;
+            var position=bar.position;
+            ValidateButtonRaycast(replayPlay);
+            ValidateButtonRaycast(replayNext);
+            if(replayPrevious.interactable || Vector3.Dot(bar.right,root.right)<.99f || !bar.IsChildOf(table.Find("TableChrome")))
+                throw new Exception("Smoke: replay controls must face the screen independently of the active seat");
+
+            int last=saved.frames.Count-1;
+            int otherSeat=saved.frames.FindIndex(last/4,frame=>frame.state.active!=saved.frames[0].state.active);
+            if(otherSeat<=0) throw new Exception("Smoke: replay test match did not change seats");
+            Vector2 PointerAt(int step)
+            {
+                var area=(RectTransform)slider.handleRect.parent;
+                float x=Mathf.Lerp(area.rect.xMin,area.rect.xMax,step/(float)last);
+                return RectTransformUtility.WorldToScreenPoint(UiEventCamera,area.TransformPoint(new Vector2(x,0)));
+            }
+            var pointer=new PointerEventData(EventSystem.current){button=PointerEventData.InputButton.Left,position=PointerAt(otherSeat)};
+            var hits=new List<RaycastResult>();
+            EventSystem.current.RaycastAll(pointer,hits);
+            if(hits.Count==0 || ExecuteEvents.GetEventHandler<IDragHandler>(hits[0].gameObject)!=slider.gameObject)
+                throw new Exception("Smoke: replay timeline cannot be hit");
+            pointer.pointerPressRaycast=hits[0];
+            ExecuteEvents.Execute(slider.gameObject,pointer,ExecuteEvents.pointerDownHandler);
+            if(ReplayIndex!=otherSeat) throw new Exception("Smoke: clicking the timeline did not seek to the selected step");
+            foreach(int step in new[]{last,last/2})
+            {
+                pointer.position=PointerAt(step);
+                ExecuteEvents.Execute(slider.gameObject,pointer,ExecuteEvents.dragHandler);
+                if(ReplayIndex!=step || replaySlider!=slider || bar.position!=position || replayProgress.text!=$"{step+1} / {last+1}")
+                    throw new Exception("Smoke: dragging across turns must keep the same timeline and update the displayed step");
+            }
+            ExecuteEvents.Execute(slider.gameObject,pointer,ExecuteEvents.pointerUpHandler);
+
+            int start=ReplayIndex;
+            replayPlay.onClick.Invoke();
+            float timeout=Time.unscaledTime+3f;
+            while(ReplayIndex==start && Time.unscaledTime<timeout) yield return null;
+            if(ReplayIndex!=start+1 || !replayPlaying || replayPlayText.text!="暂停")
+                throw new Exception("Smoke: replay playback did not advance the timeline");
+            replayPlay.onClick.Invoke();
+            if(replayPlaying || replayPlayText.text!="播放") throw new Exception("Smoke: replay did not pause");
+            replayPrevious.onClick.Invoke();
+            if(ReplayIndex!=start || slider.value!=start) throw new Exception("Smoke: replay step buttons did not update the timeline");
+            Seek(last-1);
+            replayPlay.onClick.Invoke();
+            timeout=Time.unscaledTime+3f;
+            while(replayPlaying && Time.unscaledTime<timeout) yield return null;
+            if(replayPlaying || ReplayIndex!=last || replayNext.interactable || replayPlayText.text!="播放")
+                throw new Exception("Smoke: replay did not stop at the last step");
+            replayPlay.onClick.Invoke();
+            if(ReplayIndex!=0 || !replayPlaying) throw new Exception("Smoke: replay could not restart from the beginning");
+            Seek(start);
+            Debug.Log("WHITE_CASTLE_REPLAY_CONTROLS_OK: fixed timeline, raycast, continuous drag, playback, pause and restart");
         }
 
         void CaptureValidation(string path)
@@ -1504,7 +1617,7 @@ namespace WhiteCastle
             var saved=History.All().First(x=>x.id==Recording.id);
             if(saved.frames.Count!=Recording.frames.Count) throw new Exception("Smoke: backup-only history lost frames");
             File.Move(historyPath+".bak",historyPath);
-            OpenReplay(saved);Seek(saved.frames.Count/2);
+            yield return SmokeReplayControls(saved);
             ValidateEmbeddedActions();ValidatePhysicalGeometry();
             int frames=saved.frames.Count;Choose("confirm");Undo();
             if(saved.frames.Count!=frames) throw new Exception("Smoke: replay mutated history");
