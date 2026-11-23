@@ -31,12 +31,15 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --replay Lo
 ```powershell
 dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate standard --mode strong --players 2 --rounds 4 --jobs 2
 dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate standard --mode strong --players 2 --game-round 1 --once --no-apply --seed 317843 --jobs 2
+dotnet run --project tools/WhiteCastle.Ai -c Release -- auto --mode strong --players 2 --quality standard --seed 317843 --jobs 2
 dotnet run --project tools/WhiteCastle.Ai -c Release -- apply path/to/eligible-report.json
 ```
 
 `--mode weak|strong` 与 `--players 2|multi` 指定唯一预设。每轮调整一组参数，依次轮换估值、风险、搜索、预判及对手估值中适用的组。高斯过程用已评测的配对分差拟合结果，再以期望改进挑选候选。同阶段共用种子和换座计划，粗筛、复排、预筛和终测使用独立种子。终测使用该档游戏内预算，三人和四人都参加多人档终测。
 
 用 `--game-round 1|2|3` 只调所选游戏轮次的权重，候选仍通过整局对弈来评估。`--rounds N` 控制调参轮数。当前双人 `deep` 每次调参要跑 720 局，其中终测占 192 局。可以先用有限轮数的 `standard` 看终测分差及区间，候选在独立种子下仍占优时再考虑 `deep`。用 Ctrl+C 可停止长跑，已写入的报告可以继续用于比较。
+
+`auto` 是一条命令完成筛选、正式复测和应用的入口。它先用每个参数组的低预算筛选候选，再对入选候选执行完整的粗筛、复排、预筛和终测。终测满足门槛时自动调用 `apply`，未满足时保存报告并继续下一个参数组。加 `--no-apply` 可生成最终报告而保留手动应用步骤。`--quality standard|deep` 选择正式复测规模，`--game-round 1|2|3` 限定轮次权重。
 
 每轮先写入 JSON，再读取 `EligibleToApply`。默认换新种子继续，首个达标报告会触发 `apply` 并退出。`--once`、`--rounds N` 和 `--no-apply` 可限制迭代或只保留报告。快速试跑用于验证流程。正式应用要求至少 48 对实战预算对局、配对分差区间下界大于 0、配对胜率至少 50%，多人档每种人数至少 24 对。手动 `apply` 会复算门槛、用规则重播终测结果，并在文件锁内验证当前基线后原子替换对应预设。
 

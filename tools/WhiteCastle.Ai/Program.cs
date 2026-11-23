@@ -33,13 +33,16 @@ static class Program
                 case "iterate":
                     Tuning.Iterate(args);
                     break;
+                case "auto":
+                    Tuning.Auto(args);
+                    break;
                 case "apply":
                     string path = args.RequiredPosition("report path");
                     args.Done();
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | iterate [quick|standard|deep] | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | iterate [quick|standard|deep] | auto | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;

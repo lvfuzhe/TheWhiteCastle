@@ -72,6 +72,75 @@ static class Tuning
         }
     }
 
+    public static void Auto(Arguments args)
+    {
+        string mode=args.Text("mode","strong");
+        string players=args.Text("players","2");
+        string quality=args.Text("quality","standard");
+        if (quality != "standard" && quality != "deep")
+            throw new ArgumentException("--quality standard|deep");
+        int[] counts=players switch { "2"=>new[]{2}, "multi"=>new[]{3,4}, _=>throw new ArgumentException("--players 2|multi") };
+        int gameRound=args.Int("game-round",0,1,State.RoundCount);
+        int seed=args.Int("seed",67331,1,int.MaxValue);
+        int jobs=args.Int("jobs",1,1,64);
+        bool noApply=args.Flag("no-apply");
+        string output=args.Text("output");
+        args.Done();
+        if (output != null) throw new ArgumentException("auto writes a report for each completed candidate.");
+
+        // The automatic command uses quick screening to select finalists, then
+        // spends the full standard or deep budget on those finalists. The
+        // resulting report contains the same four stages required by apply.
+        var schedule=quality=="standard"
+            ? new Schedule(7,3,4,6,12,48)
+            : new Schedule(12,4,12,18,24,96);
+        var key=mode+(players=="2"?"-2p":"-multi");
+        var baseline=Program.Current(key);
+        var other=counts[0]==2?null:Program.Current("weak-multi");
+        var groups=Groups(baseline,gameRound);
+        var random=new Random(seed);
+        var used=new HashSet<int>();
+        int round=1;
+        foreach (var group in groups)
+        {
+            Program.Stop.Token.ThrowIfCancellationRequested();
+            int groupSeed=random.Next(1,int.MaxValue);
+            Console.WriteLine($"Auto group {group.Key}, seed {groupSeed}, screen budget 1 iteration.");
+            var screened=RunRound(baseline,other,counts,"quick",
+                new Schedule(schedule.Candidates,schedule.Rerank,schedule.CoarsePairs,schedule.RerankPairs,1,1),
+                group.Key,group.Value,groupSeed,round++,jobs,used);
+            var candidates=Rank(screened.Stages[2].Results).Take(Math.Min(2,screened.Stages[2].Results.Length)).ToArray();
+            if (candidates.Length==0) continue;
+
+            Console.WriteLine($"Auto formal retest for {group.Key}, candidates {candidates.Length}.");
+            var formal=FormalRetest(baseline,other,counts,quality,schedule,candidates,random,jobs,used,round++);
+            string path=Program.Save(formal,Path.Combine("ai-tuning",key),"auto");
+            if (!formal.EligibleToApply) continue;
+            if (!noApply) Apply(path);
+            return;
+        }
+        Console.WriteLine("Auto completed all parameter groups without an eligible candidate.");
+    }
+
+    static TuningReport FormalRetest(AiPreset baseline,AiPreset other,int[] counts,string quality,Schedule schedule,
+        Comparison[] candidates,Random random,int jobs,HashSet<int> used,int round)
+    {
+        var initial=Rank(candidates);
+        var coarse=RunStage("coarse",counts,schedule.CoarsePairs,random,
+            new Budget(Math.Max(4,baseline.iterations/8),0),initial,baseline,other,jobs,used);
+        var rerank=RunStage("rerank",counts,schedule.RerankPairs,random,
+            new Budget(Math.Max(8,baseline.iterations/3),0),Rank(coarse.Results),baseline,other,jobs,used);
+        var screen=RunStage("screen",counts,schedule.ScreenPairs,random,
+            new Budget(Math.Max(16,baseline.iterations*2/3),baseline.milliseconds),
+            Rank(rerank.Results).Take(2),baseline,other,jobs,used);
+        var final=RunStage("final",counts,schedule.FinalPairs,random,
+            new Budget(null,null),Rank(screen.Results).Take(1),baseline,other,jobs,used);
+        var best=final.Results.Single();
+        var report=new TuningReport(ReportVersion,baseline.id,quality+"/auto",random.Next(1,int.MaxValue),round,counts,
+            baseline,best.A,new[]{coarse,rerank,screen,final},false);
+        return report with { EligibleToApply=Eligible(report) };
+    }
+
     static Dictionary<string,Parameter[]> Groups(AiPreset preset,int gameRound)
     {
         Parameter Around(string field,double value,double range,double min=.02,double max=4,int round=0) =>
