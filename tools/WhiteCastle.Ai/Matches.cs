@@ -19,7 +19,7 @@ sealed record PairResult(MatchPlan Plan,GameResult Original,GameResult Swapped)
          Swapped.Scores[Plan.SecondSeat]-Swapped.Scores[Plan.FirstSeat])/2.0;
 }
 sealed record MatchSummary(int Pairs,int WinsA,int WinsB,int Draws,double WinRateA,double WinRateB,double DrawRate,double PairedWinRate,
-    double MeanDifference,double? CiLow,double? CiHigh,double MsPerMoveA,double MsPerMoveB,
+    double? PairWinRateLow,double? PairWinRateHigh,double MeanDifference,double? CiLow,double? CiHigh,double MsPerMoveA,double MsPerMoveB,
     double MeanIterationsA,double MeanIterationsB,double[] FirstPlaceShare);
 sealed record Comparison(string NameA,string NameB,AiPreset A,AiPreset B,AiPreset Other,
     Budget Budget,PairResult[] Pairs,MatchSummary Summary);
@@ -27,6 +27,8 @@ sealed record MatchReport(int Version,int Seed,Comparison[] Comparisons);
 
 static class Matches
 {
+    const int ReportVersion=2;
+
     public static MatchPlan[] Plans(int[] counts,int pairs,Random seeds)
     {
         var result=new List<MatchPlan>();
@@ -116,12 +118,27 @@ static class Matches
         double mean=differences.Average();
         double? radius=pairs.Length < 2 ? null :
             1.96*Math.Sqrt(differences.Sum(diff=>(diff-mean)*(diff-mean))/(pairs.Length-1)/pairs.Length);
-        double pairWin=differences.Average(diff=>diff>0?1:diff<0?0:.5);
         double games=2.0*pairs.Length;
+        // A title for A is a win, a title for B is a loss, and a title for
+        // another seat is neutral. Treat the two swapped games as one sample
+        // when estimating uncertainty, since they share the same seed.
+        double pairWin=.5+(firstPlace[0]-firstPlace[1])/(2*games);
+        var (winLow,winHigh)=WinInterval(pairWin,pairs.Length);
         return new MatchSummary(pairs.Length,winsA,winsB,draws,winsA/games,winsB/games,draws/games,pairWin,
-            mean,mean-radius,mean+radius,msA/Math.Max(1,movesA),msB/Math.Max(1,movesB),
+            winLow,winHigh,mean,mean-radius,mean+radius,
+            msA/Math.Max(1,movesA),msB/Math.Max(1,movesB),
             iterationsA/(double)Math.Max(1,movesA),iterationsB/(double)Math.Max(1,movesB),
             firstPlace.Select(n=>n/(2*pairs.Length)).ToArray());
+    }
+
+    static (double? Low,double? High) WinInterval(double rate,int pairs)
+    {
+        if (pairs<2) return (null,null);
+        const double z=1.96;
+        double adjustment=z*z/pairs;
+        double center=(rate+adjustment*.5)/(1+adjustment);
+        double halfWidth=z*Math.Sqrt((rate*(1-rate)+adjustment*.25)/pairs)/(1+adjustment);
+        return (Math.Max(0,center-halfWidth),Math.Min(1,center+halfWidth));
     }
 
     public static void Run(Arguments args)
@@ -142,10 +159,11 @@ static class Matches
         if (replay != null)
         {
             var prior=Program.Read<MatchReport>(replay);
-            if (prior.Version != 1) throw new ArgumentException("Unsupported match report version.");
+            if (prior.Version != 1 && prior.Version != ReportVersion)
+                throw new ArgumentException("Unsupported match report version.");
             var rerun=prior.Comparisons.Select(run=>Compare(run.NameA,run.NameB,run.A,run.B,run.Other,
                 run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray(),jobs)).ToArray();
-            Finish(new MatchReport(1,prior.Seed,rerun),output);
+            Finish(new MatchReport(ReportVersion,prior.Seed,rerun),output);
             return;
         }
         if (mode is not ("strong" or "weak")) throw new ArgumentException("--mode strong|weak");
@@ -172,7 +190,7 @@ static class Matches
                 for (int b=a+1;b<refs.Length;b++)
                     comparisons.Add(Compare(refs[a],refs[b],Resolve(refs[a],count,mode),Resolve(refs[b],count,mode),other,budget,plans,jobs));
         }
-        Finish(new MatchReport(1,seed,comparisons.ToArray()),output);
+        Finish(new MatchReport(ReportVersion,seed,comparisons.ToArray()),output);
     }
     internal static AiPreset Resolve(string reference,int count,string mode)
     {
@@ -219,11 +237,13 @@ static class Matches
         {
             var s=run.Summary;
             Console.WriteLine($"{run.Pairs[0].Plan.Players}p {run.NameA} vs {run.NameB}: {s.WinsA}/{s.WinsB}/{s.Draws} W/L/D, "+
-                $"A win {s.WinRateA:P1}, pair margin {s.MeanDifference:+0.00;-0.00;0} {Interval(s)}, "+
+                $"paired win score {s.PairedWinRate:P1} {PairInterval(s)}, pair margin {s.MeanDifference:+0.00;-0.00;0} {Interval(s)}, "+
                 $"{s.MsPerMoveA:F2}/{s.MsPerMoveB:F2} ms/step, first share [{string.Join(",",s.FirstPlaceShare.Select(value=>value.ToString("P0")))}]");
         }
         Program.Save(report,"ai-matches","match",output);
     }
     internal static string Interval(MatchSummary stats) =>
         stats.CiLow.HasValue ? $"[{stats.CiLow:F2},{stats.CiHigh:F2}]" : "(CI needs two pairs)";
+    internal static string PairInterval(MatchSummary stats) =>
+        stats.PairWinRateLow.HasValue ? $"[{stats.PairWinRateLow:P1},{stats.PairWinRateHigh:P1}]" : "(CI needs two pairs)";
 }

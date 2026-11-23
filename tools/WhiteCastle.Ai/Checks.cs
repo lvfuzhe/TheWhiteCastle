@@ -23,6 +23,7 @@ static class Checks
     {
         CheckCore();
         CheckStatistics();
+        CheckWinFirstTuning();
         VerifyRoundWeights();
         int movesChecked=0, rolls=0, draws=0;
         State benchmark=null;
@@ -216,7 +217,7 @@ static class Checks
                 simulation.State.phase=phase;
                 simulation.Evaluate(utilities);
                 double margin=4.0*round;
-                Require(Math.Abs(utilities[root.active]-margin/(10+margin))<1e-9 &&
+                Require(Math.Abs(utilities[root.active]-CastleHeuristics.WinUtility(margin))<1e-9 &&
                     Math.Abs(simulation.MoveValue(move)-firstMove*round)<1e-9,
                     "Move ordering or evaluation did not use the current game round.");
             }
@@ -268,10 +269,45 @@ static class Checks
         var b=new GameResult(new[]{7,8,8},new[]{0,1,2},new[]{1,2,0},Array.Empty<Turn>());
         var stats=Matches.Summarize(new[]{new PairResult(plan,a,b)});
         Require(stats.MeanDifference==2.5 && stats.WinsA==2 && stats.Draws==0 && stats.CiLow==null &&
-            stats.FirstPlaceShare.SequenceEqual(new[]{.5,0,.5}),"Invalid match summary.");
+            stats.FirstPlaceShare.SequenceEqual(new[]{.5,0,.5}) && stats.PairedWinRate==.75 &&
+            stats.PairWinRateLow==null,"A title for another player must be neutral even when A outranks B.");
         var observations=new[]{(new[]{.2},1.0),(new[]{.8},-1.0)};
         var proposal=GaussianProposal.Next(observations,1,new Random(2));
         Require(proposal[0]>=0 && proposal[0]<=1,"Invalid Gaussian-process proposal.");
+    }
+
+    static void CheckWinFirstTuning()
+    {
+        var baseline=Program.Current("weak-2p");
+        var candidate=baseline.Copy();
+        candidate.ForRound(1).immediate+=.1;
+        var budget=new Budget(null,null);
+        var plans=Matches.Plans(new[]{2},48,new Random(571));
+        GameResult Game(int seat,int pointsA,int pointsB)
+        {
+            var scores=new int[2];
+            scores[seat]=pointsA; scores[1-seat]=pointsB;
+            var order=new[]{seat,1-seat};
+            return new GameResult(scores,order,pointsA>=pointsB?order:order.Reverse().ToArray(),Array.Empty<Turn>());
+        }
+        var frequentWins=plans.Select((plan,index)=>index<36
+            ? new PairResult(plan,Game(plan.FirstSeat,20,20),Game(plan.SecondSeat,21,20))
+            : new PairResult(plan,Game(plan.FirstSeat,10,40),Game(plan.SecondSeat,10,40))).ToArray();
+        var largeMargins=plans.Select(plan=>
+            new PairResult(plan,Game(plan.FirstSeat,40,10),Game(plan.SecondSeat,20,21))).ToArray();
+        var winner=new Comparison("frequent wins","current",candidate,baseline,null,budget,frequentWins,Matches.Summarize(frequentWins));
+        var margin=new Comparison("large margins","current",candidate,baseline,null,budget,largeMargins,Matches.Summarize(largeMargins));
+        Require(winner.Summary.FirstPlaceShare[0]==.75 && winner.Summary.MeanDifference<0 &&
+            margin.Summary.MeanDifference>0 && Tuning.Rank(new[]{margin,winner}).First()==winner,
+            "Candidate ranking rewarded score margins over actual wins.");
+
+        TuningReport Report(Comparison result) => new(Tuning.ReportVersion,baseline.id,"promotion",571,1,new[]{2},
+            baseline,candidate,new[]{new Stage("final",571,budget,new[]{result})},false);
+        Require(Tuning.Eligible(Report(winner)) && !Tuning.Eligible(Report(margin)),
+            "Promotion must require a win-rate advantage even when score margins disagree.");
+        Require(!Tuning.Eligible(Report(winner with { Pairs=winner.Pairs.Take(47).ToArray() })),
+            "Win-rate promotion still requires 48 pairs.");
+        Console.WriteLine("PASS win-first tuning: title outcomes, ranking and promotion ignore margin when win rates differ.");
     }
 
     static void CheckCore()

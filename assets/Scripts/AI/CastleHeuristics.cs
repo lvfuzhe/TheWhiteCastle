@@ -163,9 +163,13 @@ namespace WhiteCastle
                 for (int opponent = 0; opponent < count; opponent++)
                     if (opponent != seat) leader = Math.Max(leader,position[opponent]);
                 double margin = position[seat] - leader;
-                utilities[seat] = S.phase == Phase.Finished ? Math.Sign(margin) : margin/(10+Math.Abs(margin));
+                utilities[seat] = S.phase == Phase.Finished ? Math.Sign(margin) : WinUtility(margin);
             }
         }
+
+        // Use a smooth proxy for incomplete simulations. The exact win/loss
+        // utility above is reserved for terminal positions.
+        internal static double WinUtility(double margin) => Math.Tanh(margin/12);
 
         // The game's deductions are costs, lost opportunities and wasted capped
         // resources. There is no generic negative-VP penalty track.

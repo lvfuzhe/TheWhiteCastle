@@ -9,7 +9,7 @@ sealed record TuningReport(int Version,string Preset,string Configuration,int Se
 static class Tuning
 {
     const int MinimumFinalPairs = 48;
-    const int ReportVersion = 2;
+    internal const int ReportVersion = 3;
     sealed record Schedule(int Candidates,int Rerank,int CoarsePairs,int RerankPairs,int ScreenPairs,int FinalPairs);
     sealed record Parameter(string Field,double Minimum,double Maximum,int GameRound = 0)
     {
@@ -192,7 +192,7 @@ static class Tuning
             for (int p=0;p<point.Length;p++) bounds[p].Set(next,point[p]);
             var candidate=Matches.Compare("candidate-"+(i+1),"current",next,baseline,other,coarseBudget,coarsePlans,jobs);
             tested.Add(candidate);
-            observations.Add((point,candidate.Summary.MeanDifference));
+            observations.Add((point,candidate.Summary.FirstPlaceShare[0]));
             Print("coarse",candidate);
         }
         var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested.ToArray());
@@ -211,8 +211,8 @@ static class Tuning
         return report with { EligibleToApply=Eligible(report) };
     }
 
-    static IEnumerable<Comparison> Rank(IEnumerable<Comparison> runs) =>
-        runs.OrderByDescending(run=>run.Summary.MeanDifference).ThenByDescending(run=>run.Summary.PairedWinRate);
+    internal static IEnumerable<Comparison> Rank(IEnumerable<Comparison> runs) =>
+        runs.OrderByDescending(run=>run.Summary.FirstPlaceShare[0]).ThenByDescending(run=>run.Summary.MeanDifference);
 
     static Stage RunStage(string name,int[] counts,int pairs,Random random,Budget budget,
         IEnumerable<Comparison> incoming,AiPreset baseline,AiPreset other,int jobs,HashSet<int> used)
@@ -252,8 +252,10 @@ static class Tuning
     }
 
     static void Print(string stage,Comparison run) =>
-        Console.WriteLine($"{stage,-6} {run.A.id} {run.NameA} {run.Summary.Pairs} pairs: {run.Summary.MeanDifference:+0.00;-0.00;0} "+
-            $"{Matches.Interval(run.Summary)}, pair wins {run.Summary.PairedWinRate:P0}");
+        Console.WriteLine($"{stage,-6} {run.A.id} {run.NameA} {run.Summary.Pairs} pairs: "+
+            $"titles {run.Summary.FirstPlaceShare[0]:P1}/{run.Summary.FirstPlaceShare[1]:P1}, "+
+            $"paired win score {run.Summary.PairedWinRate:P1} {Matches.PairInterval(run.Summary)}, "+
+            $"score margin {run.Summary.MeanDifference:+0.00;-0.00;0} {Matches.Interval(run.Summary)}");
 
     public static void Promotion(string reference,string otherRef,string mode,int[] counts,int pairs,int seed,int jobs,string output,Budget budget)
     {
@@ -291,7 +293,7 @@ static class Tuning
         var run=final.Results[0];
         if (!LiveBudget(final.Budget,report.Incumbent,report.Challenger) || run.Pairs.Length<MinimumFinalPairs) return false;
         var summary=Matches.Summarize(run.Pairs);
-        return summary.CiLow>0 && summary.PairedWinRate>=.50 &&
+        return summary.PairWinRateLow>.50 &&
             report.Players.All(count=>run.Pairs.Count(pair=>pair.Plan.Players==count)>=MinimumFinalPairs/report.Players.Length);
     }
 
