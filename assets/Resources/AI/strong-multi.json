@@ -1,7 +1,7 @@
 {
   "version": 2,
   "id": "strong-multi",
-  "iterations": 12288,
+  "iterations": 3200,
   "milliseconds": 5000,
   "treeDepth": 22,
   "rolloutSteps": 28,
