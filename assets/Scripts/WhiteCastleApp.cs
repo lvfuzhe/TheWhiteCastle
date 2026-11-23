@@ -107,12 +107,14 @@ namespace WhiteCastle
                 ShowReplayFrame(ReplayIndex+1);
             }
             if(Input.GetKeyDown(KeyCode.Escape)) { if(overlay.childCount>0) CloseOverlay();else if(table.gameObject.activeSelf) ShowSettings(); }
+            UpdateAi();
         }
         void LateUpdate() {UpdateDraftPopupPose();}
-        void OnApplicationPause(bool paused) { if(paused) SaveProgress(); }
-        void OnApplicationQuit() { SaveProgress(); }
+        void OnApplicationPause(bool paused) { aiPaused=paused; if(paused) { CancelAi(); SaveProgress(); } }
+        void OnApplicationQuit() { CancelAi(); SaveProgress(); }
         void OnDestroy()
         {
+            CancelAi();
             if (counterFontMaterial != null) Destroy(counterFontMaterial);
             if (coinFontMaterial != null) Destroy(coinFontMaterial);
             if (boardSurfaceMaterial != null) Destroy(boardSurfaceMaterial);
@@ -201,6 +203,7 @@ namespace WhiteCastle
         }
         void ShowHome()
         {
+            CancelAi();
             motion.DiscardImmediately();replayPlaying=false;replay=null;Clear(table);Clear(overlay);Clear(inspectLayer);Clear(home);ClearDraftPopup();
             gestures.Clear();seatPulses.Clear();home.gameObject.SetActive(true);table.gameObject.SetActive(false);
             Image(home,"Logo","Bga/original/img/twc-logo",new Vector2(0,340),new Vector2(640,210));
@@ -212,6 +215,7 @@ namespace WhiteCastle
                 var field=fieldRect.gameObject.AddComponent<TMP_InputField>();var text=Label(fieldRect,names[i],Vector2.zero,new Vector2(195,42),22,clanColors[i]);
                 field.targetGraphic=fieldRect.GetComponent<Graphic>();field.textViewport=fieldRect;field.textComponent=text;field.characterLimit=12;field.pointSize=22;
                 field.text=names[i];field.onValueChanged.AddListener(x=>names[index]=x);
+                AddSeatControls(index,fieldRect.anchoredPosition.x);
             }
             Button(home,"开始游戏",new Vector2(0,-115),new Vector2(440,70),()=>StartGame(playerCount),true,new Color(.39f,.29f,.14f));
             var saved=History.Autosave();
@@ -222,7 +226,7 @@ namespace WhiteCastle
         }
         public void StartGame(int count,int? seed=null)
         {
-            Game=Rules.NewGame(count,seed??Environment.TickCount,names);Recording=new Match();History.Append(Recording,Game.State,"开局");
+            Game=Rules.NewGame(count,seed??Environment.TickCount,names,seatControls);Recording=new Match();History.Append(Recording,Game.State,"开局");
             replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();SaveProgress();
         }
         void Resume(Match saved)
@@ -231,6 +235,7 @@ namespace WhiteCastle
         }
         void BuildTable()
         {
+            CancelAi();
             motion.DiscardImmediately();
             freeActionsOwner=-1;freeActionsShown=false;
             draftOwner=-1;draftShown=true;ClearDraftPopup();
@@ -491,9 +496,11 @@ namespace WhiteCastle
             var artSize = FitArtwork(new Vector2(1750, PlayerArtHeight), new Vector2(art.width, art.height));
             BoardSurface(seat, "DomainArt", PlayerArtCenter, artSize, Color.white, 0f, art).raycastTarget = false;
             // BGA name wrapper: right/top 15 px, white 70% background on a 700 px board.
-            float nameWidth=Mathf.Clamp(p.name.Length*35+75,225,475),nameHeight=85;
+            string seatName = p.control == SeatControl.Strong ? p.name + " · 强" :
+                p.control == SeatControl.Weak ? p.name + " · 弱" : p.name;
+            float nameWidth=Mathf.Clamp(seatName.Length*35+75,225,475),nameHeight=85;
             var nameplate=Box(seat,"PlayerName",PlayerPoint(1750-37.5f-nameWidth*.5f,37.5f+nameHeight*.5f),new Vector2(nameWidth,nameHeight),new Color(1,1,1,.7f));
-            var nameText=Label(nameplate,p.name,Vector2.zero,new Vector2(nameWidth-40,nameHeight-15),35,Color.Lerp(clanColors[index],ink,.65f));
+            var nameText=Label(nameplate,seatName,Vector2.zero,new Vector2(nameWidth-40,nameHeight-15),35,Color.Lerp(clanColors[index],ink,.65f));
             nameText.fontStyle=FontStyles.Bold;nameText.enableAutoSizing=true;nameText.fontSizeMin=20;nameText.fontSizeMax=35;
             RenderResourceTrack(seat,p);
             RenderReserveRow(index,0,p.courtiers.Count(x=>x>=0));
@@ -651,9 +658,11 @@ namespace WhiteCastle
             anchor.rotation=source.rotation;
             return anchor;
         }
-        public void Choose(string id)
+        public void Choose(string id) => CommitChoice(id,false);
+
+        void CommitChoice(string id,bool fromAi)
         {
-            if(IsReplay || motion.IsBusy) return;
+            if(IsReplay || motion.IsBusy || (Game.Current.control != SeatControl.Human && !fromAi)) return;
             var old=Game.State.Copy();RectTransform source=null;
             var bridgeSources=id=="confirm"?dieRects.ToDictionary(pair=>pair.Key,pair=>pair.Value.anchoredPosition):null;
             if(id.StartsWith("place:")) dieRects.TryGetValue(int.Parse(id.Split(':')[1]),out source);
@@ -789,6 +798,7 @@ namespace WhiteCastle
         void RestoreHistory(int target)
         {
             if(target<0 || target>=Recording.frames.Count-1) return;
+            CancelAi();
             bool wasComplete=Recording.complete;
             motion.DiscardImmediately();Recording.frames.RemoveRange(target+1,Recording.frames.Count-target-1);
             Game=new Rules(Recording.frames.Last().state);Recording.complete=false;selectedDie=selectedCourtier=-1;

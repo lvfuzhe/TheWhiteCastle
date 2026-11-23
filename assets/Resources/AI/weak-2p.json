@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "weak-2p",
+  "iterations": 64,
+  "milliseconds": 160,
+  "treeDepth": 12,
+  "rolloutSteps": 16,
+  "exploration": 0.78,
+  "noiseProbability": 0.14,
+  "noiseAmplitude": 0.45,
+  "immediate": 1,
+  "opportunity": 1,
+  "nextMoveRisk": 0.42,
+  "nextRoundRisk": 0.2,
+  "opponentSupply": 0.22,
+  "opponentCost": 0.3,
+  "forecast": 0
+}

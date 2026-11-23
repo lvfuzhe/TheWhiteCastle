@@ -1,0 +1,138 @@
+using System.Text.Json;
+using WhiteCastle;
+
+namespace WhiteCastle.AiTools;
+
+static class Program
+{
+    internal static readonly JsonSerializerOptions Json = new() { IncludeFields=true, WriteIndented=true, IgnoreReadOnlyProperties=true };
+    internal static readonly string Root = FindRoot();
+    internal static readonly CancellationTokenSource Stop = new();
+
+    static int Main(string[] argv)
+    {
+        Console.CancelKeyPress += (_,signal) => { signal.Cancel=true; Stop.Cancel(); };
+        try
+        {
+            var args = new Arguments(argv);
+            switch (args.Command)
+            {
+                case "check":
+                    args.Done();
+                    Checks.Run();
+                    break;
+                case "match":
+                case "preset-match":
+                    Matches.Run(args);
+                    break;
+                case "iterate":
+                    Tuning.Iterate(args);
+                    break;
+                case "apply":
+                    string path = args.RequiredPosition("report path");
+                    args.Done();
+                    Tuning.Apply(path);
+                    break;
+                default:
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | iterate [quick|standard|deep] | apply REPORT");
+                    return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
+            }
+            return 0;
+        }
+        catch (OperationCanceledException) { Console.Error.WriteLine("Canceled. Completed reports remain on disk."); return 130; }
+        catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+    }
+
+    static string FindRoot()
+    {
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+            for (var path = new DirectoryInfo(start); path != null; path = path.Parent)
+                if (File.Exists(Path.Combine(path.FullName,"tools","WhiteCastle.Ai","WhiteCastle.Ai.csproj"))) return path.FullName;
+        throw new DirectoryNotFoundException("White Castle project root.");
+    }
+
+    internal static string PresetPath(string key)
+    {
+        if (key is not ("weak-2p" or "weak-multi" or "strong-2p" or "strong-multi"))
+            throw new ArgumentException("Unknown preset: " + key);
+        return Path.Combine(Root,"assets","Resources","AI",key+".json");
+    }
+    internal static AiPreset Current(string key) => ReadPreset(File.ReadAllText(PresetPath(key)),key);
+    internal static AiPreset ReadPreset(string json,string expected = null)
+    {
+        using var document=JsonDocument.Parse(json);
+        foreach (var field in typeof(AiPreset).GetFields().Where(field=>!field.IsStatic))
+            if (!document.RootElement.TryGetProperty(field.Name,out _)) throw new InvalidDataException("Missing preset field: "+field.Name);
+        var preset=JsonSerializer.Deserialize<AiPreset>(json,Json);
+        preset.Validate(expected ?? preset.id);
+        return preset;
+    }
+    internal static bool Equal(AiPreset a,AiPreset b) => JsonSerializer.Serialize(a,Json)==JsonSerializer.Serialize(b,Json);
+    internal static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllText(path),Json)
+        ?? throw new InvalidDataException("Empty report: "+path);
+    internal static string Save<T>(T data,string folder,string stem,string destination = null)
+    {
+        string path=Path.GetFullPath(destination ?? Path.Combine(Root,"Logs",folder,stem+"-"+
+            DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N")[..8]+".json"));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        AtomicWrite(path,data);
+        Console.WriteLine("Report: "+path);
+        return path;
+    }
+    internal static void AtomicWrite<T>(string path,T data)
+    {
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            using (var file=new FileStream(temp,FileMode.CreateNew))
+            {
+                JsonSerializer.Serialize(file,data,Json);
+                file.Flush(true);
+            }
+            File.Move(temp,path,true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}
+
+sealed class Arguments
+{
+    readonly Dictionary<string,List<string>> options = new();
+    readonly Queue<string> positions = new();
+    static readonly HashSet<string> Flags = new() { "once","no-apply","promotion-report" };
+    public string Command { get; }
+    public Arguments(string[] args)
+    {
+        Command=args.FirstOrDefault();
+        for (int i=1;i<args.Length;i++)
+        {
+            if (!args[i].StartsWith("--")) { positions.Enqueue(args[i]); continue; }
+            var key=args[i][2..];
+            string value="true";
+            if (!Flags.Contains(key))
+            {
+                if (++i >= args.Length || args[i].StartsWith("--")) throw new ArgumentException("Missing value: --"+key);
+                value=args[i];
+            }
+            if (!options.TryGetValue(key,out var values)) options.Add(key,values=new());
+            values.Add(value);
+        }
+    }
+    public string Position() => positions.TryDequeue(out var value) ? value : null;
+    public string RequiredPosition(string description) => Position() ?? throw new ArgumentException("Expected "+description);
+    public string[] Many(string key) => options.Remove(key,out var values) ? values.ToArray() : Array.Empty<string>();
+    public string Text(string key,string fallback = null) => Many(key).SingleOrDefault() ?? fallback;
+    public bool Flag(string key) => Text(key) != null;
+    public int Int(string key,int value,int min,int max)
+    {
+        string text=Text(key);
+        if (text == null) return value;
+        if (!int.TryParse(text,out value) || value < min || value > max) throw new ArgumentException("Invalid --"+key+": "+text);
+        return value;
+    }
+    public void Done()
+    {
+        if (options.Count > 0 || positions.Count > 0)
+            throw new ArgumentException("Unknown arguments: "+string.Join(" ",options.Keys.Select(key=>"--"+key).Concat(positions)));
+    }
+}

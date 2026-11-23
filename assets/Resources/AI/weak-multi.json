@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "weak-multi",
+  "iterations": 56,
+  "milliseconds": 160,
+  "treeDepth": 12,
+  "rolloutSteps": 15,
+  "exploration": 0.82,
+  "noiseProbability": 0.16,
+  "noiseAmplitude": 0.48,
+  "immediate": 1,
+  "opportunity": 0.9,
+  "nextMoveRisk": 0.34,
+  "nextRoundRisk": 0.24,
+  "opponentSupply": 0,
+  "opponentCost": 0,
+  "forecast": 0
+}

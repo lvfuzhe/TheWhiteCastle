@@ -21,13 +21,20 @@ namespace WhiteCastle
             State = state.Copy();
             if (resume && State.tasks.Count > 0) Pump();
         }
-        public static Rules NewGame(int count, int seed, string[] names = null)
+        // This rules instance belongs to one search or match worker.
+        internal static Rules ForSimulation(int count) => new Rules(count);
+        Rules(int count) { State = WhiteCastle.State.CreateBuffer(count); }
+
+        public static Rules NewGame(int count, int seed, string[] names = null, SeatControl[] controls = null)
         {
             if(count<2 || count>4) throw new ArgumentOutOfRangeException("count");
             var s = new State { random = (uint)seed == 0 ? 1u : (uint)seed, phase = Phase.Draft,
                 players = Enumerable.Range(0,count).Select(i=>new Player { name = names!=null && i<names.Length &&
                     !string.IsNullOrWhiteSpace(names[i])?names[i]:"玩家 "+(i+1) }).ToArray(),
                 order = Enumerable.Range(0,count).ToArray(), draftResources = new int[count+1], draftActions = new int[count+1] };
+            if (controls != null && controls.Length < count) throw new ArgumentException("Missing seat controls.",nameof(controls));
+            if (controls != null)
+                for (int i = 0; i < count; i++) s.players[i].control = controls[i];
             var shuffledOrder = s.order.ToList();
             Shuffle(s, shuffledOrder);
             s.order = shuffledOrder.ToArray();
@@ -64,7 +71,9 @@ namespace WhiteCastle
             return new Rules(s);
         }
         static int Next(State s,int max)
-        { uint x=s.random; x^=x<<13;x^=x>>17;x^=x<<5;s.random=x;return (int)(x%(uint)max); }
+            => Next(ref s.random, max);
+        internal static int Next(ref uint random,int max)
+        { uint x=random; x^=x<<13;x^=x>>17;x^=x<<5;random=x;return (int)(x%(uint)max); }
         static void Shuffle<T>(State s,List<T> list)
         { for(int i=list.Count-1;i>0;i--) { int j=Next(s,i+1);var t=list[i];list[i]=list[j];list[j]=t; } }
         static int Draw(List<int> deck) { if(deck.Count==0) return 0;int x=deck[0];deck.RemoveAt(0);return x; }
@@ -128,8 +137,15 @@ namespace WhiteCastle
         }
         public List<Choice> Choices()
         {
-            var options=new List<Choice>();var s=State;var p=Current;
-            if(s.phase==Phase.Finished) return options;
+            var options = new List<Choice>();
+            FillChoices(options);
+            return options;
+        }
+        internal void FillChoices(List<Choice> options)
+        {
+            options.Clear();
+            var s=State;var p=Current;
+            if(s.phase==Phase.Finished) return;
             if(s.tasks.Count>0) AddTaskChoices(options,s.tasks[0]);
             else if(s.phase==Phase.Draft)
             {
@@ -157,7 +173,6 @@ namespace WhiteCastle
             if(p.Get(Resource.Seal)>=1) options.Add(new Choice("trade:3","1 大名印 → 1 钱币"));
             if(p.Get(Resource.Seal)>=2) for(int i=0;i<3;i++) if(p.resources[i]<7)
                 options.Add(new Choice("trade:"+i,"2 大名印 → 1 "+Catalog.ResourceName((Resource)i)));
-            return options;
         }
 
         void AddTaskChoices(List<Choice> options,Effect task)
@@ -325,18 +340,42 @@ namespace WhiteCastle
         }
         public IReadOnlyList<(int player, Resource resource, int amount)> Apply(string id)
         {
-            if(!Choices().Any(x=>x.id==id)) throw new InvalidOperationException("非法行动："+id);
+            var choice = Choices().FirstOrDefault(x=>x.id==id);
+            if(choice==null) throw new InvalidOperationException("非法行动："+id);
             // Roll back every failed command, including compound actions.
             var before=State.Copy();
             resourceChanges = new List<(int, Resource, int)>();
-            try { Execute(id); Pump(); Validate(State); return resourceChanges; }
+            try { State.last=choice.label; Execute(id); Pump(); Validate(State); return resourceChanges; }
             catch { State=before;throw; }
             finally { resourceChanges = null; }
         }
+        internal void ApplySimulation(string id, bool stopAtChance)
+        {
+            Execute(id);
+            Pump(stopAtChance);
+        }
+
+        internal bool PendingChance => State.tasks.Count > 0 ? State.tasks[0].kind == "refill-room" :
+            State.phase == Phase.RoundEnd && !State.placed && State.roundGardeners.Count == 0;
+
+        internal void ResolveSimulationChance()
+        {
+            if (!PendingChance) throw new InvalidOperationException("No pending chance event.");
+            if (State.tasks.Count == 0) NextGardener();
+            else
+            {
+                RefillRoom(State.tasks[0].arg);
+                State.tasks.RemoveAt(0);
+            }
+            Pump(true);
+        }
+
+        void RefillRoom(int room) =>
+            State.rooms[room] = Draw(room < 3 ? State.stewardDeck : State.diplomatDeck);
+
         void Execute(string id)
         {
             var s=State;var p=Current;var a=id.Split(':');
-            s.last=Choices().First(x=>x.id==id).label;
             if(a[0]=="trade") { int r=int.Parse(a[1]);Spend(Resource.Seal,r==3?1:2);Gain((Resource)r,1);return; }
             if(a[0]=="draft")
             {
@@ -380,7 +419,7 @@ namespace WhiteCastle
                     if(s.draftIndex==s.players.Length) {s.phase=Phase.Playing;s.active=s.order[0];}
                     else s.active=s.order[s.players.Length-1-s.draftIndex];
                 }
-                else if(s.phase==Phase.RoundEnd) {s.placed=false;NextGardener();}
+                else if(s.phase==Phase.RoundEnd) s.placed=false;
                 else EndTurn();
                 return;
             }
@@ -595,11 +634,12 @@ namespace WhiteCastle
             if (influence > 0) Push(Catalog.Gain(Resource.Influence, influence));
             if (sealReward != null && sealsFit) Push(sealReward);
         }
-        void Pump()
+        void Pump(bool stopAtChance = false)
         {
             // Fixed rewards settle immediately. Pause for resource choices, seal overflow, or a paid crossing.
             for(int guard=0;guard<512;guard++)
             {
+                if (stopAtChance && PendingChance) return;
                 if(State.tasks.Count==0)
                 {
                     if(State.phase==Phase.RoundEnd && !State.placed) { NextGardener();continue; }
@@ -642,7 +682,7 @@ namespace WhiteCastle
                         if (task.children.Count > 0) return;
                         break;
                     case "refill-room":
-                        State.rooms[task.arg]=Draw(task.arg<3?State.stewardDeck:State.diplomatDeck);
+                        RefillRoom(task.arg);
                         break;
                     case "claim-favor":
                         State.tasks.RemoveAt(0);
@@ -687,17 +727,33 @@ namespace WhiteCastle
             var s=State;var result=new List<Score>();
             for(int i=0;i<s.players.Length;i++)
             {
-                var p=s.players[i];int inf=p.Get(Resource.Influence);
-                var score=new Score {player=i,earned=p.Get(Resource.Point),resources=(p.Get(Resource.Coin)+p.Get(Resource.Seal))/5,
-                    influence=inf<6?0:inf<11?3:inf<15?6:inf-5};
-                for(int r=0;r<3;r++) score.resources+=p.resources[r]==7?2:p.resources[r]>=3?1:0;
-                foreach(int room in p.courtiers) if(room>=0) score.castle+=new[]{1,3,6,10}[Floor(room)];
-                foreach(int garden in p.gardeners) if(garden>=0) score.garden+=Catalog.GardenPoints[s.gardens[garden]-1];
-                int castle=p.courtiers.Count(x=>x>0);
-                foreach(int yard in p.warriors) if(yard>=0) score.warrior+=castle*(yard==2?2:1);
-                score.total=score.earned+score.resources+score.influence+score.castle+score.garden+score.warrior;result.Add(score);
+                var score=new Score();
+                ScorePlayer(i,score);
+                result.Add(score);
             }
             return result.OrderByDescending(x=>x.total).ThenBy(x=>Array.IndexOf(s.order,x.player)).ToArray();
+        }
+        public static int InfluencePoints(int influence) => influence < 6 ? 0 : influence < 11 ? 3 : influence < 15 ? 6 : influence-5;
+        static readonly int[] CastlePoints = { 1,3,6,10 };
+        internal static int CourtierPoints(int room) => room < 0 ? 0 : CastlePoints[Floor(room)];
+
+        internal void ScorePlayer(int seat, Score score)
+        {
+            var p=State.players[seat];
+            score.player=seat; score.earned=p.Get(Resource.Point);
+            score.resources=(p.Get(Resource.Coin)+p.Get(Resource.Seal))/5;
+            score.influence=InfluencePoints(p.Get(Resource.Influence));
+            score.castle=score.garden=score.warrior=0;
+            for(int r=0;r<3;r++) score.resources+=p.resources[r]==7?2:p.resources[r]>=3?1:0;
+            int promotions=0;
+            foreach(int room in p.courtiers)
+            {
+                score.castle+=CourtierPoints(room);
+                if(room>0) promotions++;
+            }
+            foreach(int garden in p.gardeners) if(garden>=0) score.garden+=Catalog.GardenPoints[State.gardens[garden]-1];
+            foreach(int yard in p.warriors) if(yard>=0) score.warrior+=promotions*(yard==2?2:1);
+            score.total=score.earned+score.resources+score.influence+score.castle+score.garden+score.warrior;
         }
         public static void Validate(State s)
         {
@@ -720,6 +776,7 @@ namespace WhiteCastle
                 s.yards==null || s.yards.Length!=4 || s.yards.Any(x=>x<0 || x>15) || s.daimyo<1 || s.daimyo>9) throw new InvalidOperationException("无效板块");
             foreach(var p in s.players)
             {
+                if(p.control<SeatControl.Human || p.control>SeatControl.Weak) throw new InvalidOperationException("无效席位类型");
                 if(p.resources==null || p.resources.Length!=7 || p.resources.Any(x=>x<0) || p.resources.Take(3).Any(x=>x>7) || p.resources[4]>5 || p.resources[6]>LastInfluenceSpace)
                     throw new InvalidOperationException("无效资源");
                 if(p.courtiers==null || p.courtiers.Length!=5 || p.courtiers.Any(x=>x< -1 || x>6) || p.gardeners==null || p.gardeners.Length!=5 ||

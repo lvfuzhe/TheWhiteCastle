@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "strong-multi",
+  "iterations": 192,
+  "milliseconds": 500,
+  "treeDepth": 19,
+  "rolloutSteps": 24,
+  "exploration": 0.87,
+  "noiseProbability": 0.12,
+  "noiseAmplitude": 0.44,
+  "immediate": 1,
+  "opportunity": 1.04,
+  "nextMoveRisk": 0.44,
+  "nextRoundRisk": 0.29,
+  "opponentSupply": 0,
+  "opponentCost": 0,
+  "forecast": 0.39
+}

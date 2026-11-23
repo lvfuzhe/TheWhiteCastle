@@ -1,0 +1,229 @@
+using System.Diagnostics;
+using System.Text.Json;
+using WhiteCastle;
+
+namespace WhiteCastle.AiTools;
+
+sealed record Budget(int? Iterations,int? Milliseconds)
+{
+    public int IterationLimit(AiPreset preset) => Iterations ?? preset.iterations;
+    public int TimeLimit(AiPreset preset) => Milliseconds ?? preset.milliseconds;
+}
+sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
+sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations);
+sealed record GameResult(int[] Scores,int[] Order,int[] Ranking,Turn[] Turns);
+sealed record PairResult(MatchPlan Plan,GameResult Original,GameResult Swapped)
+{
+    public double Margin { get; init; } =
+        (Original.Scores[Plan.FirstSeat]-Original.Scores[Plan.SecondSeat]+
+         Swapped.Scores[Plan.SecondSeat]-Swapped.Scores[Plan.FirstSeat])/2.0;
+}
+sealed record MatchSummary(int Pairs,int WinsA,int WinsB,int Draws,double WinRateA,double WinRateB,double DrawRate,double PairedWinRate,
+    double MeanDifference,double? CiLow,double? CiHigh,double MsPerMoveA,double MsPerMoveB,
+    double MeanIterationsA,double MeanIterationsB,double[] FirstPlaceShare);
+sealed record Comparison(string NameA,string NameB,AiPreset A,AiPreset B,AiPreset Other,
+    Budget Budget,PairResult[] Pairs,MatchSummary Summary);
+sealed record MatchReport(int Version,int Seed,Comparison[] Comparisons);
+
+static class Matches
+{
+    public static MatchPlan[] Plans(int[] counts,int pairs,Random seeds)
+    {
+        var result=new List<MatchPlan>();
+        var used=new HashSet<int>();
+        foreach (int count in counts)
+            for (int i=0;i<pairs;i++)
+            {
+                int seed;
+                do seed=seeds.Next(1,int.MaxValue); while (!used.Add(seed));
+                result.Add(new MatchPlan(count,seed,i%count,(i+1)%count));
+            }
+        return result.ToArray();
+    }
+
+    public static Comparison Compare(string nameA,string nameB,AiPreset a,AiPreset b,AiPreset other,
+        Budget budget,MatchPlan[] plans,int jobs)
+    {
+        var pairs=new PairResult[plans.Length];
+        Parallel.For(0,plans.Length,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },i=>
+        {
+            var plan=plans[i];
+            var presets=new AiPreset[plan.Players];
+            Array.Fill(presets,other);
+            presets[plan.FirstSeat]=a; presets[plan.SecondSeat]=b;
+            var first=Play(plan,presets,budget);
+            presets[plan.FirstSeat]=b; presets[plan.SecondSeat]=a;
+            pairs[i]=new PairResult(plan,first,Play(plan,presets,budget));
+        });
+        return new Comparison(nameA,nameB,a,b,other,budget,pairs,Summarize(pairs));
+    }
+
+    static GameResult Play(MatchPlan plan,AiPreset[] presets,Budget budget)
+    {
+        var game=Rules.NewGame(plan.Players,plan.Seed);
+        var engines=presets.Select(preset=>new CastleSearch(preset,plan.Players)).ToArray();
+        var turns=new List<Turn>(300);
+        while (game.State.phase != Phase.Finished)
+        {
+            Program.Stop.Token.ThrowIfCancellationRequested();
+            if (turns.Count >= 3500) throw new InvalidOperationException("Match did not terminate, seed "+plan.Seed);
+            int seat=game.State.active;
+            var search=engines[seat];
+            long start=Stopwatch.GetTimestamp();
+            search.Capture(game.State);
+            int decisionSeed=unchecked(plan.Seed*397 + turns.Count*7919 + seat);
+            if (!search.TryFindMove(decisionSeed,out var move,Program.Stop.Token,
+                budget.IterationLimit(presets[seat]),budget.TimeLimit(presets[seat])))
+                throw new InvalidOperationException("No action at a match decision.");
+            turns.Add(new Turn(seat,move.Id,Stopwatch.GetElapsedTime(start).TotalMilliseconds,search.CompletedIterations));
+            game.Apply(move.Id);
+        }
+        var scores=game.Scores();
+        return new GameResult(scores.OrderBy(score=>score.player).Select(score=>score.total).ToArray(),
+            game.State.order.ToArray(),scores.Select(score=>score.player).ToArray(),turns.ToArray());
+    }
+
+    internal static MatchSummary Summarize(PairResult[] pairs)
+    {
+        if (pairs.Length == 0) throw new ArgumentException("A comparison needs at least one pair.");
+        var differences=new double[pairs.Length];
+        int winsA=0,winsB=0,draws=0,movesA=0,movesB=0;
+        long iterationsA=0,iterationsB=0;
+        var firstPlace=new double[pairs.Max(pair=>pair.Plan.Players)];
+        double msA=0,msB=0;
+        double Add(GameResult game,int a,int b)
+        {
+            int compare=Array.IndexOf(game.Ranking,a).CompareTo(Array.IndexOf(game.Ranking,b));
+            if (compare < 0) winsA++;
+            else if (compare > 0) winsB++;
+            else draws++;
+            int winner=game.Ranking[0];
+            int bucket=winner==a ? 0 : winner==b ? 1 : 2+Enumerable.Range(0,winner).Count(seat=>seat!=a && seat!=b);
+            firstPlace[bucket]++;
+            foreach (var turn in game.Turns)
+            {
+                if (turn.Seat == a) { movesA++; msA+=turn.Milliseconds; iterationsA+=turn.Iterations; }
+                if (turn.Seat == b) { movesB++; msB+=turn.Milliseconds; iterationsB+=turn.Iterations; }
+            }
+            return game.Scores[a]-game.Scores[b];
+        }
+        for (int i=0;i<pairs.Length;i++)
+        {
+            var pair=pairs[i];
+            differences[i]=(Add(pair.Original,pair.Plan.FirstSeat,pair.Plan.SecondSeat)+
+                Add(pair.Swapped,pair.Plan.SecondSeat,pair.Plan.FirstSeat))/2;
+        }
+        double mean=differences.Average();
+        double? radius=pairs.Length < 2 ? null :
+            1.96*Math.Sqrt(differences.Sum(diff=>(diff-mean)*(diff-mean))/(pairs.Length-1)/pairs.Length);
+        double pairWin=differences.Average(diff=>diff>0?1:diff<0?0:.5);
+        double games=2.0*pairs.Length;
+        return new MatchSummary(pairs.Length,winsA,winsB,draws,winsA/games,winsB/games,draws/games,pairWin,
+            mean,mean-radius,mean+radius,msA/Math.Max(1,movesA),msB/Math.Max(1,movesB),
+            iterationsA/(double)Math.Max(1,movesA),iterationsB/(double)Math.Max(1,movesB),
+            firstPlace.Select(n=>n/(2*pairs.Length)).ToArray());
+    }
+
+    public static void Run(Arguments args)
+    {
+        string requested=args.Text("players","2");
+        int[] counts=requested switch { "all"=>new[]{2,3,4}, "multi"=>new[]{3,4}, "2"=>new[]{2}, "3"=>new[]{3}, "4"=>new[]{4},
+            _=>throw new ArgumentException("--players 2|3|4|multi|all") };
+        int pairs=args.Int("pairs",4,1,10000), seed=args.Int("seed",46271,1,int.MaxValue);
+        int jobs=args.Int("jobs",1,1,64);
+        int iterations=args.Int("iterations",-1,0,20000), ms=args.Int("milliseconds",-1,0,30000);
+        bool live=args.Text("budget","fixed") switch { "live"=>true, "fixed"=>false, _=>throw new ArgumentException("--budget fixed|live") };
+        var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms);
+        var refs=args.Many("preset");
+        string mode=args.Text("mode","strong"), otherRef=args.Text("others","weak");
+        string output=args.Text("output"), replay=args.Text("replay");
+        bool promotion=args.Flag("promotion-report");
+        args.Done();
+        if (replay != null)
+        {
+            var prior=Program.Read<MatchReport>(replay);
+            if (prior.Version != 1) throw new ArgumentException("Unsupported match report version.");
+            var rerun=prior.Comparisons.Select(run=>Compare(run.NameA,run.NameB,run.A,run.B,run.Other,
+                run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray(),jobs)).ToArray();
+            Finish(new MatchReport(1,prior.Seed,rerun),output);
+            return;
+        }
+        if (mode is not ("strong" or "weak")) throw new ArgumentException("--mode strong|weak");
+        if (args.Command=="match" && (refs.Length != 0 || promotion)) throw new ArgumentException("Use preset-match for explicit presets.");
+        if (args.Command=="preset-match" && (refs.Length < 2 || refs.Length > 3))
+            throw new ArgumentException("Supply two or three --preset values.");
+        if (promotion)
+        {
+            if (refs.Length != 2 || refs[0] != "current" || (!counts.SequenceEqual(new[]{3,4}) && !counts.SequenceEqual(new[]{2})))
+                throw new ArgumentException("Promotion requires current vs one candidate, and --players 2 or multi.");
+            Tuning.Promotion(refs[1],otherRef,mode,counts,pairs,seed,jobs,output,budget);
+            return;
+        }
+        var comparisons=new List<Comparison>();
+        var random=new Random(seed);
+        foreach (int count in counts)
+        {
+            var plans=Plans(new[]{count},pairs,random);
+            AiPreset other=count>2 ? Resolve(otherRef,count,"weak") : null;
+            if (args.Command=="match")
+                comparisons.Add(Compare("strong","weak",Resolve("strong",count,mode),Resolve("weak",count,mode),other,budget,plans,jobs));
+            else
+                for (int a=0;a<refs.Length;a++)
+                for (int b=a+1;b<refs.Length;b++)
+                    comparisons.Add(Compare(refs[a],refs[b],Resolve(refs[a],count,mode),Resolve(refs[b],count,mode),other,budget,plans,jobs));
+        }
+        Finish(new MatchReport(1,seed,comparisons.ToArray()),output);
+    }
+    internal static AiPreset Resolve(string reference,int count,string mode)
+    {
+        string suffix=count==2?"-2p":"-multi";
+        if (reference == "current") return Program.Current(mode+suffix);
+        if (reference is "strong" or "weak") return Program.Current(reference+suffix);
+        if (reference is "weak-2p" or "weak-multi" or "strong-2p" or "strong-multi")
+            return CheckCount(Program.Current(reference),count);
+        int hash=reference.LastIndexOf('#');
+        string json=File.ReadAllText(hash<0?reference:reference[..hash]);
+        if (hash < 0) return CheckCount(Program.ReadPreset(json),count);
+        using var report=JsonDocument.Parse(json);
+        string field=reference[(hash+1)..].ToLowerInvariant() switch
+        {
+            "challenger" => "Challenger", "incumbent" => "Incumbent",
+            _=>throw new ArgumentException("Expected #challenger or #incumbent.")
+        };
+        return CheckCount(Program.ReadPreset(report.RootElement.GetProperty(field).GetRawText()),count);
+    }
+    static AiPreset CheckCount(AiPreset preset,int count)
+    {
+        if (preset.Duel != (count==2)) throw new ArgumentException("Preset does not support "+count+" seats: "+preset.id);
+        return preset;
+    }
+    internal static void VerifyGame(MatchPlan plan,GameResult result)
+    {
+        var rules=Rules.NewGame(plan.Players,plan.Seed);
+        foreach (var turn in result.Turns)
+        {
+            Program.Stop.Token.ThrowIfCancellationRequested();
+            if (turn.Seat!=rules.State.active || turn.Milliseconds<0 || !double.IsFinite(turn.Milliseconds) || turn.Iterations<0)
+                throw new InvalidDataException("Invalid match trace.");
+            rules.Apply(turn.Move);
+        }
+        var ranking=rules.Scores();
+        if (rules.State.phase!=Phase.Finished || !rules.State.order.SequenceEqual(result.Order) ||
+            !ranking.Select(score=>score.player).SequenceEqual(result.Ranking) ||
+            !ranking.OrderBy(score=>score.player).Select(score=>score.total).SequenceEqual(result.Scores))
+            throw new InvalidDataException("Scores or ranking do not match the recorded moves.");
+    }
+    static void Finish(MatchReport report,string output)
+    {
+        foreach (var run in report.Comparisons)
+        {
+            var s=run.Summary;
+            Console.WriteLine($"{run.Pairs[0].Plan.Players}p {run.NameA} vs {run.NameB}: {s.WinsA}/{s.WinsB}/{s.Draws} W/L/D, "+
+                $"A win {s.WinRateA:P1}, pair margin {s.MeanDifference:+0.00;-0.00;0} {Interval(s)}, "+
+                $"{s.MsPerMoveA:F2}/{s.MsPerMoveB:F2} ms/step, first share [{string.Join(",",s.FirstPlaceShare.Select(value=>value.ToString("P0")))}]");
+        }
+        Program.Save(report,"ai-matches","match",output);
+    }
+    internal static string Interval(MatchSummary stats) =>
+        stats.CiLow.HasValue ? $"[{stats.CiLow:F2},{stats.CiHigh:F2}]" : "(CI needs two pairs)";
+}

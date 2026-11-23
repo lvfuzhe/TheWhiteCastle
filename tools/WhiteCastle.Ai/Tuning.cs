@@ -1,0 +1,265 @@
+using WhiteCastle;
+
+namespace WhiteCastle.AiTools;
+
+sealed record Stage(string Name,int Seed,Budget Budget,Comparison[] Results);
+sealed record TuningReport(int Version,string Preset,string Configuration,int Seed,int Round,int[] Players,
+    AiPreset Incumbent,AiPreset Challenger,Stage[] Stages,bool EligibleToApply);
+
+static class Tuning
+{
+    const int MinimumFinalPairs = 48;
+    sealed record Schedule(int Candidates,int Rerank,int CoarsePairs,int RerankPairs,int ScreenPairs,int FinalPairs);
+    sealed record Parameter(string Field,double Minimum,double Maximum)
+    {
+        public void Set(AiPreset preset,double fraction)
+        {
+            var field=typeof(AiPreset).GetField(Field)!;
+            double value=Minimum+(Maximum-Minimum)*fraction;
+            if (field.FieldType==typeof(int)) field.SetValue(preset,(int)Math.Round(value));
+            else field.SetValue(preset,Math.Round(value,6));
+        }
+    }
+
+    public static void Iterate(Arguments args)
+    {
+        string quality=args.Position()??"standard";
+        var schedule=quality switch
+        {
+            "quick"=>new Schedule(3,2,1,1,1,1),
+            "standard"=>new Schedule(7,3,4,6,12,48),
+            "deep"=>new Schedule(12,4,12,18,24,96),
+            _=>throw new ArgumentException("iterate quick|standard|deep")
+        };
+        string mode=args.Text("mode","strong");
+        string players=args.Text("players","2");
+        int[] counts=players switch { "2"=>new[]{2}, "multi"=>new[]{3,4}, _=>throw new ArgumentException("--players 2|multi") };
+        string key=mode+(players=="2"?"-2p":"-multi");
+        int max=args.Int("rounds",int.MaxValue,1,int.MaxValue);
+        if (args.Flag("once")) max=1;
+        bool noApply=args.Flag("no-apply");
+        int seed=args.Int("seed",67331,1,int.MaxValue), jobs=args.Int("jobs",1,1,64);
+        string output=args.Text("output");
+        args.Done();
+        if (output != null && max != 1) throw new ArgumentException("--output requires --once or --rounds 1.");
+        var seeds=new Random(seed);
+        var seenRounds=new HashSet<int>();
+        var seenGames=new HashSet<int>();
+        for (int round=1;round<=max;round++)
+        {
+            Program.Stop.Token.ThrowIfCancellationRequested();
+            int roundSeed;
+            do roundSeed=seeds.Next(1,int.MaxValue); while(!seenRounds.Add(roundSeed));
+            var baseline=Program.Current(key);
+            // Keep the remaining seats fixed from stage to stage.
+            var other=counts[0]==2?null:Program.Current("weak-multi");
+            var groups=Groups(baseline);
+            string group=groups.Keys.ElementAt((round-1)%groups.Count);
+            var report=RunRound(baseline,other,counts,quality,schedule,group,groups[group],roundSeed,round,jobs,seenGames);
+            string path=Program.Save(report,Path.Combine("ai-tuning",key),"round",output);
+            bool eligible=Program.Read<TuningReport>(path).EligibleToApply;
+            Console.WriteLine($"eligible to apply={eligible}");
+            if (eligible)
+            {
+                if (!noApply) Apply(path);
+                break;
+            }
+            if (round==max) break;
+        }
+    }
+
+    static Dictionary<string,Parameter[]> Groups(AiPreset preset)
+    {
+        Parameter Around(string field,double value,double range,double min=.02,double max=4) =>
+            new(field,Math.Max(min,value-range),Math.Min(max,value+range));
+        var groups=new Dictionary<string,Parameter[]>
+        {
+            ["evaluation"]=new[] { Around(nameof(preset.immediate),preset.immediate,.45,.10),
+                Around(nameof(preset.opportunity),preset.opportunity,.55) },
+            ["risk"]=new[] { Around(nameof(preset.nextMoveRisk),preset.nextMoveRisk,.35,0),
+                Around(nameof(preset.nextRoundRisk),preset.nextRoundRisk,.30,0) },
+            ["search"]=new[] { Around(nameof(preset.exploration),preset.exploration,.45,.05),
+                Around(nameof(preset.noiseProbability),preset.noiseProbability,.14,0,1),
+                Around(nameof(preset.noiseAmplitude),preset.noiseAmplitude,.35,0),
+                Around(nameof(preset.treeDepth),preset.treeDepth,5,1,96),
+                Around(nameof(preset.rolloutSteps),preset.rolloutSteps,7,1,160) }
+        };
+        if (preset.Omniscient)
+            groups.Add("forecast",new[] { Around(nameof(preset.forecast),preset.forecast,.50,0) });
+        if (preset.Duel)
+            groups.Add("opponent",new[] { Around(nameof(preset.opponentSupply),preset.opponentSupply,.35,0),
+                Around(nameof(preset.opponentCost),preset.opponentCost,.35,0) });
+        return groups;
+    }
+
+    static TuningReport RunRound(AiPreset baseline,AiPreset other,int[] counts,string quality,Schedule schedule,
+        string group,Parameter[] bounds,int seed,int round,int jobs,HashSet<int> used)
+    {
+        var random=new Random(seed);
+        var observations=new List<(double[] X,double Y)>();
+        var tested=new List<Comparison>();
+        var (coarseSeed,coarsePlans)=NewStagePlans(counts,schedule.CoarsePairs,random,used);
+        var coarseBudget=new Budget(quality=="quick"?1:Math.Max(4,baseline.iterations/8),0);
+        for (int i=0;i<schedule.Candidates;i++)
+        {
+            var point=GaussianProposal.Next(observations,bounds.Length,random);
+            var next=baseline.Copy();
+            for (int p=0;p<point.Length;p++) bounds[p].Set(next,point[p]);
+            var candidate=Matches.Compare("candidate-"+(i+1),"current",next,baseline,other,coarseBudget,coarsePlans,jobs);
+            tested.Add(candidate);
+            observations.Add((point,candidate.Summary.MeanDifference));
+            Print("coarse",candidate);
+        }
+        var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested.ToArray());
+        var rerank=RunStage("rerank",counts,schedule.RerankPairs,random,
+            new Budget(quality=="quick"?2:Math.Max(8,baseline.iterations/3),0),
+            Rank(tested).Take(schedule.Rerank),baseline,other,jobs,used);
+        var screen=RunStage("screen",counts,schedule.ScreenPairs,random,
+            quality=="quick"?new Budget(3,0):new Budget(Math.Max(16,baseline.iterations*2/3),baseline.milliseconds),
+            Rank(rerank.Results).Take(2),baseline,other,jobs,used);
+        var final=RunStage("final",counts,schedule.FinalPairs,random,
+            quality=="quick"?new Budget(4,0):new Budget(null,null),
+            Rank(screen.Results).Take(1),baseline,other,jobs,used);
+        var challenger=final.Results[0].A;
+        var report=new TuningReport(1,baseline.id,quality+"/"+group,seed,round,counts,baseline,challenger,
+            new[]{coarse,rerank,screen,final},false);
+        return report with { EligibleToApply=Eligible(report) };
+    }
+
+    static IEnumerable<Comparison> Rank(IEnumerable<Comparison> runs) =>
+        runs.OrderByDescending(run=>run.Summary.MeanDifference).ThenByDescending(run=>run.Summary.PairedWinRate);
+
+    static Stage RunStage(string name,int[] counts,int pairs,Random random,Budget budget,
+        IEnumerable<Comparison> incoming,AiPreset baseline,AiPreset other,int jobs,HashSet<int> used)
+    {
+        Program.Stop.Token.ThrowIfCancellationRequested();
+        var (seed,plans)=NewStagePlans(counts,pairs,random,used);
+        var results=incoming.Select(entry=>
+        {
+            var run=Matches.Compare(entry.NameA,"current",entry.A,baseline,other,budget,plans,jobs);
+            Print(name,run);
+            return run;
+        }).ToArray();
+        return new Stage(name,seed,budget,results);
+    }
+
+    static MatchPlan[] FreshPlans(int[] counts,int pairs,int seed,HashSet<int> used)
+    {
+        var plans=Matches.Plans(counts,pairs,new Random(seed));
+        // A rare duplicate cannot silently blend training and validation sets.
+        if (plans.Any(plan=>used.Contains(plan.Seed)))
+            throw new InvalidOperationException("Duplicate game seed. Supply a different --seed.");
+        foreach (var plan in plans) used.Add(plan.Seed);
+        return plans;
+    }
+
+    static (int Seed,MatchPlan[] Plans) NewStagePlans(int[] counts,int pairs,Random random,HashSet<int> used)
+    {
+        int seed;
+        MatchPlan[] plans;
+        do
+        {
+            seed=random.Next(1,int.MaxValue);
+            plans=Matches.Plans(counts,pairs,new Random(seed));
+        } while (plans.Any(plan=>used.Contains(plan.Seed)));
+        foreach (var plan in plans) used.Add(plan.Seed);
+        return (seed,plans);
+    }
+
+    static void Print(string stage,Comparison run) =>
+        Console.WriteLine($"{stage,-6} {run.A.id} {run.NameA} {run.Summary.Pairs} pairs: {run.Summary.MeanDifference:+0.00;-0.00;0} "+
+            $"{Matches.Interval(run.Summary)}, pair wins {run.Summary.PairedWinRate:P0}");
+
+    public static void Promotion(string reference,string otherRef,string mode,int[] counts,int pairs,int seed,int jobs,string output,Budget budget)
+    {
+        var baseline=Matches.Resolve("current",counts[0],mode);
+        var candidate=Matches.Resolve(reference,counts[0],mode);
+        candidate.Validate(baseline.id);
+        if (!LiveBudget(budget,baseline,candidate)) throw new ArgumentException("Use --budget live for promotion.");
+        var used=new HashSet<int>();
+        int hash=reference.LastIndexOf('#');
+        if (hash>=0)
+        {
+            var history=Program.Read<TuningReport>(reference[..hash]);
+            foreach (var match in history.Stages.SelectMany(stage=>stage.Results).SelectMany(run=>run.Pairs)) used.Add(match.Plan.Seed);
+        }
+        var other=counts[0]==2?null:Matches.Resolve(otherRef,counts[0],"weak");
+        var plans=FreshPlans(counts,pairs,seed,used);
+        var final=Matches.Compare("challenger","current",candidate,baseline,other,budget,plans,jobs);
+        var report=new TuningReport(1,baseline.id,"promotion",seed,1,counts,baseline,candidate,
+            new[]{new Stage("final",seed,budget,new[]{final})},false);
+        report=report with { EligibleToApply=Eligible(report) };
+        Print("final",final);
+        Program.Save(report,Path.Combine("ai-tuning",baseline.id),"promotion",output);
+        Console.WriteLine($"eligible to apply={report.EligibleToApply}");
+    }
+
+    static bool LiveBudget(Budget budget,AiPreset incumbent,AiPreset challenger) =>
+        budget.IterationLimit(incumbent)==incumbent.iterations && budget.TimeLimit(incumbent)==incumbent.milliseconds &&
+        budget.IterationLimit(challenger)==challenger.iterations && budget.TimeLimit(challenger)==challenger.milliseconds;
+
+    internal static bool Eligible(TuningReport report)
+    {
+        var final=report.Stages.Last();
+        if (final.Name!="final" || final.Results.Length!=1 || report.Configuration.StartsWith("quick/") ||
+            Program.Equal(report.Challenger,report.Incumbent)) return false;
+        var run=final.Results[0];
+        if (!LiveBudget(final.Budget,report.Incumbent,report.Challenger) || run.Pairs.Length<MinimumFinalPairs) return false;
+        var summary=Matches.Summarize(run.Pairs);
+        return summary.CiLow>0 && summary.PairedWinRate>=.50 &&
+            report.Players.All(count=>run.Pairs.Count(pair=>pair.Plan.Players==count)>=MinimumFinalPairs/report.Players.Length);
+    }
+
+    public static void Apply(string reportPath)
+    {
+        var report=Program.Read<TuningReport>(reportPath);
+        if (report.Version != 1 || report.Stages == null || report.Stages.Length == 0 || !report.EligibleToApply)
+            throw new InvalidDataException("Report is ineligible to apply.");
+        string target=Program.PresetPath(report.Preset);
+        report.Incumbent.Validate(report.Preset);
+        report.Challenger.Validate(report.Preset);
+        int[] expected=report.Challenger.Duel?new[]{2}:new[]{3,4};
+        if (!report.Players.SequenceEqual(expected) || !Eligible(report) ||
+            !(report.Configuration=="promotion" ? new[]{"final"} : new[]{"coarse","rerank","screen","final"})
+                .SequenceEqual(report.Stages.Select(stage=>stage.Name)))
+            throw new InvalidDataException("Report failed preset, budget, coverage or acceptance checks.");
+        var seen=new HashSet<int>();
+        var expectedOthers=report.Stages[0].Results[0].Other;
+        foreach (var stage in report.Stages)
+        {
+            var plans=stage.Results[0].Pairs.Select(pair=>pair.Plan).ToArray();
+            var regenerated=Matches.Plans(expected,plans.Length/expected.Length,new Random(stage.Seed));
+            if (!plans.SequenceEqual(regenerated) || !plans.All(plan=>seen.Add(plan.Seed)))
+                throw new InvalidDataException("Training and validation must use independent reproducible seeds.");
+            foreach (var run in stage.Results)
+            {
+                run.A.Validate(report.Preset);
+                if (!Program.Equal(run.B,report.Incumbent) || run.Budget!=stage.Budget ||
+                    !run.Pairs.Select(pair=>pair.Plan).SequenceEqual(plans))
+                    throw new InvalidDataException("Comparison changed incumbent, seed pairing or budget.");
+                if (expected[0]>2)
+                {
+                    run.Other.Validate(run.Other.Omniscient?"strong-multi":"weak-multi");
+                    if (!Program.Equal(run.Other,expectedOthers)) throw new InvalidDataException("Other seats changed during evaluation.");
+                }
+            }
+        }
+        var finalist=report.Stages.Last().Results.Single();
+        if (!Program.Equal(finalist.A,report.Challenger))
+            throw new InvalidDataException("Challenger does not match the finalist.");
+        foreach (var pair in finalist.Pairs)
+        {
+            Matches.VerifyGame(pair.Plan,pair.Original);
+            Matches.VerifyGame(pair.Plan,pair.Swapped);
+        }
+        // A stable lock file outside Assets lets the preset be atomically
+        // replaced without blocking Unity's read of the previous version.
+        string lockFolder=Path.Combine(Program.Root,"Logs","ai-locks");
+        Directory.CreateDirectory(lockFolder);
+        using var gate=new FileStream(Path.Combine(lockFolder,report.Preset+".lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        if (!Program.Equal(Program.Current(report.Preset),report.Incumbent))
+            throw new InvalidDataException("Current baseline changed after evaluation.");
+        Program.AtomicWrite(target,report.Challenger);
+        Console.WriteLine("Applied: "+target);
+    }
+}

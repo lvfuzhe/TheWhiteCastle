@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "strong-2p",
+  "iterations": 256,
+  "milliseconds": 550,
+  "treeDepth": 22,
+  "rolloutSteps": 28,
+  "exploration": 0.82,
+  "noiseProbability": 0.12,
+  "noiseAmplitude": 0.45,
+  "immediate": 1,
+  "opportunity": 1.12,
+  "nextMoveRisk": 0.51,
+  "nextRoundRisk": 0.3,
+  "opponentSupply": 0.34,
+  "opponentCost": 0.38,
+  "forecast": 0.45
+}

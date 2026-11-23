@@ -94,6 +94,7 @@ namespace WhiteCastle
         }
         RectTransform Modal(string title,Vector2? size=null,string dismissLabel="关闭")
         {
+            CancelAi();
             Clear(overlay);Clear(inspectLayer);
             Box(overlay,"InputBlocker",Vector2.zero,new Vector2(1920,1080),new Color(0,0,0,.72f));
             var dimensions=size??new Vector2(1180,860);
@@ -1825,6 +1826,7 @@ namespace WhiteCastle
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
+            if (Environment.GetCommandLineArgs().Contains("-aiOnly")) { yield return SmokeAiSeats(); yield break; }
             if (Environment.GetCommandLineArgs().Contains("-sceneryWindow"))
             {
                 string windowOutput = Path.Combine(output, "SceneryWindow");

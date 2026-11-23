@@ -7,6 +7,7 @@ namespace WhiteCastle
     public enum Resource { Food, Iron, Pearl, Coin, Seal, Point, Influence, Any }
     public enum Phase { Draft, Playing, RoundEnd, Finished }
     public enum DieColor { Red, Black, White }
+    public enum SeatControl { Human, Strong, Weak }
 
     [Serializable]
     public sealed class Effect
@@ -25,6 +26,7 @@ namespace WhiteCastle
     public sealed class Player
     {
         public string name;
+        public SeatControl control;
         public int[] resources = new int[7];
         // -1: domain; 0: gate; 1..3: first floor; 4..5: second floor; 6: daimyo.
         public int[] courtiers = { -1, -1, -1, -1, -1 };
@@ -37,7 +39,7 @@ namespace WhiteCastle
         public int influenceStamp;
         public Player Copy()
         {
-            return new Player { name = name, resources = (int[])resources.Clone(),
+            return new Player { name = name, control = control, resources = (int[])resources.Clone(),
                 courtiers = (int[])courtiers.Clone(), gardeners = (int[])gardeners.Clone(),
                 warriors = (int[])warriors.Clone(), actionCard = actionCard, startingResource = startingResource,
                 lantern = lantern.Select(x => x.Copy()).ToList(), lanternCards = new List<int>(lanternCards),
@@ -96,6 +98,105 @@ namespace WhiteCastle
         public List<int> roundGardeners = new List<int>();
         public string last = "";
 
+        // Owned by this simulation buffer only. Resetting cursors recycles dice
+        // and effect trees that rules may have removed or moved between lists.
+        List<Die> dicePool;
+        List<Effect> effectPool;
+        int usedDice, usedEffects;
+
+        public static State CreateBuffer(int count)
+        {
+            var buffer = new State {
+                players = new Player[count], order = new int[count],
+                draftResources = new int[count+1], draftActions = new int[count+1],
+                bridge = new List<Die>(15), spaces = new List<Space>(8+3*count),
+                stewardDeck = new List<int>(15), diplomatDeck = new List<int>(12),
+                tasks = new List<Effect>(16), roundGardeners = new List<int>(20),
+                daimyoArrivals = new List<int>(20)
+            };
+            for (int i = 0; i < count; i++)
+                buffer.players[i] = new Player { lantern = new List<Effect>(28), lanternCards = new List<int>(27) };
+            for (int i = 0; i < 8+3*count; i++)
+                buffer.spaces.Add(new Space { dice = new List<Die>(i == 7 ? 15 : 2) });
+            return buffer;
+        }
+
+        public void CopyFrom(State source)
+        {
+            if (ReferenceEquals(this, source)) return;
+            if (dicePool == null) dicePool = new List<Die>(15);
+            if (effectPool == null) effectPool = new List<Effect>(48);
+            version=source.version; random=source.random; phase=source.phase; round=source.round;
+            turn=source.turn; active=source.active; draftIndex=source.draftIndex; stamp=source.stamp;
+            nextDie=source.nextDie; domainBonusMask=source.domainBonusMask; placed=source.placed;
+            rightBridgeMask=source.rightBridgeMask; daimyo=source.daimyo; last=source.last;
+            usedDice=usedEffects=0;
+            Array.Copy(source.order,order,order.Length);
+            Array.Copy(source.rooms,rooms,rooms.Length);
+            Array.Copy(source.roomColors,roomColors,roomColors.Length);
+            Array.Copy(source.well,well,well.Length);
+            Array.Copy(source.gardens,gardens,gardens.Length);
+            Array.Copy(source.yards,yards,yards.Length);
+            Array.Copy(source.favorOwners,favorOwners,favorOwners.Length);
+            if (source.favorPieces?.Length == 3) Array.Copy(source.favorPieces,favorPieces,3);
+            else for (int i=0; i<3; i++) favorPieces[i]=-1;
+            Array.Copy(source.draftResources,draftResources,draftResources.Length);
+            Array.Copy(source.draftActions,draftActions,draftActions.Length);
+            CopyList(stewardDeck,source.stewardDeck); CopyList(diplomatDeck,source.diplomatDeck);
+            CopyList(daimyoArrivals,source.daimyoArrivals); CopyList(roundGardeners,source.roundGardeners);
+            CopyDice(bridge,source.bridge);
+            CopyEffects(tasks,source.tasks);
+            for (int i=0; i<spaces.Count; i++)
+            {
+                var from=source.spaces[i]; var to=spaces[i];
+                to.id=from.id; to.value=from.value; to.owner=from.owner; to.name=from.name;
+                CopyDice(to.dice,from.dice);
+            }
+            for (int i=0; i<players.Length; i++)
+            {
+                var from=source.players[i]; var to=players[i];
+                to.name=from.name; to.control=from.control; to.actionCard=from.actionCard;
+                to.startingResource=from.startingResource; to.influenceStamp=from.influenceStamp;
+                Array.Copy(from.resources,to.resources,to.resources.Length);
+                Array.Copy(from.courtiers,to.courtiers,to.courtiers.Length);
+                Array.Copy(from.gardeners,to.gardeners,to.gardeners.Length);
+                Array.Copy(from.warriors,to.warriors,to.warriors.Length);
+                CopyList(to.lanternCards,from.lanternCards);
+                CopyEffects(to.lantern,from.lantern);
+            }
+        }
+
+        static void CopyList(List<int> target, List<int> source)
+        {
+            target.Clear();
+            if (source != null) target.AddRange(source);
+        }
+
+        void CopyDice(List<Die> target, List<Die> source)
+        {
+            target.Clear();
+            foreach (var from in source)
+            {
+                if (usedDice == dicePool.Count) dicePool.Add(new Die());
+                var to = dicePool[usedDice++];
+                to.id=from.id; to.color=from.color; to.value=from.value;
+                target.Add(to);
+            }
+        }
+
+        void CopyEffects(List<Effect> target, List<Effect> source)
+        {
+            target.Clear();
+            foreach (var from in source)
+            {
+                if (usedEffects == effectPool.Count) effectPool.Add(new Effect());
+                var to = effectPool[usedEffects++];
+                to.kind=from.kind; to.amount=from.amount; to.arg=from.arg;
+                CopyEffects(to.children,from.children);
+                target.Add(to);
+            }
+        }
+
         // Update only when removing a die leaves its opposite end occupied.
         public void UpdateBridgeSide(IEnumerable<Die> previousBridge, int color)
         {
@@ -111,6 +212,7 @@ namespace WhiteCastle
         public State Copy()
         {
             var copy = (State)MemberwiseClone();
+            copy.dicePool=null; copy.effectPool=null; copy.usedDice=copy.usedEffects=0;
             copy.players = players.Select(x => x.Copy()).ToArray(); copy.order = (int[])order.Clone();
             copy.bridge = bridge.Select(x => x.Copy()).ToList(); copy.spaces = spaces.Select(x => x.Copy()).ToList();
             copy.stewardDeck = new List<int>(stewardDeck); copy.diplomatDeck = new List<int>(diplomatDeck);

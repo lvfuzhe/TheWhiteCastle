@@ -20,6 +20,7 @@ Builds/
 .gradle/
 local.properties
 tests/**/bin/
+tools/WhiteCastle.Ai/bin/
 tests/**/obj/
 tools/*-contact.jpg
 tools/rules-*.html

@@ -1,0 +1,53 @@
+# 姬路城 AI 搜索与评测
+
+首页先选 2、3 或 4 人，再为每个席位填写姓名并选择「玩家」「强」或「弱」。姓名和控制类型随对局保存，旧存档缺少控制类型时按玩家席处理。AI 搜索在后台运行，设置、撤销、切换对局和应用暂停会取消待完成的搜索。提交走法时，主线程会再检查对局实例、历史帧、席位、阶段和当前合法走法。
+
+弱档保留已公开的版图、起始组合、个人卡牌、已获得的灯笼和当前骰子。剩余城堡牌按牌种归一化顺序，每次迭代重新洗牌并采样后续骰子的随机状态。补牌和掷骰是弱档的扩树边界，之后从新揭示的信息继续 rollout。强档的快照保留真实剩余牌序和随机状态，未来会发生的事件由模拟中的实际走法触发。
+
+四套 JSON 预设位于 `assets/Resources/AI/`。启发式估计用资源变化、即时得分、预期园丁收益和武士乘数等信息为行动排序，另扣除低现金、高溢出和过季印章不足的预期损失。下一轮用公开资源余量近似风险。强档估计已知补牌和下一轮骰面的价值，双人档独立估计当前走法压缩对手选择并增加其落骰成本的程度。截断局面用各席与领先对手的估值分差计算收益。到达终局后，直接按游戏计分和最终行动顺序判胜负，因此同分仍有顺位，合法终局没有并列冠军。
+
+## 运行命令
+
+在仓库根目录运行，工具使用 .NET 8。固定次数报告可重放走法和分数。实战预算的截止时间受机器速度和负载影响，报告会记录每一步实际完成的迭代数。
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- check
+dotnet run --project tools/WhiteCastle.Ai -c Release -- match --players all --pairs 2 --iterations 4 --seed 27651
+dotnet run --project tools/WhiteCastle.Ai -c Release -- match --players 2 --pairs 1 --budget live --seed 71039
+
+dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate quick --mode weak --players 2 --seed 17391 --once --no-apply --output Logs/ai-integration/weak-2.json
+dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --mode weak --players 2 --preset current --preset 'Logs/ai-integration/weak-2.json#challenger' --pairs 2 --iterations 4 --seed 39315 --output Logs/ai-integration/preset.json
+dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --replay Logs/ai-integration/preset.json
+```
+
+`match` 支持 `--players 2|3|4|multi|all`。每个种子打两局，交换参评方案所在的两个座位。同一人数的多对比赛轮换参评座位。多人局其余席位默认使用当前 `weak-multi`，可用 `--others strong` 或指定完整预设。报告保存每局命令、座次、排名、分数、每步耗时和迭代数，以及配对平均分差、近似 95% 区间和全桌第一名份额。份额数组依次表示参评 A、B，以及按座号排列的其余席位。单对样本的区间留空。
+
+`preset-match` 接受两个或三个 `--preset`，值可以是 `current`、当前档位名、独立预设路径，或训练报告路径后附 `#challenger`、`#incumbent`。`--budget fixed` 以相同的固定迭代数比较，`--budget live` 默认使用各预设自己的迭代和时间上限。可用 `--iterations`、`--milliseconds` 覆盖预算，`--milliseconds 0` 表示不限时间。用 `--output` 指定报告路径。
+
+## 独立训练与应用
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate standard --mode strong --players 2 --rounds 4 --jobs 2
+dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate deep --mode weak --players multi --once --no-apply --seed 317843 --jobs 2
+dotnet run --project tools/WhiteCastle.Ai -c Release -- apply path/to/eligible-report.json
+```
+
+`--mode weak|strong` 与 `--players 2|multi` 指定唯一预设。每轮调整一组参数，依次轮换估值、风险、搜索、预判及对手估值中适用的组。高斯过程用已评测的配对分差拟合结果，再以期望改进挑选候选。同阶段共用种子和换座计划，粗筛、复排、预筛和终测使用独立种子。终测使用该档游戏内预算，三人和四人都参加多人档终测。
+
+每轮先写入 JSON，再读取 `EligibleToApply`。默认换新种子继续，首个达标报告会触发 `apply` 并退出。`--once`、`--rounds N` 和 `--no-apply` 可限制迭代或只保留报告。快速试跑用于验证流程。正式应用要求至少 48 对实战预算对局、配对分差区间下界大于 0、配对胜率至少 50%，多人档每种人数至少 24 对。手动 `apply` 会复算门槛、用规则重播终测结果，并在文件锁内验证当前基线后原子替换对应预设。
+
+对历史候选做正式的新种子终测时，可用 `preset-match --preset current --preset '报告.json#challenger' --mode strong --players 2 --pairs 48 --budget live --promotion-report --seed 317843`。得到达标报告后可手动应用，并按仓库约定构建新版。
+
+## 本次验证
+
+测试使用 `Logs/ai-integration/` 保存最小运行结果。其中的四份 `weak-2.json`、`weak-multi.json`、`strong-2.json`、`strong-multi.json` 均跑完四阶段，试跑报告均为 `EligibleToApply=false`。初始预设随游戏发布，试跑分差不能确定哪套预设有稳定优势。
+
+| 路径 | 结果 |
+| --- | --- |
+| `Logs/ai-integration/check.txt` | 370 次规则和走法比对，6 次掷骰、3 次补牌随机状态复位，弱档对隐藏顺序独立，快照隔离、终局同分和取消测试通过。本机 .NET 预热后 20,000 次 `CopyFrom` 平均 3.37 μs，共分配 0 B。 |
+| `Logs/ai-integration/fixed.json` | 每种人数各 2 对，固定每步最多 4 次搜索。强档对弱档在 2、3、4 人桌的配对平均分差分别为 −2.00、+3.00、+3.25 分，三个区间均跨过 0。 |
+| `Logs/ai-integration/live.json` | 双人实战预算换座 1 对，报告记录实测耗时和每步迭代。 |
+| `Logs/ai-integration/preset.json` 和 `preset-replay.json` | 当前弱双人与历史候选换座 2 对。复跑的 4 局走法与分数相同。 |
+| `Logs/ai-integration/apply-rejected.txt` | 拒绝未达标报告，预设 SHA-256 校验一致。 |
+| `Builds/Validation/ai-seats.log` | Windows 强、弱、玩家混合席位、设置暂停后台出手、对局移交和存档往返验证通过。 |
+| `Builds/Validation/player-smoke.log` | 全界面烟测停在按钮滚动视口的抗锯齿裁切断言。 |

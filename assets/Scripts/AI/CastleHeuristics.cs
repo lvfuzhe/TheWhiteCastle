@@ -1,0 +1,361 @@
+using System;
+using System.Linq;
+
+namespace WhiteCastle
+{
+    internal sealed class CastleHeuristics
+    {
+        static readonly Effect[] Starts = Enumerable.Range(1,9).Select(Catalog.Starting).ToArray();
+        static readonly Effect[] Gardens = Enumerable.Range(1,10).Select(Catalog.Garden).ToArray();
+        static readonly Effect[] Yards = Enumerable.Range(0,16).Select(Catalog.Yard).ToArray();
+        static readonly Effect[][] Favors = Enumerable.Range(1,9).Select(Catalog.Favors).ToArray();
+        static readonly Resource[] Well = { Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron };
+        readonly Rules rules;
+        readonly AiPreset weights;
+        readonly Score scratch = new Score();
+        readonly double[] position;
+        State S => rules.State;
+
+        internal CastleHeuristics(Rules rules, AiPreset weights, int count)
+        {
+            this.rules = rules;
+            this.weights = weights;
+            position = new double[count];
+        }
+
+        public double MoveValue(CastleMove move)
+        {
+            var p = rules.Current;
+            int a = move.First, b = move.Second;
+            Effect task = S.tasks.Count == 0 ? null : S.tasks[0];
+            double gain = 0, opportunity = 0, risk = 0, futureRisk = 0, forecast = 0, opponent = 0;
+            if (move.Is("confirm")) return .20;
+            if (move.Is("skip") || move.Is("stop") || move.Is("skip-effect")) return -.35;
+            if (move.Is("draft"))
+            {
+                gain = Reward(Starts[S.draftResources[a]-1], p);
+                opportunity = .6 + .35 * Reward(Catalog.Cards[S.draftActions[a]].rows[0], p);
+            }
+            else if (move.Is("place"))
+            {
+                Die die = null;
+                foreach (var onBridge in S.bridge) if (onBridge.id == a) { die = onBridge; break; }
+                var space = S.spaces[b];
+                int coins = rules.Difference(die, space);
+                gain = coins * Unit(p, Resource.Coin) + Destination(p, die.color, b);
+                if (rules.IsLow(die)) gain += Lantern(p);
+                double exposure = S.players.Length == 2 ? 1 : .8;
+                risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
+                futureRisk = Risk(p, p.Get(Resource.Coin)+coins, true);
+                opportunity = coins > 0 && p.Get(Resource.Coin) < 5 ? .35*coins : 0;
+                if (weights.Duel) opponent = OpponentValue(die, space);
+            }
+            else if (move.Is("trade"))
+            {
+                gain = Unit(p,(Resource)a) - (a == 3 ? 1 : 2)*Unit(p,Resource.Seal);
+                if (a == 3 && p.Get(Resource.Coin) == 0) opportunity = .55;
+                if (a == 2 && p.Get(Resource.Pearl) == 1 && Count(p.courtiers) > 0) opportunity = .75;
+                risk = p.Get(Resource.Influence) >= 5 && p.Get(Resource.Influence) < Rules.LastInfluenceSpace ? .4 : .1;
+            }
+            else if (move.Is("climb"))
+            {
+                int levels = Rules.Floor(b) - Rules.Floor(p.courtiers[a]);
+                gain = Rules.CourtierPoints(b) - Rules.CourtierPoints(p.courtiers[a]) -
+                    (levels == 1 ? 2 : 5)*Unit(p,Resource.Pearl);
+                if (p.courtiers[a] == 0) gain += WarriorMultiplier(p);
+                opportunity = b == 6 ? Lantern(p) + (move.Third < 0 ? 0 : Reward(Favors[S.daimyo-1][move.Third],p))
+                    : .9 + .4*Reward(Catalog.Cards[S.rooms[b-1]].rows[0], p);
+                if (weights.Omniscient && b != 6) forecast = RefillValue(p,b-1);
+            }
+            else if (move.Is("audience"))
+            {
+                gain = 1 - 2*Unit(p,Resource.Coin);
+                opportunity = 1.1 + Math.Min(3,p.Get(Resource.Pearl))*.35 + WarriorMultiplier(p)*.35;
+            }
+            else if (move.Is("garden"))
+            {
+                int card = S.gardens[a]-1;
+                gain = Catalog.GardenPoints[card] + Reward(Gardens[card],p) - Catalog.GardenCost[card]*Unit(p,Resource.Food);
+                opportunity = (3-S.round)*.55*Reward(Gardens[card],p);
+            }
+            else if (move.Is("yard"))
+            {
+                int yard = Math.Min(a,2);
+                gain = Reward(Yards[S.yards[a]],p);
+                if (task.kind == "warrior")
+                {
+                    int castle = Count(p.courtiers,1);
+                    gain += castle*(yard == 2 ? 2 : 1) - Rules.YardCost(yard)*Unit(p,Resource.Iron);
+                    opportunity = .4*(3-S.round)*(yard+1);
+                    if (yard != 2) gain -= Reward(Yards[S.yards[a]],p);
+                }
+            }
+            else if (move.Is("resource")) gain = Unit(p,(Resource)a) + (p.resources[a] == 1 ? .25 : 0);
+            else if (move.Is("claim-seals")) gain = Math.Min(task.amount,5-p.Get(Resource.Seal))*Unit(p,Resource.Seal)+.1;
+            else if (move.Is("cross"))
+            {
+                int influence = p.Get(Resource.Influence);
+                gain = Influence(influence, task.amount) - Rules.InfluenceCrossingCost(influence)*Unit(p,Resource.Seal);
+                opportunity = .4;
+            }
+            else if (move.Is("domain")) gain = Destination(p,a,8+S.active*3+a);
+            else if (move.Is("favor")) gain = Reward(Favors[S.daimyo-1][a],p);
+            else if (move.Is("light"))
+                gain = Reward(Catalog.Cards[task.arg > 0 ? task.arg : p.actionCard].rows[a],p);
+            else if (move.Is("card-row"))
+            {
+                foreach (var row in task.children) if (row.amount == a) gain = Reward(row.children[0],p);
+            }
+            else if (move.Is("tile") || move.Is("effect-tile"))
+            {
+                bool compound = move.Is("effect-tile");
+                var source = compound ? task.children[a] : task;
+                gain = Reward(Catalog.Cards[S.rooms[compound ? b : a]].rows[compound ? move.Third : b],p);
+                if (source.kind == "pay") gain -= source.amount*Unit(p,(Resource)source.arg);
+            }
+            else if (move.Is("round-garden")) gain = Reward(Gardens[S.gardens[a]-1],p);
+            else if (move.Is("effect") || move.Is("pay-effect"))
+                gain = Reward(task.kind == "round-gardens" ? Gardens[S.gardens[task.children[a].arg]-1] : task.children[a],p);
+            else if (move.Is("pay")) gain = Reward(task,p);
+            else if (move.Is("principal"))
+                gain = Principal(move.Id == "principal:courtier" ? "courtier" :
+                    move.Id == "principal:gardener" ? "gardener" : "warrior",p);
+            return weights.immediate*gain + weights.opportunity*opportunity -
+                weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast + opponent;
+        }
+
+        public void Evaluate(double[] utilities)
+        {
+            int count = S.players.Length;
+            for (int seat = 0; seat < count; seat++)
+            {
+                rules.ScorePlayer(seat,scratch);
+                var p = S.players[seat];
+                int coins = p.Get(Resource.Coin);
+                position[seat] = scratch.total;
+                if (S.phase == Phase.Finished)
+                {
+                    // The final order breaks equal scores. No tied winners are
+                    // possible in a valid state under the game's scoring rules.
+                    position[seat] -= Array.IndexOf(S.order,seat)*.125;
+                    continue;
+                }
+                double turns = 3*(4-S.round) - (S.phase == Phase.Draft ? 0 : S.turn/(double)count);
+                double resources = 0;
+                for (int i = 0; i <= (int)Resource.Seal; i++)
+                    resources += Math.Min(p.resources[i], i == 3 ? 9 : 6)*Unit(p,(Resource)i);
+                position[seat] += weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
+                    turns*(.20*Lantern(p) + .28*Count(p.gardeners) + .14*Count(p.courtiers) +
+                    .10*WarriorMultiplier(p) + .06*p.Get(Resource.Influence))) -
+                    weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
+                if (weights.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
+                if (weights.Duel)
+                    position[seat] += weights.opponentSupply*.2*PublicSupply(p, -1, -1) -
+                        weights.opponentCost*.25*Risk(p,coins,false);
+                if (seat == S.active && S.tasks.Count > 0)
+                    position[seat] += .28*Math.Max(0,Reward(S.tasks[0],p));
+            }
+            for (int seat = 0; seat < count; seat++)
+            {
+                double leader = double.NegativeInfinity;
+                for (int opponent = 0; opponent < count; opponent++)
+                    if (opponent != seat) leader = Math.Max(leader,position[opponent]);
+                double margin = position[seat] - leader;
+                utilities[seat] = S.phase == Phase.Finished ? Math.Sign(margin) : margin/(10+Math.Abs(margin));
+            }
+        }
+
+        // The game's deductions are costs, lost opportunities and wasted capped
+        // resources. There is no generic negative-VP penalty track.
+        double Risk(Player p, int coins, bool nextRound)
+        {
+            if (nextRound && S.round == 3) return 0;
+            double reserve = nextRound ? 3 : 2;
+            int influence = p.Get(Resource.Influence);
+            double stop = influence >= 14 ? 3 : influence >= 10 ? 2 : influence >= 5 ? 1 : 0;
+            double liquidity = Math.Max(0,reserve-coins);
+            double overflow = Math.Max(0,p.Get(Resource.Seal)-3)*.18;
+            for (int r = 0; r < 3; r++) overflow += Math.Max(0,p.resources[r]-5)*.10;
+            return liquidity + (influence == Rules.LastInfluenceSpace ? 0 : .25*Math.Max(0, stop-p.Get(Resource.Seal))) + overflow;
+        }
+
+        double OpponentValue(Die removed, Space occupied)
+        {
+            var other = S.players[1-S.active];
+            double before = PublicSupply(other,-1,-1,out int costBefore);
+            double after = PublicSupply(other,removed.id,occupied.id,out int costAfter);
+            return weights.opponentSupply*(before-after) + weights.opponentCost*
+                (costAfter-costBefore);
+        }
+
+        double PublicSupply(Player p, int removed, int occupied) => PublicSupply(p,removed,occupied,out _);
+
+        double PublicSupply(Player p, int removed, int occupied, out int bestCost)
+        {
+            // Exposed low/high faces are enough to approximate the next seat's
+            // best return. The newly exposed endpoint is included after removal.
+            double best = double.NegativeInfinity;
+            int costOfBest = 0;
+            void Consider(double value,int cost)
+            {
+                if (value < best || (value == best && Math.Max(0,cost) >= costOfBest)) return;
+                best=value; costOfBest=Math.Max(0,cost);
+            }
+            for (int color = 0; color < 3; color++)
+            {
+                int low = 7, high = 0;
+                foreach (var die in S.bridge)
+                    if (die.color == color && die.id != removed) { low = Math.Min(low,die.value); high = Math.Max(high,die.value); }
+                if (high == 0) continue;
+                Consider((high-1)*.3 + .45,1-high);
+                for (int room = 0; room < S.rooms.Length; room++)
+                {
+                    if (room == occupied || S.rooms[room] == 0 || S.spaces[room].dice.Count != 0) continue;
+                    int cost = S.spaces[room].value-high;
+                    if (cost <= p.Get(Resource.Coin))
+                        Consider(Destination(p,color,room)-cost*.36,cost);
+                }
+                for (int outside = 5; outside <= 6; outside++)
+                    if (outside != occupied && S.spaces[outside].dice.Count == 0 && 5-high <= p.Get(Resource.Coin))
+                        Consider(Destination(p,color,outside) - (5-high)*.36,5-high);
+            }
+            bestCost=costOfBest;
+            return double.IsNegativeInfinity(best) ? 0 : best;
+        }
+
+        // Read only already committed information, and weight it by a plausible
+        // opportunity to use it. Do not mutate the simulated RNG to forecast.
+        double KnownSupply(Player p)
+        {
+            double value = 0;
+            if (Count(p.courtiers) > 0 && p.Get(Resource.Pearl) >= 2)
+                value += .25*(RefillValue(p,0)+RefillValue(p,3));
+            if (S.round < 3)
+            {
+                uint random = S.random;
+                for (int color = 0; color < 3; color++)
+                {
+                    int high = 0;
+                    for (int i = 0; i <= S.players.Length; i++) high = Math.Max(high,1+Rules.Next(ref random,6));
+                    value += .14*Math.Min(3,Math.Max(0,high+p.Get(Resource.Coin)-6));
+                }
+            }
+            return value;
+        }
+
+        double RefillValue(Player p, int room)
+        {
+            var deck = room < 3 ? S.stewardDeck : S.diplomatDeck;
+            if (deck.Count == 0) return 0;
+            var card = Catalog.Cards[deck[0]];
+            double best = 0;
+            foreach (var effect in card.rows) best = Math.Max(best,Reward(effect,p));
+            return best*.3;
+        }
+
+        double Destination(Player p, int color, int space)
+        {
+            if (space < 5)
+            {
+                if (S.rooms[space] == 0) return 0;
+                var card = Catalog.Cards[S.rooms[space]];
+                int tile = space < 3 ? space*3 : 9+(space-3)*2;
+                double sum = 0;
+                for (int r = 0; r < card.rows.Length; r++)
+                    if (S.roomColors[tile+r] == color) sum += Reward(card.rows[r],p);
+                return sum;
+            }
+            if (space < 7) return Math.Max(Principal("courtier",p), Principal(space == 5 ? "gardener" : "warrior",p));
+            if (space == 7) return WellValue(p);
+            int[] members = color == 0 ? p.courtiers : color == 1 ? p.gardeners : p.warriors;
+            double result = (1 + Math.Min(2,Count(members)))*Unit(p,(Resource)color);
+            if (p.actionCard != 0)
+            {
+                var card = Catalog.Cards[p.actionCard];
+                int row = card.rows.Length == 1 ? 0 : card.rows.Length == 3 ? color :
+                    card.id <= 208 ? (color == 0 ? 0 : 1) : (color < 2 ? 0 : 1);
+                result += Reward(card.rows[row],p);
+            }
+            return result;
+        }
+
+        double Reward(Effect effect, Player p)
+        {
+            switch (effect.kind)
+            {
+                case "gain":
+                    var resource = (Resource)effect.arg;
+                    if (resource == Resource.Influence) return Influence(p.Get(resource),effect.amount);
+                    if (resource == Resource.Any) return effect.amount*.72;
+                    int cap = resource <= Resource.Pearl ? 7 : resource == Resource.Seal ? 5 : int.MaxValue;
+                    return Math.Min(effect.amount,cap-p.Get(resource))*Unit(p,resource);
+                case "pay":
+                    return p.resources[effect.arg] < effect.amount ? 0 :
+                        Math.Max(0,Reward(effect.children[0],p)-effect.amount*Unit(p,(Resource)effect.arg));
+                case "all": case "sequence": case "order": case "card-actions": case "card-row":
+                    double sum = 0;
+                    foreach (var child in effect.children) sum += Reward(child,p);
+                    return sum;
+                case "influence": return Influence(p.Get(Resource.Influence),effect.amount);
+                case "lantern": return Lantern(p);
+                case "well": return WellValue(p);
+                case "garden-repeat": return Reward(Gardens[S.gardens[effect.arg]-1],p);
+                case "courtier": case "audience": case "climb": case "gardener": case "warrior":
+                    return Principal(effect.kind,p);
+                case "domain": case "tile-color": return S.domainBonusMask == State.AllDomainBonusColumns ? 0 : 2.1;
+                case "tile-red": case "tile-black": case "tile-white": case "tile-any": case "tile-light": return 1.8;
+                case "principal-choice": return Math.Max(Principal("courtier",p),Principal(effect.amount == 0 ? "gardener" : "warrior",p));
+                default: return 0;
+            }
+        }
+
+        double Principal(string kind, Player p)
+        {
+            if (kind == "gardener")
+            {
+                if (Count(p.gardeners) == 5) return 0;
+                double best = 0;
+                for (int i = 0; i < 6; i++)
+                {
+                    int card = S.gardens[i]-1, cost = Catalog.GardenCost[card];
+                    if (p.Get(Resource.Food) >= cost && Array.IndexOf(p.gardeners,i) < 0)
+                        best = Math.Max(best,Catalog.GardenPoints[card]-cost*Unit(p,Resource.Food)+1);
+                }
+                return best;
+            }
+            if (kind == "warrior")
+                return Count(p.warriors) == 5 || p.Get(Resource.Iron) == 0 ? 0 :
+                    .65 + Count(p.courtiers,1)*(p.Get(Resource.Iron) >= 5 ? 1.5 : .8);
+            double audience = Count(p.courtiers) < 5 && p.Get(Resource.Coin) >= 2 ? 1.25 : 0;
+            double climb = Array.Exists(p.courtiers,room => room >= 0 && room < 6) && p.Get(Resource.Pearl) >= 2
+                ? 1.5 + .6*WarriorMultiplier(p) : 0;
+            return kind == "audience" ? audience : kind == "climb" ? climb : audience + climb;
+        }
+
+        double Lantern(Player p)
+        {
+            double value = 0;
+            foreach (var effect in p.lantern) value += Reward(effect,p);
+            return value;
+        }
+        double WellValue(Player p) => Unit(p,Resource.Seal) + Unit(p,Well[S.well[0]]) + Unit(p,Well[S.well[1]]);
+        static double Unit(Player p, Resource r)
+        {
+            if (r == Resource.Point) return 1;
+            if (r == Resource.Any) return .75;
+            int amount = p.Get(r);
+            if (r == Resource.Coin) return amount < 4 ? .67 : amount < 8 ? .38 : .18;
+            if (r == Resource.Seal) return amount < 3 ? .73 : .44;
+            return amount < 3 ? .85 : amount < 6 ? .64 : .36;
+        }
+        static double Influence(int current, int amount) =>
+            Rules.InfluencePoints(Math.Min(Rules.LastInfluenceSpace,current+amount))-Rules.InfluencePoints(current) + .24*amount;
+        static int Count(int[] positions, int minimum = 0)
+        {
+            int count = 0;
+            foreach (int spot in positions) if (spot >= minimum) count++;
+            return count;
+        }
+        static int WarriorMultiplier(Player p) => Count(p.warriors) + Count(p.warriors,2);
+    }
+}

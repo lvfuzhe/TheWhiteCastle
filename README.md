@@ -66,4 +66,4 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 | `assets/Editor/WhiteCastleProject.cs` | 场景、导入设置、原生验证与构建 |
 | `tests/WhiteCastle.Rules.Tests/` | .NET 8 回归测试与 240 局完整模拟 |
 
-规则映射、存档位置、测试范围见 [实现说明](docs/IMPLEMENTATION.md)。
+规则映射、存档位置、测试范围见 [实现说明](docs/IMPLEMENTATION.md)。AI 席位与调参命令见 [AI 搜索与评测](docs/AI.md)。
