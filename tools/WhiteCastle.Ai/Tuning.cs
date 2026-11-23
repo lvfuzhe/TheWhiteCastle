@@ -9,7 +9,8 @@ sealed record TuningReport(int Version,string Preset,string Configuration,int Se
 static class Tuning
 {
     const int MinimumFinalPairs = 48;
-    internal const int ReportVersion = 4;
+    const int PreviousReportVersion = 4;
+    internal const int ReportVersion = 5;
     sealed record Schedule(int Candidates,int Rerank,int CoarsePairs,int RerankPairs,int ScreenPairs,int FinalPairs);
     sealed record Parameter(string Field,double Minimum,double Maximum,int GameRound = 0)
     {
@@ -212,7 +213,8 @@ static class Tuning
     }
 
     internal static IEnumerable<Comparison> Rank(IEnumerable<Comparison> runs) =>
-        runs.OrderByDescending(run=>run.Summary.PairedReward).ThenByDescending(run=>run.Summary.MeanDifference);
+        runs.OrderByDescending(run=>run.Summary.PairedReward)
+            .ThenByDescending(run=>run.A.Duel ? run.Summary.MeanDifference : 0);
 
     static Stage RunStage(string name,int[] counts,int pairs,Random random,Budget budget,
         IEnumerable<Comparison> incoming,AiPreset baseline,AiPreset other,int jobs,HashSet<int> used)
@@ -255,7 +257,7 @@ static class Tuning
         Console.WriteLine($"{stage,-6} {run.A.id} {run.NameA} {run.Summary.Pairs} pairs: "+
             $"titles {run.Summary.FirstPlaceShare[0]:P1}/{run.Summary.FirstPlaceShare[1]:P1}, paired win {run.Summary.PairedWinRate:P1} {Matches.WinPairInterval(run.Summary)}, "+
             $"mixed reward {run.Summary.PairedReward:P1} {Matches.PairInterval(run.Summary)}, "+
-            $"score margin {run.Summary.MeanDifference:+0.00;-0.00;0} {Matches.Interval(run.Summary)}");
+            $"A-B score margin {run.Summary.MeanDifference:+0.00;-0.00;0} {Matches.Interval(run.Summary)}");
 
     public static void Promotion(string reference,string otherRef,string mode,int[] counts,int pairs,int seed,int jobs,string output,Budget budget)
     {
@@ -300,7 +302,8 @@ static class Tuning
     public static void Apply(string reportPath)
     {
         var report=Program.Read<TuningReport>(reportPath);
-        if (report.Version != ReportVersion)
+        bool previousDuelReport=report.Version==PreviousReportVersion && (report.Preset is "weak-2p" or "strong-2p");
+        if (report.Version != ReportVersion && !previousDuelReport)
             throw new InvalidDataException("Retest the candidate with the current evaluator before applying it.");
         if (report.Stages == null || report.Stages.Length == 0 || !report.EligibleToApply)
             throw new InvalidDataException("Report is ineligible to apply.");

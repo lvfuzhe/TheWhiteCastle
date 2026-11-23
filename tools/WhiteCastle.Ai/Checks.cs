@@ -85,9 +85,15 @@ static class Checks
             Require(exercisedChance,"The match did not cover the chance boundary.");
             var utility=new double[count];
             full.Evaluate(utility);
-            int winnerSeat=live.Scores()[0].player;
+            var ranking=live.Scores();
+            int winnerSeat=ranking[0].player;
             Require(utility[winnerSeat]>0 && utility[winnerSeat]==utility.Max() &&
                 utility.Count(value=>value==utility.Max())==1,"Incorrect terminal ranking.");
+            int lead=ranking[0].total-ranking[1].total;
+            double winnerReward=.25+.75*Math.Tanh(lead/12.0);
+            Require(utility[winnerSeat]==winnerReward &&
+                ranking.Skip(1).All(score=>utility[score.player]==(count==2 ? -winnerReward : -.25)),
+                "Terminal rewards did not use the champion's lead and the configured loss reward.");
 
             var position=Rules.NewGame(count,20021+count).State;
             var changed=position.Copy();
@@ -195,6 +201,15 @@ static class Checks
         tied.order=new[]{1,0}; with.State.CopyFrom(tied); with.Evaluate(a);
         Require(a[1]==.25 && a[0]==-.25 && new Rules(tied).Scores()[0].player==1,
             "Final order must affect the outcome without changing the score margin.");
+        var multiplayerTie=Rules.NewGame(4,38).State;
+        multiplayerTie.phase=Phase.Finished;
+        multiplayerTie.order=new[]{2,1,3,0};
+        var table=new CastleSimulation(4,Program.Current("weak-multi"));
+        var tableUtilities=new double[4];
+        table.State.CopyFrom(multiplayerTie);
+        table.Evaluate(tableUtilities);
+        Require(tableUtilities.SequenceEqual(new[]{-.25,-.25,.25,-.25}),
+            "Only the champion should earn a win reward when the whole table ties on points.");
     }
 
     static void VerifyRoundWeights()
@@ -270,13 +285,21 @@ static class Checks
     {
         var plan=new MatchPlan(3,12,0,1);
         var a=new GameResult(new[]{9,5,10},new[]{0,1,2},new[]{2,0,1},Array.Empty<Turn>());
-        var b=new GameResult(new[]{7,8,8},new[]{0,1,2},new[]{1,2,0},Array.Empty<Turn>());
+        var b=new GameResult(new[]{7,9,8},new[]{0,1,2},new[]{1,2,0},Array.Empty<Turn>());
         var stats=Matches.Summarize(new[]{new PairResult(plan,a,b)});
-        double expectedReward=.5+(.25+.75*(Math.Tanh(4.0/12)+Math.Tanh(1.0/12)))/4;
-        Require(stats.MeanDifference==2.5 && stats.WinsA==2 && stats.Draws==0 && stats.CiLow==null &&
+        double expectedReward=.5+(.25+.75*Math.Tanh(1.0/12))/4;
+        Require(stats.MeanDifference==3 && stats.WinsA==2 && stats.Draws==0 && stats.CiLow==null &&
             stats.FirstPlaceShare.SequenceEqual(new[]{.5,0,.5}) && stats.PairedWinRate==.75 && stats.PairWinRateLow==null &&
             Math.Abs(stats.PairedReward-expectedReward)<1e-9 &&
             stats.PairRewardLow==null,"The mixed reward or summary is invalid.");
+        var reversed=Matches.Summarize(new[]{new PairResult(plan,b,a)});
+        Require(Math.Abs(reversed.PairedReward-(1-expectedReward))<1e-9,"A B title must use the same runner-up margin with the opposite sign.");
+        var otherChampion=Matches.Summarize(new[]{new PairResult(plan,a,a)});
+        Require(otherChampion.PairedReward==.5,"A title for another seat must give a neutral comparison.");
+        var preset=Program.Current("weak-multi");
+        var tied=new Comparison("first","current",preset,preset,preset,new Budget(4,0),Array.Empty<PairResult>(),otherChampion);
+        var biggerHeadToHeadMargin=tied with { NameA="second", Summary=otherChampion with { MeanDifference=12 } };
+        Require(Tuning.Rank(new[]{tied,biggerHeadToHeadMargin}).First()==tied,"Multiplayer ranking must use championship rewards.");
         var observations=new[]{(new[]{.2},1.0),(new[]{.8},-1.0)};
         var proposal=GaussianProposal.Next(observations,1,new Random(2));
         Require(proposal[0]>=0 && proposal[0]<=1,"Invalid Gaussian-process proposal.");

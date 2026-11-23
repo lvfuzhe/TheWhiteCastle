@@ -27,7 +27,7 @@ sealed record MatchReport(int Version,int Seed,Comparison[] Comparisons);
 
 static class Matches
 {
-    const int ReportVersion=3;
+    const int ReportVersion=4;
 
     public static MatchPlan[] Plans(int[] counts,int pairs,Random seeds)
     {
@@ -103,7 +103,13 @@ static class Matches
             int winner=game.Ranking[0];
             int outcome=winner==a ? 1 : winner==b ? -1 : 0;
             int margin=game.Scores[a]-game.Scores[b];
-            utility=CastleHeuristics.HybridUtility(outcome,margin);
+            int rewardMargin=margin;
+            if (game.Ranking.Length>2)
+            {
+                int runnerUp=game.Ranking[1];
+                rewardMargin=outcome*(game.Scores[winner]-game.Scores[runnerUp]);
+            }
+            utility=CastleHeuristics.HybridUtility(outcome,rewardMargin);
             int bucket=winner==a ? 0 : winner==b ? 1 : 2+Enumerable.Range(0,winner).Count(seat=>seat!=a && seat!=b);
             firstPlace[bucket]++;
             foreach (var turn in game.Turns)
@@ -169,7 +175,7 @@ static class Matches
         if (replay != null)
         {
             var prior=Program.Read<MatchReport>(replay);
-            if (prior.Version is not (1 or 2 or ReportVersion))
+            if (prior.Version is not (1 or 2 or 3 or ReportVersion))
                 throw new ArgumentException("Unsupported match report version.");
             var rerun=prior.Comparisons.Select(run=>Compare(run.NameA,run.NameB,run.A,run.B,run.Other,
                 run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray(),jobs)).ToArray();
@@ -248,7 +254,7 @@ static class Matches
             var s=run.Summary;
             Console.WriteLine($"{run.Pairs[0].Plan.Players}p {run.NameA} vs {run.NameB}: {s.WinsA}/{s.WinsB}/{s.Draws} W/L/D, "+
                 $"paired win {s.PairedWinRate:P1} {WinPairInterval(s)}, mixed reward {s.PairedReward:P1} {PairInterval(s)}, "+
-                $"pair margin {s.MeanDifference:+0.00;-0.00;0} {Interval(s)}, "+
+                $"A-B pair margin {s.MeanDifference:+0.00;-0.00;0} {Interval(s)}, "+
                 $"{s.MsPerMoveA:F2}/{s.MsPerMoveB:F2} ms/step, first share [{string.Join(",",s.FirstPlaceShare.Select(value=>value.ToString("P0")))}]");
         }
         Program.Save(report,"ai-matches","match",output);

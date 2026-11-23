@@ -161,6 +161,11 @@ namespace WhiteCastle
             }
             for (int seat = 0; seat < count; seat++)
             {
+                if (finished && count > 2 && seat != winner)
+                {
+                    utilities[seat] = HybridUtility(-1, 0);
+                    continue;
+                }
                 double leader = double.NegativeInfinity;
                 for (int opponent = 0; opponent < count; opponent++)
                     if (opponent != seat) leader = Math.Max(leader,position[opponent]);
