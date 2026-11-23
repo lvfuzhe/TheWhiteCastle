@@ -56,11 +56,15 @@ namespace WhiteCastle
                     if(!File.Exists(candidate)) continue;
                     if(new FileInfo(candidate).Length>64*1024*1024) throw new InvalidDataException("存档过大");
                     var match=JsonUtility.FromJson<Match>(File.ReadAllText(candidate,Encoding.UTF8));
-                    if (match?.frames?.Any(frame => frame?.state != null && frame.state.version != State.CurrentVersion) == true)
+                    if (match?.frames?.Any(frame => frame?.state != null && frame.state.version != State.CurrentVersion &&
+                        frame.state.version != State.LegacyDiceVersion) == true)
                     {
                         Error = null;
                         continue;
                     }
+                    if (match?.frames != null)
+                        foreach (var frame in match.frames)
+                            if (frame?.state != null) Rules.UpgradeDiceSchedule(frame.state);
                     Check(match);
                     Error=null;return match;
                 }

@@ -122,7 +122,7 @@ foreach(bool emptyDeck in new[]{false,true})
     var before=rules.State.Copy();rules.Apply("confirm");
     Check(!UndoPolicy.SameTurn(before,rules.State) && UndoPolicy.RevealsInformation(before,rules.State),"new-round roll is both a turn boundary and a fresh information barrier");
     Check(UndoPolicy.StepTarget(new[]{before,rules.State})==-1,"personal undo cannot undo new round dice");
-    rules=Ready(2,915);rules.State.round=3;rules.State.turn=5;rules.State.placed=true;
+    rules=Ready(2,915);rules.State.round=3;rules.State.upcomingDice.Clear();rules.State.turn=5;rules.State.placed=true;
     before=rules.State.Copy();rules.Apply("confirm");
     Check(rules.State.phase==Phase.Finished && UndoPolicy.StepTarget(new[]{before,rules.State})==-1 && UndoPolicy.TurnTarget(new[]{before,rules.State})==0,"finished turn can be reset only through whole-turn settings undo");
 }

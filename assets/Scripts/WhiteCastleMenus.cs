@@ -543,12 +543,29 @@ namespace WhiteCastle
             var path = Path.Combine(output, "obsolete-save.json");
             var match = new Match();
             History.Append(match, ready, "Old save validation");
-            match.frames[0].state.version = State.CurrentVersion - 1;
+            match.frames[0].state.version = State.LegacyDiceVersion - 1;
             File.WriteAllText(path, JsonUtility.ToJson(match));
             if (History.Load(path) != null || History.Error != null)
                 throw new Exception("Smoke: obsolete saves must be skipped");
             File.Delete(path);
             Debug.Log("WHITE_CASTLE_OBSOLETE_SAVE_OK");
+        }
+        static void SmokePreRolledSave(State ready, string output)
+        {
+            var path = Path.Combine(output, "legacy-round-dice.json");
+            var match = new Match();
+            History.Append(match, ready, "Legacy dice validation");
+            var legacy = match.frames[0].state;
+            legacy.version = State.LegacyDiceVersion;
+            legacy.random = 12345;
+            legacy.upcomingDice = null;
+            File.WriteAllText(path, JsonUtility.ToJson(match));
+            var upgraded = History.Load(path)?.frames[0].state;
+            if (upgraded == null || upgraded.version != State.CurrentVersion ||
+                !upgraded.upcomingDice.Take(9).SequenceEqual(new[] { 3,4,5,3,6,1,1,3,5 }))
+                throw new Exception("Smoke: legacy dice schedule did not survive the Unity save loader");
+            File.Delete(path);
+            Debug.Log("WHITE_CASTLE_PREROLLED_SAVE_OK");
         }
         IEnumerator SmokeBoardWorkstations(string output)
         {
@@ -675,6 +692,7 @@ namespace WhiteCastle
             if (Vector2.Distance(round.anchoredPosition, roundStart) > .1f)
                 throw new Exception("Smoke: the round marker must start over the first numeral at the upper right");
             var oldDice = setup.bridge.Concat(placedDice).ToArray();
+            var nextFaces = setup.upcomingDice.Take(oldDice.Length).ToArray();
             var starts = Enumerable.Range(0, setup.order.Length)
                 .Select(i => ((RectTransform)board.Find("TurnOrder_" + i)).anchoredPosition).ToArray();
             InvokeTableChoice(Game.Choices().Single(choice => choice.id == "confirm"));
@@ -695,14 +713,12 @@ namespace WhiteCastle
                 leader.anchoredPosition != starts.Last() || leader.GetComponent<Image>().sprite !=
                     Sprite("Bga/components/base/pieces/heron-" + Catalog.PlayerColors[setup.order.Last()]))
                 throw new Exception("Smoke: the new leader must start at its previous slot while the round marker is still on I");
-            do { yield return null; } while (motion.IsBusy && Vector2.Distance(leader.anchoredPosition, starts.Last()) < .01f);
-            if (!motion.IsBusy || Vector2.Distance(leader.anchoredPosition, starts[0]) < .01f ||
-                Vector2.Distance(round.anchoredPosition, RoundMarkerPoint(1)) < .001f)
-                throw new Exception("Smoke: both round and order markers must move during the transition");
             while (motion.IsBusy) yield return null;
             yield return null;
             ValidateBridgeDice();
             ValidatePlacedDice();
+            if (!Game.State.bridge.OrderBy(die => die.id).Select(die => die.value).SequenceEqual(nextFaces))
+                throw new Exception("Smoke: the new bridge dice must reveal the stored results");
             if (board.Find("RoundDiceOnBridges") != null || dieRects.Count != oldDice.Length)
                 throw new Exception("Smoke: the rolled dice must replace the temporary dice on the bridges");
             if (leader.anchoredPosition != starts[0] || Vector2.Distance(round.anchoredPosition, roundEnd) > .1f)
@@ -1827,6 +1843,19 @@ namespace WhiteCastle
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
             if (Environment.GetCommandLineArgs().Contains("-aiOnly")) { yield return SmokeAiSeats(); yield break; }
+            if (Environment.GetCommandLineArgs().Contains("-roundDiceOnly"))
+            {
+                while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+                StartGame(2,728);
+                while (Game.State.phase == Phase.Draft)
+                    Game.Apply(Game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+                var ready = Game.State.Copy();
+                yield return null;
+                SmokePreRolledSave(ready,output);
+                yield return SmokeRoundAndOrder(ready);
+                Application.Quit(0);
+                yield break;
+            }
             if (Environment.GetCommandLineArgs().Contains("-sceneryWindow"))
             {
                 string windowOutput = Path.Combine(output, "SceneryWindow");

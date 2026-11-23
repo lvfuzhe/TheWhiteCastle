@@ -17,8 +17,18 @@ namespace WhiteCastle
 
         public Rules(State state, bool resume = false)
         {
-            Validate(state);
-            State = state.Copy();
+            if (state?.version == WhiteCastle.State.LegacyDiceVersion)
+            {
+                state = state.Copy();
+                UpgradeDiceSchedule(state);
+                Validate(state);
+                State = state;
+            }
+            else
+            {
+                Validate(state);
+                State = state.Copy();
+            }
             if (resume && State.tasks.Count > 0) Pump();
         }
         // This rules instance belongs to one search or match worker.
@@ -67,12 +77,14 @@ namespace WhiteCastle
             s.spaces.Add(new Space { id=7,name="水井",value=1 });
             for(int p=0;p<count;p++) for(int c=0;c<3;c++) s.spaces.Add(new Space {
                 id=8+p*3+c,name=s.players[p].name+" · "+Catalog.ColorNames[c]+"色领地",value=6,owner=p });
-            Roll(s);s.active=s.order[count-1];
+            PrepareDice(s,WhiteCastle.State.RoundCount);
+            RevealDice(s);
+            s.active=s.order[count-1];
             return new Rules(s);
         }
         static int Next(State s,int max)
             => Next(ref s.random, max);
-        internal static int Next(ref uint random,int max)
+        static int Next(ref uint random,int max)
         { uint x=random; x^=x<<13;x^=x>>17;x^=x<<5;random=x;return (int)(x%(uint)max); }
         static void Shuffle<T>(State s,List<T> list)
         { for(int i=list.Count-1;i>0;i--) { int j=Next(s,i+1);var t=list[i];list[i]=list[j];list[j]=t; } }
@@ -103,10 +115,36 @@ namespace WhiteCastle
             }
             throw new InvalidOperationException("无法生成合法骰子板块布局");
         }
-        static void Roll(State s)
+        internal static void PrepareDice(State state,int rounds)
         {
-            s.bridge.Clear();s.rightBridgeMask=0;foreach(var space in s.spaces) space.dice.Clear();
-            for(int c=0;c<3;c++) for(int i=0;i<=s.players.Length;i++) s.bridge.Add(new Die { id=s.nextDie++,color=c,value=1+Next(s,6) });
+            state.upcomingDice.Clear();
+            int count = WhiteCastle.State.DicePerRound(state.players.Length)*rounds;
+            for (int i=0; i<count; i++) state.upcomingDice.Add(1+Next(state,6));
+        }
+
+        // Version 5 saved the RNG cursor immediately after the current roll.
+        // Rolling all future rounds from that cursor preserves the old sequence.
+        internal static void UpgradeDiceSchedule(State state)
+        {
+            if (state.version != WhiteCastle.State.LegacyDiceVersion) return;
+            if (state.players == null || state.players.Length < 2 || state.players.Length > 4 ||
+                state.round < 1 || state.round > WhiteCastle.State.RoundCount)
+                throw new InvalidOperationException("无效的旧版骰子存档");
+            state.upcomingDice = new List<int>();
+            PrepareDice(state,WhiteCastle.State.RoundCount-state.round);
+            state.version = WhiteCastle.State.CurrentVersion;
+        }
+
+        static void RevealDice(State s)
+        {
+            s.bridge.Clear();
+            s.rightBridgeMask=0;
+            foreach (var space in s.spaces) space.dice.Clear();
+            int perColor = s.players.Length+1;
+            int count = WhiteCastle.State.DicePerRound(s.players.Length);
+            for (int i=0; i<count; i++)
+                s.bridge.Add(new Die { id=s.nextDie++, color=i/perColor, value=s.upcomingDice[i] });
+            s.upcomingDice.RemoveRange(0,count);
         }
         public IEnumerable<Die> Ends()
         {
@@ -702,7 +740,7 @@ namespace WhiteCastle
             var s=State;s.turn++;s.placed=false;s.domainBonusMask=0;
             if(s.turn<3*s.players.Length) { s.active=s.order[s.turn%s.players.Length];return; }
             s.order=s.order.OrderByDescending(i=>s.players[i].Get(Resource.Influence)).ThenByDescending(i=>s.players[i].influenceStamp).ToArray();
-            if(s.round==3) { s.phase=Phase.Finished;s.active=s.order[0];return; }
+            if(s.round==WhiteCastle.State.RoundCount) { s.phase=Phase.Finished;s.active=s.order[0];return; }
             s.phase=Phase.RoundEnd;
             foreach(int p in s.order) for(int i=0;i<5;i++)
             {
@@ -720,7 +758,7 @@ namespace WhiteCastle
                 s.roundGardeners.RemoveAll(x=>x/5==s.active);
                 Push(new Effect("round-gardens",1,0,pending.Select(x=>new Effect("garden-repeat",1,s.players[s.active].gardeners[x%5])).ToArray()));
             }
-            else { s.round++;s.turn=0;s.active=s.order[0];s.phase=Phase.Playing;Roll(s); }
+            else { s.round++;s.turn=0;s.active=s.order[0];s.phase=Phase.Playing;RevealDice(s); }
         }
         public Score[] Scores()
         {
@@ -764,7 +802,12 @@ namespace WhiteCastle
             int count=s.players.Length;
             if(s.order==null || s.order.Length!=count || !s.order.OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,count)) || s.active<0 || s.active>=count)
                 throw new InvalidOperationException("无效行动顺序");
-            if(s.round<1 || s.round>3 || s.turn<0 || s.turn>3*count || !Enum.IsDefined(typeof(Phase),s.phase)) throw new InvalidOperationException("无效轮次");
+            if(s.round<1 || s.round>WhiteCastle.State.RoundCount || s.turn<0 || s.turn>3*count || !Enum.IsDefined(typeof(Phase),s.phase)) throw new InvalidOperationException("无效轮次");
+            int dicePerRound = WhiteCastle.State.DicePerRound(count);
+            if (s.upcomingDice == null || s.upcomingDice.Count != dicePerRound*(WhiteCastle.State.RoundCount-s.round))
+                throw new InvalidOperationException("无效的预掷骰子数量");
+            foreach (int face in s.upcomingDice)
+                if (face<1 || face>6) throw new InvalidOperationException("无效的预掷骰子点数");
             if(s.rooms==null || s.rooms.Length!=5 ||
                 s.rooms.Where((card, room) => card == 0
                     ? !s.tasks.Any(task => task.kind == "refill-room" && task.arg == room)
@@ -785,7 +828,7 @@ namespace WhiteCastle
                 if(p.actionCard!=0 && !Catalog.Cards.ContainsKey(p.actionCard)) throw new InvalidOperationException("无效个人卡牌");
             }
             var dice=s.bridge.Concat(s.spaces.SelectMany(x=>x.dice)).ToArray();
-            if(dice.Length!=3*(count+1) || dice.Select(x=>x.id).Distinct().Count()!=dice.Length || dice.Any(x=>x.value<1 || x.value>6 || x.color<0 || x.color>2))
+            if(dice.Length!=dicePerRound || dice.Select(x=>x.id).Distinct().Count()!=dice.Length || dice.Any(x=>x.value<1 || x.value>6 || x.color<0 || x.color>2))
                 throw new InvalidOperationException("骰子守恒检查失败");
         }
     }

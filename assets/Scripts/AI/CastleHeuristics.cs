@@ -230,13 +230,14 @@ namespace WhiteCastle
             double value = 0;
             if (Count(p.courtiers) > 0 && p.Get(Resource.Pearl) >= 2)
                 value += .25*(RefillValue(p,0)+RefillValue(p,3));
-            if (S.round < 3)
+            if (S.round < State.RoundCount)
             {
-                uint random = S.random;
+                int perColor = S.players.Length+1;
                 for (int color = 0; color < 3; color++)
                 {
                     int high = 0;
-                    for (int i = 0; i <= S.players.Length; i++) high = Math.Max(high,1+Rules.Next(ref random,6));
+                    int start = color*perColor;
+                    for (int i = start; i < start+perColor; i++) high = Math.Max(high,S.upcomingDice[i]);
                     value += .14*Math.Min(3,Math.Max(0,high+p.Get(Resource.Coin)-6));
                 }
             }

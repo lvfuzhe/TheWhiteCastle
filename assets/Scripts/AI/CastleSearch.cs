@@ -88,10 +88,11 @@ namespace WhiteCastle
         internal void ForgetHiddenOrder()
         {
             // Taken and revealed cards, all dealt setup tiles and the current
-            // dice remain public. Only the order of the remaining cards and
-            // the RNG cursor are unknown. Card identities follow from the deal.
+            // dice remain public. Hide the remaining rolls, setup RNG and
+            // card order. Remaining card identities follow from the deal.
             State.stewardDeck.Sort();
             State.diplomatDeck.Sort();
+            State.upcomingDice.Clear();
             State.random = 1;
         }
         public void SampleHidden(Random random)
@@ -99,6 +100,7 @@ namespace WhiteCastle
             Shuffle(State.stewardDeck, random);
             Shuffle(State.diplomatDeck, random);
             State.random = (uint)random.Next(1, int.MaxValue);
+            Rules.PrepareDice(State,WhiteCastle.State.RoundCount-State.round);
         }
         static void Shuffle(List<int> deck, Random random)
         {

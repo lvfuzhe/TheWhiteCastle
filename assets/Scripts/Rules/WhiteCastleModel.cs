@@ -68,10 +68,14 @@ namespace WhiteCastle
     [Serializable]
     public sealed class State
     {
-        public const int CurrentVersion = 5;
+        public const int CurrentVersion = 6;
+        internal const int LegacyDiceVersion = 5;
+        internal const int RoundCount = 3;
         internal const int AllDomainBonusColumns = 0b111;
         public int version = CurrentVersion;
         public uint random;
+        // Unrevealed faces, ordered by round, then red/black/white, then die ID.
+        public List<int> upcomingDice = new List<int>();
         public Phase phase;
         public int round = 1, turn, active, draftIndex, stamp, nextDie;
         public int domainBonusMask;
@@ -110,6 +114,7 @@ namespace WhiteCastle
                 players = new Player[count], order = new int[count],
                 draftResources = new int[count+1], draftActions = new int[count+1],
                 bridge = new List<Die>(15), spaces = new List<Space>(8+3*count),
+                upcomingDice = new List<int>(DicePerRound(count)*(RoundCount-1)),
                 stewardDeck = new List<int>(15), diplomatDeck = new List<int>(12),
                 tasks = new List<Effect>(16), roundGardeners = new List<int>(20),
                 daimyoArrivals = new List<int>(20)
@@ -143,6 +148,7 @@ namespace WhiteCastle
             Array.Copy(source.draftResources,draftResources,draftResources.Length);
             Array.Copy(source.draftActions,draftActions,draftActions.Length);
             CopyList(stewardDeck,source.stewardDeck); CopyList(diplomatDeck,source.diplomatDeck);
+            CopyList(upcomingDice,source.upcomingDice);
             CopyList(daimyoArrivals,source.daimyoArrivals); CopyList(roundGardeners,source.roundGardeners);
             CopyDice(bridge,source.bridge);
             CopyEffects(tasks,source.tasks);
@@ -209,12 +215,15 @@ namespace WhiteCastle
         }
 
         public bool SingleBridgeDieOnRight(int color) => (rightBridgeMask & (1 << color)) != 0;
+        internal static int DicePerRound(int players) => 3*(players+1);
+
         public State Copy()
         {
             var copy = (State)MemberwiseClone();
             copy.dicePool=null; copy.effectPool=null; copy.usedDice=copy.usedEffects=0;
             copy.players = players.Select(x => x.Copy()).ToArray(); copy.order = (int[])order.Clone();
             copy.bridge = bridge.Select(x => x.Copy()).ToList(); copy.spaces = spaces.Select(x => x.Copy()).ToList();
+            copy.upcomingDice = upcomingDice == null ? null : new List<int>(upcomingDice);
             copy.stewardDeck = new List<int>(stewardDeck); copy.diplomatDeck = new List<int>(diplomatDeck);
             copy.rooms = (int[])rooms.Clone(); copy.roomColors = (int[])roomColors.Clone(); copy.well = (int[])well.Clone();
             copy.gardens = (int[])gardens.Clone(); copy.yards = (int[])yards.Clone(); copy.favorOwners = (int[])favorOwners.Clone();

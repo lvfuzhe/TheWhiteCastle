@@ -29,6 +29,10 @@ static class Checks
             var weak=Program.Current(AiPreset.Key(SeatControl.Weak,count));
             var strong=Program.Current(AiPreset.Key(SeatControl.Strong,count));
             var live=Rules.NewGame(count,7003+count);
+            int dicePerRound=State.DicePerRound(count);
+            int[] openingSchedule=live.State.upcomingDice.ToArray();
+            uint openingRandom=live.State.random;
+            Require(openingSchedule.Length==dicePerRound*2,"Both future rounds must be fixed at setup.");
             var sample=new CastleSimulation(count,weak);
             var full=new CastleSimulation(count,strong);
             var moves=new CastleMove[512];
@@ -46,6 +50,14 @@ static class Checks
                 Require(moves.Take(written).Distinct().Count()==written,"Duplicate moves.");
                 var chosen=moves[chooser.Next(written)];
                 live.Apply(chosen.Id);
+                Require(live.State.random==openingRandom,"A decision advanced the RNG after setup.");
+                if (live.State.round != root.round)
+                {
+                    int offset=(live.State.round-2)*dicePerRound;
+                    Require(live.State.bridge.Select(die=>die.value).SequenceEqual(openingSchedule.Skip(offset).Take(dicePerRound)) &&
+                        live.State.upcomingDice.SequenceEqual(openingSchedule.Skip(offset+dicePerRound)),
+                        "Round transition did not use the opening dice schedule.");
+                }
                 full.Apply(chosen);
                 EqualPosition(live.State,full.State);
                 sample.Apply(chosen);
@@ -56,7 +68,8 @@ static class Checks
                     else draws++;
                     while(sample.IsChance) sample.ResolveChance(reshuffle);
                     sample.State.CopyFrom(root);
-                    Require(sample.State.random==root.random,"RNG cursor was not reset.");
+                    Require(sample.State.random==root.random && sample.State.upcomingDice.SequenceEqual(root.upcomingDice),
+                        "Hidden dice or RNG cursor was not restored.");
                     sample.Apply(chosen);
                     while(sample.IsChance) sample.ResolveChance(reshuffle);
                 }
@@ -73,12 +86,24 @@ static class Checks
             var position=Rules.NewGame(count,20021+count).State;
             var changed=position.Copy();
             changed.stewardDeck.Reverse(); changed.diplomatDeck.Reverse(); changed.random^=0x19fead;
+            for (int i=0; i<changed.upcomingDice.Count; i++) changed.upcomingDice[i]=7-changed.upcomingDice[i];
+            sample.State.CopyFrom(position);
+            sample.ForgetHiddenOrder();
+            Require(sample.State.upcomingDice.Count==0 && sample.State.bridge.Select(die=>die.value)
+                .SequenceEqual(position.bridge.Select(die=>die.value)), "Weak observation leaked or discarded dice.");
+            sample.SampleHidden(new Random(73));
+            var sampledDice=sample.State.upcomingDice.ToArray();
+            sample.State.CopyFrom(changed);
+            sample.ForgetHiddenOrder();
+            sample.SampleHidden(new Random(73));
+            Require(sampledDice.Length==dicePerRound*2 && sample.State.upcomingDice.SequenceEqual(sampledDice),
+                "Weak samples depended on the actual future dice.");
             var search=new CastleSearch(weak,count);
             search.Capture(position);
             Require(search.TryFindMove(72,out var first,iterations:40,milliseconds:0),"Missing weak move.");
             search.Capture(changed);
             Require(search.TryFindMove(72,out var second,iterations:40,milliseconds:0) && first.Equals(second),
-                "Weak search used the hidden order.");
+                "Weak search used the hidden card order or future dice.");
             var oracle=new CastleSearch(strong,count);
             oracle.Capture(position);
             Require(oracle.TryFindMove(72,out var move,iterations:32,milliseconds:0) &&
@@ -89,10 +114,37 @@ static class Checks
             catch(OperationCanceledException) { }
         }
         Require(rolls>=6 && draws>0,"Missing coverage of die rolls or card refills.");
+        VerifyLegacyDice();
         VerifyForecastAndTies();
         MeasureCopy(benchmark);
         Console.WriteLine($"PASS check: {movesChecked} legal/transition checks, {rolls} repeatable rolls, {draws} repeatable refills, "+
-            "2/3/4 seats, hidden-order invariance, score tiebreak, cancellation and MCTS.");
+            "2/3/4 seats, fixed opening rolls, old-save migration, hidden-order invariance, score tiebreak, cancellation and MCTS.");
+    }
+
+    static void VerifyLegacyDice()
+    {
+        var legacy=Rules.NewGame(2,37).State.Copy();
+        legacy.version=State.LegacyDiceVersion;
+        legacy.upcomingDice=null;
+        legacy.random=12345;
+        legacy.phase=Phase.RoundEnd;
+        legacy.placed=true;
+        var oldBridge=legacy.bridge.Select(die=>die.value).ToArray();
+        // Recorded from the version 5 xorshift sequence at cursor 12345.
+        int[] expected={3,4,5,3,6,1,1,3,5,5,1,2,1,4,2,5,4,3};
+        var upgraded=new Rules(legacy);
+        Require(upgraded.State.version==State.CurrentVersion && upgraded.State.upcomingDice.SequenceEqual(expected) &&
+            upgraded.State.bridge.Select(die=>die.value).SequenceEqual(oldBridge) && legacy.upcomingDice==null,
+            "Migration changed the public dice or produced a different continuation.");
+        var roundTrip=JsonSerializer.Deserialize<State>(Encode(upgraded.State),Program.Json);
+        var resumed=new Rules(roundTrip);
+        var before=resumed.State.Copy();
+        resumed.Apply("confirm");
+        Require(resumed.State.bridge.Select(die=>die.value).SequenceEqual(expected.Take(9)) &&
+            UndoPolicy.RevealsInformation(before,resumed.State), "Loading lost the next roll or its undo barrier.");
+        var rewound=new Rules(before);
+        rewound.Apply("confirm");
+        EqualPosition(resumed.State,rewound.State);
     }
 
     static void VerifyForecastAndTies()
@@ -110,6 +162,15 @@ static class Checks
         var a=new double[2]; var b=new double[2];
         with.Evaluate(a); without.Evaluate(b);
         Require(a[0]!=b[0],"The oracle forecast had no effect.");
+        // Keep the cursor and cards fixed. Only the unrevealed dice may
+        // explain the change in strong evaluation.
+        int perRound=State.DicePerRound(2);
+        with.State.players[1].resources[(int)Resource.Coin]=0;
+        for (int i=0; i<perRound; i++) with.State.upcomingDice[i]=1;
+        with.Evaluate(a);
+        for (int i=0; i<perRound; i++) with.State.upcomingDice[i]=6;
+        with.Evaluate(b);
+        Require(a[0]!=b[0],"Strong forecast ignored the pre-rolled faces.");
 
         without.Evaluate(a);
         var neutral=strong.Copy();
@@ -135,7 +196,8 @@ static class Checks
         for(int i=0;i<3000;i++) buffer.CopyFrom(source);
         Require(Encode(source)==Encode(buffer),"CopyFrom differs from snapshot.");
         Require(!ReferenceEquals(source.players[0].resources,buffer.players[0].resources) &&
-            !ReferenceEquals(source.tasks[0],buffer.tasks[0]) && !ReferenceEquals(source.bridge[0],buffer.bridge[0]),
+            !ReferenceEquals(source.tasks[0],buffer.tasks[0]) && !ReferenceEquals(source.bridge[0],buffer.bridge[0]) &&
+            !ReferenceEquals(source.upcomingDice,buffer.upcomingDice),
             "CopyFrom shared mutable storage.");
         const int count=20000;
         long start=Stopwatch.GetTimestamp(), startBytes=GC.GetAllocatedBytesForCurrentThread();
