@@ -1761,9 +1761,14 @@ namespace WhiteCastle
             while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
             yield return new WaitForSecondsRealtime(.6f);
             // Read actual player pixels at each type of subject and at a static patch of sky.
-            var locations = new[] { BoardArtworkPoint(1246, 620), BoardArtworkPoint(2170, 372),
-                BoardArtworkPoint(1065, 58), BoardArtworkPoint(760, 291) };
+            var locations = new[] { BoardArtworkPoint(1224, 632), BoardArtworkPoint(2170, 372),
+                BoardArtworkPoint(1065, 58), BoardArtworkPoint(392, 75), BoardArtworkPoint(760, 291),
+                BoardArtworkPoint(449, 100), BoardArtworkPoint(1245, 599) };
             var sheet = new Texture2D(96 * locations.Length, 96, TextureFormat.RGB24, false);
+            // Read window pixels through the capture API. On D3D the system
+            // back buffer may be unavailable for direct ReadPixels after present.
+            var windowFrame = validationTarget == null
+                ? RenderTexture.GetTemporary(Screen.width, Screen.height, 0, RenderTextureFormat.ARGB32) : null;
             for (int pose = 0; pose < 2; pose++)
             {
                 board.localRotation = Quaternion.Euler(0, 0, pose * 8);
@@ -1775,12 +1780,18 @@ namespace WhiteCastle
                     yield return new WaitForSecondsRealtime(.14f);
                     Canvas.ForceUpdateCanvases();
                     if (validationCamera != null) validationCamera.Render();
-                    else yield return new WaitForEndOfFrame();
+                    else
+                    {
+                        yield return new WaitForEndOfFrame();
+                        ScreenCapture.CaptureScreenshotIntoRenderTexture(windowFrame);
+                    }
                     var previous = RenderTexture.active;
-                    RenderTexture.active = validationTarget;
+                    RenderTexture.active = windowFrame != null ? windowFrame : validationTarget;
                     for (int i = 0; i < locations.Length; i++)
                     {
                         var center = RectTransformUtility.WorldToScreenPoint(validationCamera, board.TransformPoint(locations[i]));
+                        if (windowFrame != null && SystemInfo.graphicsUVStartsAtTop)
+                            center.y = windowFrame.height - center.y;
                         sheet.ReadPixels(new Rect(Mathf.Round(center.x)-48, Mathf.Round(center.y)-48, 96, 96), 96*i, 0, false);
                     }
                     RenderTexture.active = previous;
@@ -1789,8 +1800,11 @@ namespace WhiteCastle
                     for (int i = 0; i < locations.Length; i++)
                     {
                         int count = 0;
-                        for (int y = 32; y < 64; y++)
-                        for (int x = 32; x < 64; x++)
+                        // Isolate the heron's neck and the attendant's face from
+                        // adjacent moving feathers and sleeves at window resolution.
+                        int radius = i >= 5 ? 2 : 16;
+                        for (int y = 48-radius; y < 48+radius; y++)
+                        for (int x = 48-radius; x < 48+radius; x++)
                         {
                             int index = y * sheet.width + i * 96 + x;
                             if (Mathf.Abs(pixels[index].r - first[index].r) > 8) count++;
@@ -1799,11 +1813,12 @@ namespace WhiteCastle
                     }
                     if (pose == 0) File.WriteAllBytes(Path.Combine(output, "scenery-" + frame + ".png"), sheet.EncodeToPNG());
                 }
-                if (changed.Take(3).Any(n => n < 12) || changed[3] > 2)
-                    throw new Exception("Smoke: painted figures or static sky rendered incorrectly: " + string.Join(", ", changed));
+                if (changed.Take(4).Any(n => n < 12) || changed.Skip(4).Any(n => n > 2))
+                    throw new Exception("Smoke: expected moving hand, horse and wings; stationary sky, neck and face: " + string.Join(", ", changed));
                 Debug.Log("WHITE_CASTLE_SCENERY_OK: canvas=" + root.GetComponent<Canvas>().renderMode + ", screen=" + Screen.width + "x" + Screen.height + ", rotation=" + pose*8 + ", moving pixels=" + string.Join(", ", changed));
             }
             Destroy(sheet);
+            if (windowFrame != null) RenderTexture.ReleaseTemporary(windowFrame);
             ShowHome();
         }
 

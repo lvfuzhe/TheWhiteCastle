@@ -20,7 +20,14 @@ Shader "WhiteCastle/Painted Board Figures"
             #pragma fragment Frag
             #include "UnityCG.cginc"
 
-            struct Input { float4 position : POSITION; float2 uv : TEXCOORD0; float4 rig : TEXCOORD1; };
+            struct Input
+            {
+                float4 position : POSITION;
+                float2 uv : TEXCOORD0;
+                float4 rig : TEXCOORD1;
+                float4 offsets : TEXCOORD2;
+                float4 timing : TEXCOORD3;
+            };
             struct Varying { float4 position : SV_POSITION; float2 uv : TEXCOORD0; half4 tint : COLOR; };
             sampler2D _MainTex;
             float _PoseTime;
@@ -47,15 +54,17 @@ Shader "WhiteCastle/Painted Board Figures"
 
                 if (kind == 1)
                 {
-                    // Yaw a curved torso about its spine. Keep the hem anchored.
-                    float torso = (1-smoothstep(.18,.92,v));
-                    float yaw = .18 * sin(time * 1.4);
-                    float side = (u - .5) * w;
-                    float chest = .2 * w * saturate(1 - 3.4 * (u-.5)*(u-.5));
-                    d.x = torso * (side*(cos(yaw)-1) + chest*sin(yaw) + .025*h*sin(time));
-                    d.y = torso * (.014*h*cos(time*1.4) + .012*h*sin(time*2.5));
-                    z = torso * (chest*cos(yaw) - side*sin(yaw));
-                    light += torso * (.055*sin(yaw*4) * (u-.5));
+                    float phase = frac(time * (.31 + .04*sin(seed*9)));
+                    float windup = smoothstep(.01,.20,phase)*(1-smoothstep(.22,.48,phase));
+                    float accent = smoothstep(.18,.51,phase)*(1-smoothstep(.63,.94,phase));
+                    if (i.timing.x > 1.5)
+                        accent = smoothstep(.30,.39,phase)*(1-smoothstep(.43,.75,phase));
+                    else if (i.timing.x > .5)
+                    {
+                        accent = .5-.5*cos(phase*6.283185);
+                        windup = 1-accent;
+                    }
+                    d = i.offsets.xy * accent + i.offsets.zw * windup;
                 }
                 else if (kind == 2)
                 {
@@ -69,17 +78,14 @@ Shader "WhiteCastle/Painted Board Figures"
                 }
                 else
                 {
-                    // Rotate the wing around the shoulder in depth. The beak,
-                    // breast and trailing legs follow only the body's glide.
-                    float root = kind == 4 ? .25 : .65;
-                    float span = kind == 4 ? max(0,v-root) : min(0,v-root);
-                    float wing = (1-smoothstep(.52,.92,u));
+                    // Each silhouette supplies its own wing span; the neck, beak
+                    // and torso stay on the printed outline throughout the beat.
+                    float reach = i.offsets.x;
                     float flap = .58 + .50 * sin(time*2.7);
-                    float reach = span*h*wing;
-                    d.y = reach*(cos(flap)-1) + .016*h*sin(time*2.7);
+                    d.y = reach*(cos(flap)-1);
                     z = abs(reach)*sin(flap);
-                    d.x = .16*z + .018*w*sin(time*1.35);
-                    light += .13*abs(span)*wing*cos(flap*2);
+                    d.x = .16*z;
+                    light += .13*abs(reach)/h*cos(flap*2);
                 }
                 // Project the relief and its shadow onto the board's inclined viewing plane.
                 d += z * (shadow ? float2(.22,.20) : float2(-.06,-.09));
