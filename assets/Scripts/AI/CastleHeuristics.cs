@@ -129,19 +129,14 @@ namespace WhiteCastle
         {
             var weights = preset.ForRound(S.round);
             int count = S.players.Length;
+            bool finished = S.phase == Phase.Finished;
             for (int seat = 0; seat < count; seat++)
             {
                 rules.ScorePlayer(seat,scratch);
+                position[seat] = scratch.total;
+                if (finished) continue;
                 var p = S.players[seat];
                 int coins = p.Get(Resource.Coin);
-                position[seat] = scratch.total;
-                if (S.phase == Phase.Finished)
-                {
-                    // The final order breaks equal scores. No tied winners are
-                    // possible in a valid state under the game's scoring rules.
-                    position[seat] -= Array.IndexOf(S.order,seat)*.125;
-                    continue;
-                }
                 double turns = 3*(4-S.round) - (S.phase == Phase.Draft ? 0 : S.turn/(double)count);
                 double resources = 0;
                 for (int i = 0; i <= (int)Resource.Seal; i++)
@@ -157,19 +152,26 @@ namespace WhiteCastle
                 if (seat == S.active && S.tasks.Count > 0)
                     position[seat] += .28*Math.Max(0,Reward(S.tasks[0],p));
             }
+            int winner = -1;
+            if (finished)
+            {
+                winner = S.order[0];
+                foreach (int seat in S.order)
+                    if (position[seat] > position[winner]) winner = seat;
+            }
             for (int seat = 0; seat < count; seat++)
             {
                 double leader = double.NegativeInfinity;
                 for (int opponent = 0; opponent < count; opponent++)
                     if (opponent != seat) leader = Math.Max(leader,position[opponent]);
                 double margin = position[seat] - leader;
-                utilities[seat] = S.phase == Phase.Finished ? Math.Sign(margin) : WinUtility(margin);
+                utilities[seat] = finished ? HybridUtility(seat == winner ? 1 : -1, margin) : WinUtility(margin);
             }
         }
 
-        // Use a smooth proxy for incomplete simulations. The exact win/loss
-        // utility above is reserved for terminal positions.
+        // Incomplete simulations use the estimated position margin.
         internal static double WinUtility(double margin) => Math.Tanh(margin/12);
+        internal static double HybridUtility(int outcome, double margin) => .25*outcome + .75*WinUtility(margin);
 
         // The game's deductions are costs, lost opportunities and wasted capped
         // resources. There is no generic negative-VP penalty track.

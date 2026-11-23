@@ -22,8 +22,9 @@ static class Checks
     public static void Run()
     {
         CheckCore();
+        CheckHybridReward();
         CheckStatistics();
-        CheckWinFirstTuning();
+        CheckMixedRewardTuning();
         VerifyRoundWeights();
         int movesChecked=0, rolls=0, draws=0;
         State benchmark=null;
@@ -84,7 +85,9 @@ static class Checks
             Require(exercisedChance,"The match did not cover the chance boundary.");
             var utility=new double[count];
             full.Evaluate(utility);
-            Require(utility[live.Scores()[0].player]==1 && utility.Count(value=>value==1)==1,"Incorrect terminal ranking.");
+            int winnerSeat=live.Scores()[0].player;
+            Require(utility[winnerSeat]>0 && utility[winnerSeat]==utility.Max() &&
+                utility.Count(value=>value==utility.Max())==1,"Incorrect terminal ranking.");
 
             var position=Rules.NewGame(count,20021+count).State;
             var changed=position.Copy();
@@ -190,7 +193,8 @@ static class Checks
 
         var tied=Rules.NewGame(2,38).State; tied.phase=Phase.Finished;
         tied.order=new[]{1,0}; with.State.CopyFrom(tied); with.Evaluate(a);
-        Require(a[1]==1 && a[0]==-1 && new Rules(tied).Scores()[0].player==1,"Final order must break a score tie.");
+        Require(a[1]==.25 && a[0]==-.25 && new Rules(tied).Scores()[0].player==1,
+            "Final order must affect the outcome without changing the score margin.");
     }
 
     static void VerifyRoundWeights()
@@ -268,15 +272,17 @@ static class Checks
         var a=new GameResult(new[]{9,5,10},new[]{0,1,2},new[]{2,0,1},Array.Empty<Turn>());
         var b=new GameResult(new[]{7,8,8},new[]{0,1,2},new[]{1,2,0},Array.Empty<Turn>());
         var stats=Matches.Summarize(new[]{new PairResult(plan,a,b)});
+        double expectedReward=.5+(.25+.75*(Math.Tanh(4.0/12)+Math.Tanh(1.0/12)))/4;
         Require(stats.MeanDifference==2.5 && stats.WinsA==2 && stats.Draws==0 && stats.CiLow==null &&
-            stats.FirstPlaceShare.SequenceEqual(new[]{.5,0,.5}) && stats.PairedWinRate==.75 &&
-            stats.PairWinRateLow==null,"A title for another player must be neutral even when A outranks B.");
+            stats.FirstPlaceShare.SequenceEqual(new[]{.5,0,.5}) && stats.PairedWinRate==.75 && stats.PairWinRateLow==null &&
+            Math.Abs(stats.PairedReward-expectedReward)<1e-9 &&
+            stats.PairRewardLow==null,"The mixed reward or summary is invalid.");
         var observations=new[]{(new[]{.2},1.0),(new[]{.8},-1.0)};
         var proposal=GaussianProposal.Next(observations,1,new Random(2));
         Require(proposal[0]>=0 && proposal[0]<=1,"Invalid Gaussian-process proposal.");
     }
 
-    static void CheckWinFirstTuning()
+    static void CheckMixedRewardTuning()
     {
         var baseline=Program.Current("weak-2p");
         var candidate=baseline.Copy();
@@ -298,16 +304,25 @@ static class Checks
         var winner=new Comparison("frequent wins","current",candidate,baseline,null,budget,frequentWins,Matches.Summarize(frequentWins));
         var margin=new Comparison("large margins","current",candidate,baseline,null,budget,largeMargins,Matches.Summarize(largeMargins));
         Require(winner.Summary.FirstPlaceShare[0]==.75 && winner.Summary.MeanDifference<0 &&
-            margin.Summary.MeanDifference>0 && Tuning.Rank(new[]{margin,winner}).First()==winner,
-            "Candidate ranking rewarded score margins over actual wins.");
+            margin.Summary.MeanDifference>0 && Tuning.Rank(new[]{winner,margin}).First()==margin &&
+            margin.Summary.PairedReward>winner.Summary.PairedReward,
+            "Candidate ranking did not use the 25/75 mixed reward.");
 
         TuningReport Report(Comparison result) => new(Tuning.ReportVersion,baseline.id,"promotion",571,1,new[]{2},
             baseline,candidate,new[]{new Stage("final",571,budget,new[]{result})},false);
-        Require(Tuning.Eligible(Report(winner)) && !Tuning.Eligible(Report(margin)),
-            "Promotion must require a win-rate advantage even when score margins disagree.");
-        Require(!Tuning.Eligible(Report(winner with { Pairs=winner.Pairs.Take(47).ToArray() })),
-            "Win-rate promotion still requires 48 pairs.");
-        Console.WriteLine("PASS win-first tuning: title outcomes, ranking and promotion ignore margin when win rates differ.");
+        Require(!Tuning.Eligible(Report(winner)) && Tuning.Eligible(Report(margin)),
+            "Promotion must use the mixed reward acceptance gate.");
+        Require(!Tuning.Eligible(Report(margin with { Pairs=margin.Pairs[..47] })),
+            "Mixed-reward promotion still requires 48 pairs.");
+        Console.WriteLine("PASS mixed reward tuning: ranking and promotion use 25% paired wins plus 75% score margin.");
+    }
+
+    static void CheckHybridReward()
+    {
+        double narrow=CastleHeuristics.HybridUtility(1,2);
+        double wide=CastleHeuristics.HybridUtility(1,20);
+        Require(narrow==.25+.75*Math.Tanh(2.0/12) && wide>narrow,"Hybrid reward must include both win and margin.");
+        Require(CastleHeuristics.HybridUtility(-1,-2)==-narrow,"Wins and losses must be symmetric.");
     }
 
     static void CheckCore()
