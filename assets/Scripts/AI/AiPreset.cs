@@ -3,15 +3,31 @@ using System;
 namespace WhiteCastle
 {
     [Serializable]
+    public sealed class AiRoundWeights
+    {
+        public double score, immediate, opportunity, nextMoveRisk, nextRoundRisk;
+        public double opponentSupply, opponentCost, forecast;
+
+        internal AiRoundWeights Copy() => (AiRoundWeights)MemberwiseClone();
+
+        internal bool IsValid(bool duel, bool omniscient)
+        {
+            return AiPreset.Between(score, .1, 4) && AiPreset.Between(immediate, .1, 4) &&
+                AiPreset.Between(opportunity, 0, 4) && AiPreset.Between(nextMoveRisk, 0, 4) &&
+                AiPreset.Between(nextRoundRisk, 0, 4) && AiPreset.Between(opponentSupply, 0, duel ? 4 : 0) &&
+                AiPreset.Between(opponentCost, 0, duel ? 4 : 0) && AiPreset.Between(forecast, 0, omniscient ? 4 : 0);
+        }
+    }
+
+    [Serializable]
     public sealed class AiPreset
     {
-        public const int CurrentVersion = 1;
+        public const int CurrentVersion = 2;
         public int version;
         public string id;
         public int iterations, milliseconds, treeDepth, rolloutSteps;
         public double exploration, noiseProbability, noiseAmplitude;
-        public double immediate, opportunity, nextMoveRisk, nextRoundRisk;
-        public double opponentSupply, opponentCost, forecast;
+        public AiRoundWeights[] rounds;
 
         public bool Omniscient => id == "strong-2p" || id == "strong-multi";
         public bool Duel => id == "weak-2p" || id == "strong-2p";
@@ -20,21 +36,29 @@ namespace WhiteCastle
             if (control != SeatControl.Strong && control != SeatControl.Weak) throw new ArgumentOutOfRangeException(nameof(control));
             return (control == SeatControl.Strong ? "strong-" : "weak-") + (players == 2 ? "2p" : "multi");
         }
-        public AiPreset Copy() => (AiPreset)MemberwiseClone();
+        public AiPreset Copy()
+        {
+            var copy = (AiPreset)MemberwiseClone();
+            copy.rounds = Array.ConvertAll(rounds, round => round.Copy());
+            return copy;
+        }
+
+        internal AiRoundWeights ForRound(int round) => rounds[round-1];
+
+        internal static bool Between(double value, double min, double max) => value >= min && value <= max;
 
         public void Validate(string expected)
         {
-            bool Between(double value, double min, double max) => value >= min && value <= max;
             if (version != CurrentVersion || id != expected ||
                 (id != "weak-2p" && id != "weak-multi" && id != "strong-2p" && id != "strong-multi") ||
                 iterations < 0 || iterations > 20000 || milliseconds < 1 || milliseconds > 30000 ||
                 treeDepth < 1 || treeDepth > 96 || rolloutSteps < 1 || rolloutSteps > 160 ||
                 !Between(exploration, .05, 4) || !Between(noiseProbability, 0, 1) || !Between(noiseAmplitude, 0, 4) ||
-                !Between(immediate, .1, 4) || !Between(opportunity, 0, 4) ||
-                !Between(nextMoveRisk, 0, 4) || !Between(nextRoundRisk, 0, 4) ||
-                !Between(opponentSupply, 0, Duel ? 4 : 0) || !Between(opponentCost, 0, Duel ? 4 : 0) ||
-                !Between(forecast, 0, Omniscient ? 4 : 0))
+                rounds == null || rounds.Length != State.RoundCount)
                 throw new ArgumentException("Invalid AI preset: " + expected);
+            for (int i = 0; i < rounds.Length; i++)
+                if (rounds[i] == null || !rounds[i].IsValid(Duel, Omniscient))
+                    throw new ArgumentException($"Invalid AI weights for game round {i+1}: {expected}");
         }
     }
 }

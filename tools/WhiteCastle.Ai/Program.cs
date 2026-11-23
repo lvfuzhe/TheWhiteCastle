@@ -1,11 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
 
 static class Program
 {
-    internal static readonly JsonSerializerOptions Json = new() { IncludeFields=true, WriteIndented=true, IgnoreReadOnlyProperties=true };
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        IncludeFields=true, WriteIndented=true, IgnoreReadOnlyProperties=true,
+        Converters={ new PresetJsonConverter() }
+    };
     internal static readonly string Root = FindRoot();
     internal static readonly CancellationTokenSource Stop = new();
 
@@ -60,10 +65,8 @@ static class Program
     internal static AiPreset Current(string key) => ReadPreset(File.ReadAllText(PresetPath(key)),key);
     internal static AiPreset ReadPreset(string json,string expected = null)
     {
-        using var document=JsonDocument.Parse(json);
-        foreach (var field in typeof(AiPreset).GetFields().Where(field=>!field.IsStatic))
-            if (!document.RootElement.TryGetProperty(field.Name,out _)) throw new InvalidDataException("Missing preset field: "+field.Name);
         var preset=JsonSerializer.Deserialize<AiPreset>(json,Json);
+        if (preset == null) throw new InvalidDataException("Empty AI preset.");
         preset.Validate(expected ?? preset.id);
         return preset;
     }
@@ -93,6 +96,47 @@ static class Program
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
+}
+
+sealed class PresetJsonConverter : JsonConverter<AiPreset>
+{
+    static readonly JsonSerializerOptions Fields = new() { IncludeFields=true, IgnoreReadOnlyProperties=true };
+
+    public override AiPreset Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
+    {
+        using var document=JsonDocument.ParseValue(ref reader);
+        var record=document.RootElement;
+        var preset=record.Deserialize<AiPreset>(Fields);
+        RequireFields<AiPreset>(record,name=>name==nameof(AiPreset.rounds));
+        if (preset.version == 1)
+        {
+            // A legacy preset used these same values for every round. Preserve
+            // that behavior when comparing candidates from older reports.
+            RequireFields<AiRoundWeights>(record,name=>name==nameof(AiRoundWeights.score));
+            var round=record.Deserialize<AiRoundWeights>(Fields);
+            round.score=1;
+            preset.rounds=Enumerable.Range(0,State.RoundCount).Select(_=>round.Copy()).ToArray();
+            preset.version=AiPreset.CurrentVersion;
+        }
+        else
+        {
+            if (!record.TryGetProperty(nameof(AiPreset.rounds),out var rounds) || rounds.ValueKind!=JsonValueKind.Array)
+                throw new InvalidDataException("AI preset must have round weights.");
+            foreach (var round in rounds.EnumerateArray()) RequireFields<AiRoundWeights>(round);
+        }
+        preset.Validate(preset.id);
+        return preset;
+    }
+
+    static void RequireFields<T>(JsonElement record,Func<string,bool> omit = null)
+    {
+        foreach (var field in typeof(T).GetFields().Where(field=>!field.IsStatic))
+            if (omit?.Invoke(field.Name)!=true && !record.TryGetProperty(field.Name,out _))
+                throw new InvalidDataException("Missing preset field: "+field.Name);
+    }
+
+    public override void Write(Utf8JsonWriter writer,AiPreset value,JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer,value,Fields);
 }
 
 sealed class Arguments

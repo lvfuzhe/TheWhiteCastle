@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "strong-2p",
   "iterations": 256,
   "milliseconds": 550,
@@ -8,11 +8,36 @@
   "exploration": 0.82,
   "noiseProbability": 0.12,
   "noiseAmplitude": 0.45,
-  "immediate": 1,
-  "opportunity": 1.12,
-  "nextMoveRisk": 0.51,
-  "nextRoundRisk": 0.3,
-  "opponentSupply": 0.34,
-  "opponentCost": 0.38,
-  "forecast": 0.45
+  "rounds": [
+    {
+      "score": 0.8,
+      "immediate": 0.9,
+      "opportunity": 1.45,
+      "nextMoveRisk": 0.56,
+      "nextRoundRisk": 0.38,
+      "opponentSupply": 0.26,
+      "opponentCost": 0.34,
+      "forecast": 0.5
+    },
+    {
+      "score": 1,
+      "immediate": 1,
+      "opportunity": 1.12,
+      "nextMoveRisk": 0.51,
+      "nextRoundRisk": 0.3,
+      "opponentSupply": 0.34,
+      "opponentCost": 0.38,
+      "forecast": 0.45
+    },
+    {
+      "score": 1.25,
+      "immediate": 1.16,
+      "opportunity": 0.48,
+      "nextMoveRisk": 0.3,
+      "nextRoundRisk": 0,
+      "opponentSupply": 0.42,
+      "opponentCost": 0.32,
+      "forecast": 0.24
+    }
+  ]
 }

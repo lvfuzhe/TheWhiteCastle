@@ -44,8 +44,8 @@ namespace WhiteCastle
 
         public CastleSearch(AiPreset preset, int players)
         {
-            this.preset = preset.Copy();
             preset.Validate(AiPreset.Key(preset.Omniscient ? SeatControl.Strong : SeatControl.Weak, players));
+            this.preset = preset.Copy();
             snapshot = new CastleSimulation(players, this.preset);
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,

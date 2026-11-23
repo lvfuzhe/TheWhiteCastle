@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using PortableBoardAi;
 using WhiteCastle;
 
@@ -22,6 +23,7 @@ static class Checks
     {
         CheckCore();
         CheckStatistics();
+        VerifyRoundWeights();
         int movesChecked=0, rolls=0, draws=0;
         State benchmark=null;
         foreach(int count in new[]{2,3,4})
@@ -157,7 +159,7 @@ static class Checks
         state.players[1].resources[(int)Resource.Coin]=3;
         var strong=Program.Current("strong-2p");
         var with=new CastleSimulation(2,strong); with.State.CopyFrom(state);
-        strong=strong.Copy(); strong.forecast=0;
+        strong=strong.Copy(); strong.ForRound(state.round).forecast=0;
         var without=new CastleSimulation(2,strong); without.State.CopyFrom(state);
         var a=new double[2]; var b=new double[2];
         with.Evaluate(a); without.Evaluate(b);
@@ -174,19 +176,63 @@ static class Checks
 
         without.Evaluate(a);
         var neutral=strong.Copy();
-        neutral.opponentSupply=neutral.opponentCost=0;
+        var round = neutral.ForRound(state.round);
+        round.opponentSupply=round.opponentCost=0;
         var balance=new CastleSimulation(2,neutral); balance.State.CopyFrom(state);
         balance.Evaluate(b);
         Require(a[0]!=b[0],"Duel evaluation did not contribute.");
         balance.State.players[1].resources[(int)Resource.Coin]=0;
         balance.Evaluate(b);
-        neutral.nextMoveRisk=neutral.nextRoundRisk=0;
+        round.nextMoveRisk=round.nextRoundRisk=0;
         balance.Evaluate(a);
         Require(a[0]!=b[0],"Public risk evaluation did not contribute.");
 
         var tied=Rules.NewGame(2,38).State; tied.phase=Phase.Finished;
         tied.order=new[]{1,0}; with.State.CopyFrom(tied); with.Evaluate(a);
         Require(a[1]==1 && a[0]==-1 && new Rules(tied).Scores()[0].player==1,"Final order must break a score tie.");
+    }
+
+    static void VerifyRoundWeights()
+    {
+        var root = Rules.NewGame(2,37).State;
+        var baseline = Program.Current("weak-2p");
+        var preset = baseline.Copy();
+        for (int i=0; i<State.RoundCount; i++)
+            preset.rounds[i] = new AiRoundWeights { score=1+i, immediate=1+i };
+        Require(baseline.rounds[0].opportunity != 0, "Editing a candidate mutated the incumbent.");
+
+        var simulation = new CastleSimulation(2,preset);
+        simulation.State.CopyFrom(root);
+        simulation.State.players[root.active].resources[(int)Resource.Point]=4;
+        simulation.State.players[root.active].resources[(int)Resource.Seal]=1;
+        var move = new CastleMove("trade:3");
+        double firstMove = simulation.MoveValue(move);
+        var utilities = new double[2];
+        for (int round=1; round<=State.RoundCount; round++)
+        {
+            simulation.State.round=round;
+            foreach (var phase in round==1 ? new[]{Phase.Draft, Phase.RoundEnd, Phase.Playing} : new[]{Phase.Playing})
+            {
+                simulation.State.phase=phase;
+                simulation.Evaluate(utilities);
+                double margin=4.0*round;
+                Require(Math.Abs(utilities[root.active]-margin/(10+margin))<1e-9 &&
+                    Math.Abs(simulation.MoveValue(move)-firstMove*round)<1e-9,
+                    "Move ordering or evaluation did not use the current game round.");
+            }
+        }
+
+        var flat = JsonNode.Parse(File.ReadAllText(Program.PresetPath(baseline.id))).AsObject();
+        var oldWeights = flat["rounds"][1].AsObject();
+        foreach (var entry in oldWeights)
+            if (entry.Key != nameof(AiRoundWeights.score)) flat[entry.Key]=entry.Value.DeepClone();
+        flat.Remove("rounds");
+        flat["version"]=1;
+        var restored = Program.ReadPreset(flat.ToJsonString());
+        Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity)
+            && !ReferenceEquals(restored.rounds[0],restored.rounds[1]),
+            "Legacy weights should preserve the same evaluation on independent rounds.");
+        Console.WriteLine("PASS phase weights: three rounds, draft, round end, candidate isolation and legacy presets.");
     }
 
     static void MeasureCopy(State source)

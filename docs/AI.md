@@ -6,6 +6,8 @@
 
 四套 JSON 预设位于 `assets/Resources/AI/`。启发式估计用资源变化、即时得分、预期园丁收益和武士乘数等信息为行动排序，另扣除低现金、高溢出和过季印章不足的预期损失。下一轮用公开资源余量近似风险。强档估计已知补牌和下一轮骰面的价值，双人档独立估计当前走法压缩对手选择并增加其落骰成本的程度。截断局面用各席与领先对手的估值分差计算收益。到达终局后，直接按游戏计分和最终行动顺序判胜负，因此同分仍有顺位，合法终局没有并列冠军。
 
+每套预设的 `rounds` 依次保存三轮的估值权重。第一轮提高资源、成员积累和后续收益的权重，第二轮在积累和得分之间取中间值，第三轮提高已得分和即时收益的权重。起始选牌用第一轮权重，轮末结算用所属轮次，模拟揭示下一轮骰子后即切换。历史报告中的单套权重可作为三个轮次共用的候选重新比较，正式应用须使用新版评估报告。
+
 ## 运行命令
 
 在仓库根目录运行，工具使用 .NET 8。固定次数报告可重放走法和分数。实战预算的截止时间受机器速度和负载影响，报告会记录每一步实际完成的迭代数。
@@ -28,11 +30,13 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --replay Lo
 
 ```powershell
 dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate standard --mode strong --players 2 --rounds 4 --jobs 2
-dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate deep --mode weak --players multi --once --no-apply --seed 317843 --jobs 2
+dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate standard --mode strong --players 2 --game-round 1 --once --no-apply --seed 317843 --jobs 2
 dotnet run --project tools/WhiteCastle.Ai -c Release -- apply path/to/eligible-report.json
 ```
 
 `--mode weak|strong` 与 `--players 2|multi` 指定唯一预设。每轮调整一组参数，依次轮换估值、风险、搜索、预判及对手估值中适用的组。高斯过程用已评测的配对分差拟合结果，再以期望改进挑选候选。同阶段共用种子和换座计划，粗筛、复排、预筛和终测使用独立种子。终测使用该档游戏内预算，三人和四人都参加多人档终测。
+
+用 `--game-round 1|2|3` 只调所选游戏轮次的权重，候选仍通过整局对弈来评估。`--rounds N` 控制调参轮数。当前双人 `deep` 每次调参要跑 720 局，其中终测占 192 局。可以先用有限轮数的 `standard` 看终测分差及区间，候选在独立种子下仍占优时再考虑 `deep`。用 Ctrl+C 可停止长跑，已写入的报告可以继续用于比较。
 
 每轮先写入 JSON，再读取 `EligibleToApply`。默认换新种子继续，首个达标报告会触发 `apply` 并退出。`--once`、`--rounds N` 和 `--no-apply` 可限制迭代或只保留报告。快速试跑用于验证流程。正式应用要求至少 48 对实战预算对局、配对分差区间下界大于 0、配对胜率至少 50%，多人档每种人数至少 24 对。手动 `apply` 会复算门槛、用规则重播终测结果，并在文件锁内验证当前基线后原子替换对应预设。
 

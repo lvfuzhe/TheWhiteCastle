@@ -11,20 +11,21 @@ namespace WhiteCastle
         static readonly Effect[][] Favors = Enumerable.Range(1,9).Select(Catalog.Favors).ToArray();
         static readonly Resource[] Well = { Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron };
         readonly Rules rules;
-        readonly AiPreset weights;
+        readonly AiPreset preset;
         readonly Score scratch = new Score();
         readonly double[] position;
         State S => rules.State;
 
-        internal CastleHeuristics(Rules rules, AiPreset weights, int count)
+        internal CastleHeuristics(Rules rules, AiPreset preset, int count)
         {
             this.rules = rules;
-            this.weights = weights;
+            this.preset = preset;
             position = new double[count];
         }
 
         public double MoveValue(CastleMove move)
         {
+            var weights = preset.ForRound(S.round);
             var p = rules.Current;
             int a = move.First, b = move.Second;
             Effect task = S.tasks.Count == 0 ? null : S.tasks[0];
@@ -48,7 +49,7 @@ namespace WhiteCastle
                 risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
                 futureRisk = Risk(p, p.Get(Resource.Coin)+coins, true);
                 opportunity = coins > 0 && p.Get(Resource.Coin) < 5 ? .35*coins : 0;
-                if (weights.Duel) opponent = OpponentValue(die, space);
+                if (preset.Duel) opponent = OpponentValue(die, space, weights);
             }
             else if (move.Is("trade"))
             {
@@ -65,7 +66,7 @@ namespace WhiteCastle
                 if (p.courtiers[a] == 0) gain += WarriorMultiplier(p);
                 opportunity = b == 6 ? Lantern(p) + (move.Third < 0 ? 0 : Reward(Favors[S.daimyo-1][move.Third],p))
                     : .9 + .4*Reward(Catalog.Cards[S.rooms[b-1]].rows[0], p);
-                if (weights.Omniscient && b != 6) forecast = RefillValue(p,b-1);
+                if (preset.Omniscient && b != 6) forecast = RefillValue(p,b-1);
             }
             else if (move.Is("audience"))
             {
@@ -126,6 +127,7 @@ namespace WhiteCastle
 
         public void Evaluate(double[] utilities)
         {
+            var weights = preset.ForRound(S.round);
             int count = S.players.Length;
             for (int seat = 0; seat < count; seat++)
             {
@@ -144,12 +146,12 @@ namespace WhiteCastle
                 double resources = 0;
                 for (int i = 0; i <= (int)Resource.Seal; i++)
                     resources += Math.Min(p.resources[i], i == 3 ? 9 : 6)*Unit(p,(Resource)i);
-                position[seat] += weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
+                position[seat] = weights.score*scratch.total + weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
                     turns*(.20*Lantern(p) + .28*Count(p.gardeners) + .14*Count(p.courtiers) +
                     .10*WarriorMultiplier(p) + .06*p.Get(Resource.Influence))) -
                     weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
-                if (weights.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
-                if (weights.Duel)
+                if (preset.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
+                if (preset.Duel)
                     position[seat] += weights.opponentSupply*.2*PublicSupply(p, -1, -1) -
                         weights.opponentCost*.25*Risk(p,coins,false);
                 if (seat == S.active && S.tasks.Count > 0)
@@ -179,7 +181,7 @@ namespace WhiteCastle
             return liquidity + (influence == Rules.LastInfluenceSpace ? 0 : .25*Math.Max(0, stop-p.Get(Resource.Seal))) + overflow;
         }
 
-        double OpponentValue(Die removed, Space occupied)
+        double OpponentValue(Die removed, Space occupied, AiRoundWeights weights)
         {
             var other = S.players[1-S.active];
             double before = PublicSupply(other,-1,-1,out int costBefore);

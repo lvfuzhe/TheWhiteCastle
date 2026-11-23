@@ -9,15 +9,17 @@ sealed record TuningReport(int Version,string Preset,string Configuration,int Se
 static class Tuning
 {
     const int MinimumFinalPairs = 48;
+    const int ReportVersion = 2;
     sealed record Schedule(int Candidates,int Rerank,int CoarsePairs,int RerankPairs,int ScreenPairs,int FinalPairs);
-    sealed record Parameter(string Field,double Minimum,double Maximum)
+    sealed record Parameter(string Field,double Minimum,double Maximum,int GameRound = 0)
     {
         public void Set(AiPreset preset,double fraction)
         {
-            var field=typeof(AiPreset).GetField(Field)!;
+            object target=GameRound==0 ? preset : preset.ForRound(GameRound);
+            var field=target.GetType().GetField(Field)!;
             double value=Minimum+(Maximum-Minimum)*fraction;
-            if (field.FieldType==typeof(int)) field.SetValue(preset,(int)Math.Round(value));
-            else field.SetValue(preset,Math.Round(value,6));
+            if (field.FieldType==typeof(int)) field.SetValue(target,(int)Math.Round(value));
+            else field.SetValue(target,Math.Round(value,6));
         }
     }
 
@@ -36,6 +38,7 @@ static class Tuning
         int[] counts=players switch { "2"=>new[]{2}, "multi"=>new[]{3,4}, _=>throw new ArgumentException("--players 2|multi") };
         string key=mode+(players=="2"?"-2p":"-multi");
         int max=args.Int("rounds",int.MaxValue,1,int.MaxValue);
+        int gameRound=args.Int("game-round",0,1,State.RoundCount);
         if (args.Flag("once")) max=1;
         bool noApply=args.Flag("no-apply");
         int seed=args.Int("seed",67331,1,int.MaxValue), jobs=args.Int("jobs",1,1,64);
@@ -53,8 +56,9 @@ static class Tuning
             var baseline=Program.Current(key);
             // Keep the remaining seats fixed from stage to stage.
             var other=counts[0]==2?null:Program.Current("weak-multi");
-            var groups=Groups(baseline);
+            var groups=Groups(baseline,gameRound);
             string group=groups.Keys.ElementAt((round-1)%groups.Count);
+            Console.WriteLine($"Training round {round}: {quality}/{group}, seed {roundSeed}, jobs {jobs}");
             var report=RunRound(baseline,other,counts,quality,schedule,group,groups[group],roundSeed,round,jobs,seenGames);
             string path=Program.Save(report,Path.Combine("ai-tuning",key),"round",output);
             bool eligible=Program.Read<TuningReport>(path).EligibleToApply;
@@ -68,27 +72,39 @@ static class Tuning
         }
     }
 
-    static Dictionary<string,Parameter[]> Groups(AiPreset preset)
+    static Dictionary<string,Parameter[]> Groups(AiPreset preset,int gameRound)
     {
-        Parameter Around(string field,double value,double range,double min=.02,double max=4) =>
-            new(field,Math.Max(min,value-range),Math.Min(max,value+range));
-        var groups=new Dictionary<string,Parameter[]>
+        Parameter Around(string field,double value,double range,double min=.02,double max=4,int round=0) =>
+            new(field,Math.Max(min,value-range),Math.Min(max,value+range),round);
+        var groups=new Dictionary<string,Parameter[]>();
+        var rounds=gameRound==0 ? Enumerable.Range(1,State.RoundCount) : new[]{gameRound};
+        foreach (int round in rounds)
         {
-            ["evaluation"]=new[] { Around(nameof(preset.immediate),preset.immediate,.45,.10),
-                Around(nameof(preset.opportunity),preset.opportunity,.55) },
-            ["risk"]=new[] { Around(nameof(preset.nextMoveRisk),preset.nextMoveRisk,.35,0),
-                Around(nameof(preset.nextRoundRisk),preset.nextRoundRisk,.30,0) },
-            ["search"]=new[] { Around(nameof(preset.exploration),preset.exploration,.45,.05),
+            var w=preset.ForRound(round);
+            groups.Add($"round-{round}/evaluation",new[] {
+                Around(nameof(w.score),w.score,.35,.10,round:round),
+                Around(nameof(w.immediate),w.immediate,.45,.10,round:round),
+                Around(nameof(w.opportunity),w.opportunity,.55,round:round) });
+        }
+        foreach (int round in rounds)
+        {
+            var w=preset.ForRound(round);
+            var nextMove=Around(nameof(w.nextMoveRisk),w.nextMoveRisk,.35,0,round:round);
+            groups.Add($"round-{round}/risk",round == State.RoundCount ? new[]{nextMove} : new[] {
+                nextMove, Around(nameof(w.nextRoundRisk),w.nextRoundRisk,.30,0,round:round) });
+            if (preset.Omniscient)
+                groups.Add($"round-{round}/forecast",new[] { Around(nameof(w.forecast),w.forecast,.50,0,round:round) });
+            if (preset.Duel)
+                groups.Add($"round-{round}/opponent",new[] {
+                    Around(nameof(w.opponentSupply),w.opponentSupply,.35,0,round:round),
+                    Around(nameof(w.opponentCost),w.opponentCost,.35,0,round:round) });
+        }
+        if (gameRound==0)
+            groups.Add("search",new[] { Around(nameof(preset.exploration),preset.exploration,.45,.05),
                 Around(nameof(preset.noiseProbability),preset.noiseProbability,.14,0,1),
                 Around(nameof(preset.noiseAmplitude),preset.noiseAmplitude,.35,0),
                 Around(nameof(preset.treeDepth),preset.treeDepth,5,1,96),
-                Around(nameof(preset.rolloutSteps),preset.rolloutSteps,7,1,160) }
-        };
-        if (preset.Omniscient)
-            groups.Add("forecast",new[] { Around(nameof(preset.forecast),preset.forecast,.50,0) });
-        if (preset.Duel)
-            groups.Add("opponent",new[] { Around(nameof(preset.opponentSupply),preset.opponentSupply,.35,0),
-                Around(nameof(preset.opponentCost),preset.opponentCost,.35,0) });
+                Around(nameof(preset.rolloutSteps),preset.rolloutSteps,7,1,160) });
         return groups;
     }
 
@@ -121,7 +137,7 @@ static class Tuning
             quality=="quick"?new Budget(4,0):new Budget(null,null),
             Rank(screen.Results).Take(1),baseline,other,jobs,used);
         var challenger=final.Results[0].A;
-        var report=new TuningReport(1,baseline.id,quality+"/"+group,seed,round,counts,baseline,challenger,
+        var report=new TuningReport(ReportVersion,baseline.id,quality+"/"+group,seed,round,counts,baseline,challenger,
             new[]{coarse,rerank,screen,final},false);
         return report with { EligibleToApply=Eligible(report) };
     }
@@ -186,7 +202,7 @@ static class Tuning
         var other=counts[0]==2?null:Matches.Resolve(otherRef,counts[0],"weak");
         var plans=FreshPlans(counts,pairs,seed,used);
         var final=Matches.Compare("challenger","current",candidate,baseline,other,budget,plans,jobs);
-        var report=new TuningReport(1,baseline.id,"promotion",seed,1,counts,baseline,candidate,
+        var report=new TuningReport(ReportVersion,baseline.id,"promotion",seed,1,counts,baseline,candidate,
             new[]{new Stage("final",seed,budget,new[]{final})},false);
         report=report with { EligibleToApply=Eligible(report) };
         Print("final",final);
@@ -213,7 +229,9 @@ static class Tuning
     public static void Apply(string reportPath)
     {
         var report=Program.Read<TuningReport>(reportPath);
-        if (report.Version != 1 || report.Stages == null || report.Stages.Length == 0 || !report.EligibleToApply)
+        if (report.Version != ReportVersion)
+            throw new InvalidDataException("Retest the candidate with the current evaluator before applying it.");
+        if (report.Stages == null || report.Stages.Length == 0 || !report.EligibleToApply)
             throw new InvalidDataException("Report is ineligible to apply.");
         string target=Program.PresetPath(report.Preset);
         report.Incumbent.Validate(report.Preset);
