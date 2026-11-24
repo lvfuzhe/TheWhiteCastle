@@ -25,6 +25,7 @@ static class Checks
         CheckHybridReward();
         CheckStatistics();
         CheckMixedRewardTuning();
+        CheckTurnPlans();
         VerifyRoundWeights();
         int movesChecked=0, rolls=0, draws=0;
         State benchmark=null;
@@ -346,6 +347,50 @@ static class Checks
         double wide=CastleHeuristics.HybridUtility(1,20);
         Require(narrow==.25+.75*Math.Tanh(2.0/12) && wide>narrow,"Hybrid reward must include both win and margin.");
         Require(CastleHeuristics.HybridUtility(-1,-2)==-narrow,"Wins and losses must be symmetric.");
+    }
+
+    static void CheckTurnPlans()
+    {
+        bool reachedReveal=false;
+        int plannedMoves=0, plans=0;
+        var moves=new List<CastleMove>();
+        foreach (int count in new[]{2,3,4})
+        {
+            foreach (var control in new[]{SeatControl.Weak,SeatControl.Strong})
+            {
+                var preset=Program.Current(AiPreset.Key(control,count));
+                var search=new CastleSearch(preset,count);
+                var simulation=new CastleSimulation(count,preset);
+                var game=Rules.NewGame(count,27651+count);
+                while (game.State.phase!=Phase.Finished)
+                {
+                    int player=game.State.active;
+                    search.Capture(game.State);
+                    search.PlanTurn(7919+plannedMoves,moves,iterations:16,milliseconds:0);
+                    Require(moves.Count>0 && search.CompletedIterations<=16,"A turn plan exceeded its search budget.");
+                    simulation.State.CopyFrom(game.State);
+                    for (int i=0;i<moves.Count;i++)
+                    {
+                        Require(game.State.active==player && game.State.phase!=Phase.Finished,"A plan crossed between turns.");
+                        var move=moves[i];
+                        game.Apply(move.Id);
+                        simulation.Apply(move);
+                        if (simulation.IsChance)
+                        {
+                            reachedReveal=true;
+                            Require(i==moves.Count-1,"A weak plan continued through unrevealed information.");
+                        }
+                        if (move.Is("confirm"))
+                            Require(i==moves.Count-1,"A plan continued after confirmation.");
+                    }
+                    plans++;
+                    plannedMoves+=moves.Count;
+                    Require(plannedMoves<4000,"Turn plans did not complete a match.");
+                }
+            }
+        }
+        Require(reachedReveal && plannedMoves>plans,"Turn plans did not cover action chains and reveals.");
+        Console.WriteLine($"PASS turn plans: {plannedMoves} legal actions in {plans} plans across six matches.");
     }
 
     static void CheckCore()

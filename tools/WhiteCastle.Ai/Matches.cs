@@ -10,7 +10,7 @@ sealed record Budget(int? Iterations,int? Milliseconds)
     public int TimeLimit(AiPreset preset) => Milliseconds ?? preset.milliseconds;
 }
 sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
-sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations);
+sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false);
 sealed record GameResult(int[] Scores,int[] Order,int[] Ranking,Turn[] Turns);
 sealed record PairResult(MatchPlan Plan,GameResult Original,GameResult Swapped)
 {
@@ -27,7 +27,7 @@ sealed record MatchReport(int Version,int Seed,Comparison[] Comparisons);
 
 static class Matches
 {
-    const int ReportVersion=4;
+    const int ReportVersion=5;
 
     public static MatchPlan[] Plans(int[] counts,int pairs,Random seeds)
     {
@@ -44,9 +44,11 @@ static class Matches
     }
 
     public static Comparison Compare(string nameA,string nameB,AiPreset a,AiPreset b,AiPreset other,
-        Budget budget,MatchPlan[] plans,int jobs)
+        Budget budget,MatchPlan[] plans,int jobs,bool progress=false)
     {
         var pairs=new PairResult[plans.Length];
+        int completed=0;
+        if (progress) Console.WriteLine($"Starting {nameA}: {plans.Length} pairs with {jobs} workers.");
         Parallel.For(0,plans.Length,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },i=>
         {
             var plan=plans[i];
@@ -56,6 +58,11 @@ static class Matches
             var first=Play(plan,presets,budget);
             presets[plan.FirstSeat]=b; presets[plan.SecondSeat]=a;
             pairs[i]=new PairResult(plan,first,Play(plan,presets,budget));
+            if (progress)
+            {
+                int done=Interlocked.Increment(ref completed);
+                Console.WriteLine($"Completed pair {done}/{plans.Length} (seed {plan.Seed}).");
+            }
         });
         return new Comparison(nameA,nameB,a,b,other,budget,pairs,Summarize(pairs));
     }
@@ -65,6 +72,7 @@ static class Matches
         var game=Rules.NewGame(plan.Players,plan.Seed);
         var engines=presets.Select(preset=>new CastleSearch(preset,plan.Players)).ToArray();
         var turns=new List<Turn>(300);
+        var moves=new List<CastleMove>(32);
         while (game.State.phase != Phase.Finished)
         {
             Program.Stop.Token.ThrowIfCancellationRequested();
@@ -74,11 +82,21 @@ static class Matches
             long start=Stopwatch.GetTimestamp();
             search.Capture(game.State);
             int decisionSeed=unchecked(plan.Seed*397 + turns.Count*7919 + seat);
-            if (!search.TryFindMove(decisionSeed,out var move,Program.Stop.Token,
-                budget.IterationLimit(presets[seat]),budget.TimeLimit(presets[seat])))
+            search.PlanTurn(decisionSeed,moves,Program.Stop.Token,
+                budget.IterationLimit(presets[seat]),budget.TimeLimit(presets[seat]));
+            if (moves.Count==0)
                 throw new InvalidOperationException("No action at a match decision.");
-            turns.Add(new Turn(seat,move.Id,Stopwatch.GetElapsedTime(start).TotalMilliseconds,search.CompletedIterations));
-            game.Apply(move.Id);
+            double elapsed=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            int iterations=search.CompletedIterations;
+            for (int i=0;i<moves.Count;i++)
+            {
+                Program.Stop.Token.ThrowIfCancellationRequested();
+                if (seat!=game.State.active) throw new InvalidOperationException("Plan crossed into another seat's turn.");
+                turns.Add(new Turn(seat,moves[i].Id,elapsed,iterations,i>0));
+                game.Apply(moves[i].Id);
+                elapsed=0;
+                iterations=0;
+            }
         }
         var scores=game.Scores();
         return new GameResult(scores.OrderBy(score=>score.player).Select(score=>score.total).ToArray(),
@@ -114,6 +132,7 @@ static class Matches
             firstPlace[bucket]++;
             foreach (var turn in game.Turns)
             {
+                if (turn.PlannedContinuation) continue;
                 if (turn.Seat == a) { movesA++; msA+=turn.Milliseconds; iterationsA+=turn.Iterations; }
                 if (turn.Seat == b) { movesB++; msB+=turn.Milliseconds; iterationsB+=turn.Iterations; }
             }
@@ -175,7 +194,7 @@ static class Matches
         if (replay != null)
         {
             var prior=Program.Read<MatchReport>(replay);
-            if (prior.Version is not (1 or 2 or 3 or ReportVersion))
+            if (prior.Version < 1 || prior.Version > ReportVersion)
                 throw new ArgumentException("Unsupported match report version.");
             var rerun=prior.Comparisons.Select(run=>Compare(run.NameA,run.NameB,run.A,run.B,run.Other,
                 run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray(),jobs)).ToArray();
@@ -255,7 +274,7 @@ static class Matches
             Console.WriteLine($"{run.Pairs[0].Plan.Players}p {run.NameA} vs {run.NameB}: {s.WinsA}/{s.WinsB}/{s.Draws} W/L/D, "+
                 $"paired win {s.PairedWinRate:P1} {WinPairInterval(s)}, mixed reward {s.PairedReward:P1} {PairInterval(s)}, "+
                 $"A-B pair margin {s.MeanDifference:+0.00;-0.00;0} {Interval(s)}, "+
-                $"{s.MsPerMoveA:F2}/{s.MsPerMoveB:F2} ms/step, first share [{string.Join(",",s.FirstPlaceShare.Select(value=>value.ToString("P0")))}]");
+                $"{s.MsPerMoveA:F2}/{s.MsPerMoveB:F2} ms/plan, first share [{string.Join(",",s.FirstPlaceShare.Select(value=>value.ToString("P0")))}]");
         }
         Program.Save(report,"ai-matches","match",output);
     }

@@ -38,15 +38,19 @@ namespace WhiteCastle
 
     public sealed class CastleSearch
     {
+        const int MaxPlanMoves = 128;
         readonly AiPreset preset;
         readonly MctsSearch<CastleSimulation, CastleMove> search;
-        readonly CastleSimulation snapshot;
+        readonly CastleSimulation snapshot, planningRoot;
+        readonly CastleMove[] forcedMoves = new CastleMove[512];
+        static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
 
         public CastleSearch(AiPreset preset, int players)
         {
             preset.Validate(AiPreset.Key(preset.Omniscient ? SeatControl.Strong : SeatControl.Weak, players));
             this.preset = preset.Copy();
             snapshot = new CastleSimulation(players, this.preset);
+            planningRoot = new CastleSimulation(players, this.preset);
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
                 preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude);
@@ -60,11 +64,41 @@ namespace WhiteCastle
         }
 
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
-            int? iterations = null, int? milliseconds = null) =>
-            search.TryFindMove(snapshot, iterations ?? preset.iterations, seed, out move,
+            int? iterations = null, int? milliseconds = null)
+        {
+            bool found = search.TryFindMove(snapshot, iterations ?? preset.iterations, seed, out move,
                 !preset.Omniscient, milliseconds ?? preset.milliseconds, cancellation);
+            CompletedIterations = search.CompletedIterations;
+            return found;
+        }
 
-        public int CompletedIterations => search.CompletedIterations;
+        public int CompletedIterations { get; private set; }
+
+        public void PlanTurn(int seed, List<CastleMove> plan, CancellationToken cancellation = default,
+            int? iterations = null, int? milliseconds = null)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            CompletedIterations = 0;
+            plan.Clear();
+            planningRoot.CopyFrom(snapshot);
+            int player = planningRoot.PlayerToMove;
+            while (!planningRoot.IsTerminal && !planningRoot.IsChance && planningRoot.PlayerToMove == player)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (planningRoot.WriteMoves(forcedMoves) != 1)
+                {
+                    if (search.TryFindMove(planningRoot, iterations ?? preset.iterations, seed, out var first,
+                        !preset.Omniscient, milliseconds ?? preset.milliseconds, cancellation))
+                        search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
+                    CompletedIterations = search.CompletedIterations;
+                    return;
+                }
+                CastleMove move = forcedMoves[0];
+                plan.Add(move);
+                if (EndsTurn(move) || plan.Count >= MaxPlanMoves) return;
+                planningRoot.Apply(move);
+            }
+        }
     }
 
     internal sealed class CastleSimulation : IMctsState<CastleSimulation, CastleMove>

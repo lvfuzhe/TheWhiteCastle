@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 
@@ -76,6 +77,7 @@ namespace PortableBoardAi
             if (milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
             cancellation.ThrowIfCancellationRequested();
             CompletedIterations = 0;
+            nodeCount = 0;
             move = default;
             if (snapshot.IsTerminal || snapshot.IsChance) return false;
 
@@ -142,13 +144,57 @@ namespace PortableBoardAi
                 }
             }
 
-            var best = 0;
-            for (var child = nodes[0].FirstChild; child != 0; child = nodes[child].NextSibling)
-                if (nodes[child].Visits != 0 && (best == 0 || nodes[child].Visits > nodes[best].Visits ||
-                    (nodes[child].Visits == nodes[best].Visits && Mean(child, rootPlayer) > Mean(best, rootPlayer))))
-                    best = child;
+            var best = MostVisitedChild(0, rootPlayer);
             if (best != 0) move = nodes[best].Move;
             return true;
+        }
+
+        internal void AppendPlan(TState snapshot, TMove first, List<TMove> plan, Func<TMove, bool> endsTurn,
+            int maxMoves, CancellationToken cancellation)
+        {
+            simulation.CopyFrom(snapshot);
+            int player = simulation.PlayerToMove;
+            int node = nodeCount == 0 ? -1 : FindChild(0, first);
+            TMove move = first;
+            while (true)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                plan.Add(move);
+                if (endsTurn(move) || plan.Count >= maxMoves) return;
+                simulation.Apply(move);
+                if (simulation.IsTerminal || simulation.IsChance || simulation.PlayerToMove != player) return;
+                int count = ReadMoves();
+                int child = node < 0 ? 0 : MostVisitedChild(node, player);
+                // The plan is built from the observed position. Only use a
+                // cached branch when its action is still available here.
+                if (child != 0 && Array.IndexOf(moves, nodes[child].Move, 0, count) >= 0)
+                {
+                    move = nodes[child].Move;
+                    node = child;
+                }
+                else
+                {
+                    move = BestHeuristicMove(count, null, false);
+                    node = -1;
+                }
+            }
+        }
+
+        private int FindChild(int parent, TMove move)
+        {
+            for (int child = nodes[parent].FirstChild; child != 0; child = nodes[child].NextSibling)
+                if (nodes[child].Move.Equals(move)) return child;
+            return -1;
+        }
+
+        private int MostVisitedChild(int parent, int player)
+        {
+            int best = 0;
+            for (int child = nodes[parent].FirstChild; child != 0; child = nodes[child].NextSibling)
+                if (nodes[child].Visits != 0 && (best == 0 || nodes[child].Visits > nodes[best].Visits ||
+                    (nodes[child].Visits == nodes[best].Visits && Mean(child, player) > Mean(best, player))))
+                    best = child;
+            return best;
         }
 
         private int ReadMoves()
@@ -184,9 +230,7 @@ namespace PortableBoardAi
             for (var index = 0; index < count; index++)
             {
                 var move = moves[index];
-                var child = nodes[parent].FirstChild;
-                while (child != 0 && !nodes[child].Move.Equals(move)) child = nodes[child].NextSibling;
-                if (child != 0) continue;
+                if (FindChild(parent, move) >= 0) continue;
                 var value = simulation.MoveValue(move);
                 if (value <= bestValue) continue;
                 bestValue = value;

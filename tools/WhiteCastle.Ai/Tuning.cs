@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
@@ -9,8 +10,7 @@ sealed record TuningReport(int Version,string Preset,string Configuration,int Se
 static class Tuning
 {
     const int MinimumFinalPairs = 48;
-    const int PreviousReportVersion = 4;
-    internal const int ReportVersion = 5;
+    internal const int ReportVersion = 6;
     sealed record Schedule(int Candidates,int Rerank,int CoarsePairs,int RerankPairs,int ScreenPairs,int FinalPairs);
     sealed record Parameter(string Field,double Minimum,double Maximum,int GameRound = 0)
     {
@@ -83,63 +83,77 @@ static class Tuning
         int[] counts=players switch { "2"=>new[]{2}, "multi"=>new[]{3,4}, _=>throw new ArgumentException("--players 2|multi") };
         int gameRound=args.Int("game-round",0,1,State.RoundCount);
         int seed=args.Int("seed",67331,1,int.MaxValue);
-        int jobs=args.Int("jobs",1,1,64);
+        int jobs=Math.Min(args.Int("jobs",1,1,64),Math.Max(1,Environment.ProcessorCount-1));
+        int minutes=args.Int("minutes",quality=="standard"?15:45,0,1440);
         bool noApply=args.Flag("no-apply");
-        string output=args.Text("output");
+        bool screenOnly=args.Flag("screen-only");
         args.Done();
-        if (output != null) throw new ArgumentException("auto writes a report for each completed candidate.");
 
-        // The automatic command uses quick screening to select finalists, then
-        // spends the full standard or deep budget on those finalists. The
-        // resulting report contains the same four stages required by apply.
+        if (OperatingSystem.IsWindows())
+        {
+            using var process=Process.GetCurrentProcess();
+            if (process.PriorityClass==ProcessPriorityClass.Normal)
+                process.PriorityClass=ProcessPriorityClass.BelowNormal;
+        }
         var schedule=quality=="standard"
-            ? new Schedule(7,3,4,6,12,48)
-            : new Schedule(12,4,12,18,24,96);
+            ? new Schedule(4,6,2,4,12,48)
+            : new Schedule(8,8,4,8,24,96);
+        using var timeout=new CancellationTokenSource();
+        using var stopOnTimeout=timeout.Token.Register(Program.Stop.Cancel);
+        if (minutes>0) timeout.CancelAfter(TimeSpan.FromMinutes(minutes));
+        Console.WriteLine($"Auto {quality}: {jobs} workers, {(minutes==0?"unlimited":minutes+" min")} total budget, seed {seed}.");
+        try { RunAuto(mode,players,quality,counts,gameRound,seed,jobs,noApply,screenOnly,schedule); }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            Console.WriteLine("Auto reached its time limit. Completed reports remain on disk.");
+        }
+    }
+
+    static void RunAuto(string mode,string players,string quality,int[] counts,int gameRound,int seed,int jobs,
+        bool noApply,bool screenOnly,Schedule schedule)
+    {
         var key=mode+(players=="2"?"-2p":"-multi");
         var baseline=Program.Current(key);
         var other=counts[0]==2?null:Program.Current("weak-multi");
-        var groups=Groups(baseline,gameRound);
         var random=new Random(seed);
         var used=new HashSet<int>();
-        int round=1;
-        foreach (var group in groups)
+        var (coarseSeed,plans)=NewStagePlans(counts,schedule.CoarsePairs,random,used);
+        bool deep=quality=="deep";
+        var coarseBudget=new Budget(deep?8:4,0);
+        var tested=new List<Comparison>();
+        foreach (var group in Groups(baseline,gameRound))
         {
-            Program.Stop.Token.ThrowIfCancellationRequested();
-            int groupSeed=random.Next(1,int.MaxValue);
-            Console.WriteLine($"Auto group {group.Key}, seed {groupSeed}, screen budget 1 iteration.");
-            var screened=RunRound(baseline,other,counts,"quick",
-                new Schedule(schedule.Candidates,schedule.Rerank,schedule.CoarsePairs,schedule.RerankPairs,1,1),
-                group.Key,group.Value,groupSeed,round++,jobs,used);
-            var candidates=Rank(screened.Stages[2].Results).Take(Math.Min(2,screened.Stages[2].Results.Length)).ToArray();
-            if (candidates.Length==0) continue;
-
-            Console.WriteLine($"Auto formal retest for {group.Key}, candidates {candidates.Length}.");
-            var formal=FormalRetest(baseline,other,counts,quality,schedule,candidates,random,jobs,used,round++);
-            string path=Program.Save(formal,Path.Combine("ai-tuning",key),"auto");
-            if (!formal.EligibleToApply) continue;
-            if (!noApply) Apply(path);
+            var results=TestCandidates(baseline,other,group.Key+"-",group.Value,schedule.Candidates,
+                random,coarseBudget,plans,jobs);
+            tested.AddRange(results);
+        }
+        var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested.ToArray());
+        var rerank=RunStage("rerank",counts,schedule.RerankPairs,random,
+            new Budget(deep?24:12,0),Rank(coarse.Results).Take(schedule.Rerank),baseline,other,jobs,used);
+        var screen=RunStage("screen",counts,schedule.ScreenPairs,random,
+            new Budget(deep?64:32,0),
+            Rank(rerank.Results).Take(2),baseline,other,jobs,used);
+        var ranked=Rank(screen.Results).ToArray();
+        var finalist=ranked.FirstOrDefault(run=>run.Summary.PairRewardLow>.5);
+        var report=new TuningReport(ReportVersion,key,quality+"/auto",seed,1,counts,
+            baseline,(finalist??ranked[0]).A,new[]{coarse,rerank,screen},false);
+        string folder=Path.Combine("ai-tuning",key);
+        Program.Save(report,folder,"auto-screen");
+        if (screenOnly) return;
+        if (finalist==null)
+        {
+            Console.WriteLine("Auto screening found no candidate with a reward interval above neutral.");
             return;
         }
-        Console.WriteLine("Auto completed all parameter groups without an eligible candidate.");
-    }
-
-    static TuningReport FormalRetest(AiPreset baseline,AiPreset other,int[] counts,string quality,Schedule schedule,
-        Comparison[] candidates,Random random,int jobs,HashSet<int> used,int round)
-    {
-        var initial=Rank(candidates);
-        var coarse=RunStage("coarse",counts,schedule.CoarsePairs,random,
-            new Budget(Math.Max(4,baseline.iterations/8),0),initial,baseline,other,jobs,used);
-        var rerank=RunStage("rerank",counts,schedule.RerankPairs,random,
-            new Budget(Math.Max(8,baseline.iterations/3),0),Rank(coarse.Results),baseline,other,jobs,used);
-        var screen=RunStage("screen",counts,schedule.ScreenPairs,random,
-            new Budget(Math.Max(16,baseline.iterations*2/3),baseline.milliseconds),
-            Rank(rerank.Results).Take(2),baseline,other,jobs,used);
+        Console.WriteLine($"Auto live retest for {finalist.NameA}: {schedule.FinalPairs*counts.Length} pairs.");
         var final=RunStage("final",counts,schedule.FinalPairs,random,
-            new Budget(null,null),Rank(screen.Results).Take(1),baseline,other,jobs,used);
-        var best=final.Results.Single();
-        var report=new TuningReport(ReportVersion,baseline.id,quality+"/auto",random.Next(1,int.MaxValue),round,counts,
-            baseline,best.A,new[]{coarse,rerank,screen,final},false);
-        return report with { EligibleToApply=Eligible(report) };
+            new Budget(null,null),new[]{finalist},baseline,other,jobs,used);
+        report=report with { Stages=new[]{coarse,rerank,screen,final} };
+        report=report with { EligibleToApply=Eligible(report) };
+        string path=Program.Save(report,folder,"auto");
+        bool eligible=Program.Read<TuningReport>(path).EligibleToApply;
+        Console.WriteLine($"eligible to apply={eligible}");
+        if (eligible && !noApply) Apply(path);
     }
 
     static Dictionary<string,Parameter[]> Groups(AiPreset preset,int gameRound)
@@ -182,21 +196,10 @@ static class Tuning
         string group,Parameter[] bounds,int seed,int round,int jobs,HashSet<int> used)
     {
         var random=new Random(seed);
-        var observations=new List<(double[] X,double Y)>();
-        var tested=new List<Comparison>();
         var (coarseSeed,coarsePlans)=NewStagePlans(counts,schedule.CoarsePairs,random,used);
         var coarseBudget=new Budget(quality=="quick"?1:Math.Max(4,baseline.iterations/8),0);
-        for (int i=0;i<schedule.Candidates;i++)
-        {
-            var point=GaussianProposal.Next(observations,bounds.Length,random);
-            var next=baseline.Copy();
-            for (int p=0;p<point.Length;p++) bounds[p].Set(next,point[p]);
-            var candidate=Matches.Compare("candidate-"+(i+1),"current",next,baseline,other,coarseBudget,coarsePlans,jobs);
-            tested.Add(candidate);
-            observations.Add((point,candidate.Summary.PairedReward));
-            Print("coarse",candidate);
-        }
-        var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested.ToArray());
+        var tested=TestCandidates(baseline,other,"candidate-",bounds,schedule.Candidates,random,coarseBudget,coarsePlans,jobs);
+        var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested);
         var rerank=RunStage("rerank",counts,schedule.RerankPairs,random,
             new Budget(quality=="quick"?2:Math.Max(8,baseline.iterations/3),0),
             Rank(tested).Take(schedule.Rerank),baseline,other,jobs,used);
@@ -212,6 +215,24 @@ static class Tuning
         return report with { EligibleToApply=Eligible(report) };
     }
 
+    static Comparison[] TestCandidates(AiPreset baseline,AiPreset other,string prefix,Parameter[] bounds,
+        int count,Random random,Budget budget,MatchPlan[] plans,int jobs)
+    {
+        var observations=new List<(double[] X,double Y)>();
+        var tested=new Comparison[count];
+        for (int i=0;i<count;i++)
+        {
+            var point=GaussianProposal.Next(observations,bounds.Length,random);
+            var next=baseline.Copy();
+            for (int p=0;p<point.Length;p++) bounds[p].Set(next,point[p]);
+            var candidate=Matches.Compare(prefix+(i+1),"current",next,baseline,other,budget,plans,jobs);
+            tested[i]=candidate;
+            observations.Add((point,candidate.Summary.PairedReward));
+            Print("coarse",candidate);
+        }
+        return tested;
+    }
+
     internal static IEnumerable<Comparison> Rank(IEnumerable<Comparison> runs) =>
         runs.OrderByDescending(run=>run.Summary.PairedReward)
             .ThenByDescending(run=>run.A.Duel ? run.Summary.MeanDifference : 0);
@@ -223,7 +244,7 @@ static class Tuning
         var (seed,plans)=NewStagePlans(counts,pairs,random,used);
         var results=incoming.Select(entry=>
         {
-            var run=Matches.Compare(entry.NameA,"current",entry.A,baseline,other,budget,plans,jobs);
+            var run=Matches.Compare(entry.NameA,"current",entry.A,baseline,other,budget,plans,jobs,progress:name=="final");
             Print(name,run);
             return run;
         }).ToArray();
@@ -302,8 +323,7 @@ static class Tuning
     public static void Apply(string reportPath)
     {
         var report=Program.Read<TuningReport>(reportPath);
-        bool previousDuelReport=report.Version==PreviousReportVersion && (report.Preset is "weak-2p" or "strong-2p");
-        if (report.Version != ReportVersion && !previousDuelReport)
+        if (report.Version != ReportVersion)
             throw new InvalidDataException("Retest the candidate with the current evaluator before applying it.");
         if (report.Stages == null || report.Stages.Length == 0 || !report.EligibleToApply)
             throw new InvalidDataException("Report is ineligible to apply.");

@@ -13,7 +13,9 @@ namespace WhiteCastle
     {
         readonly SeatControl[] seatControls = new SeatControl[4];
         readonly Dictionary<string,CastleSearch> aiSearches = new Dictionary<string,CastleSearch>();
-        Task<CastleMove> aiTask;
+        Task<List<CastleMove>> aiTask;
+        List<CastleMove> aiPlan;
+        int aiPlanIndex;
         CancellationTokenSource aiCancellation;
         Rules aiGame;
         int aiFrame, aiSeat;
@@ -40,34 +42,52 @@ namespace WhiteCastle
         void MarkSeatControl(Button button,bool selected) =>
             button.targetGraphic.color=selected?new Color(.45f,.31f,.14f):panel;
 
-        void CancelAi() => aiCancellation?.Cancel();
+        void CancelAi()
+        {
+            aiCancellation?.Cancel();
+            aiPlan=null;
+        }
 
         void UpdateAi()
         {
             bool canMove = !aiPaused && Game != null && Recording != null && table.gameObject.activeSelf &&
                 !IsReplay && overlay.childCount == 0 && Game.State.phase != Phase.Finished &&
                 Game.Current.control != SeatControl.Human;
+            bool samePosition = canMove && ReferenceEquals(aiGame,Game) &&
+                aiFrame == Recording.frames.Count && aiSeat == Game.State.active && aiPhase == Game.State.phase;
+            if (!samePosition) CancelAi();
             if (aiTask != null)
             {
-                bool samePosition = canMove && ReferenceEquals(aiGame,Game) &&
-                    aiFrame == Recording.frames.Count && aiSeat == Game.State.active && aiPhase == Game.State.phase;
-                if (!samePosition) CancelAi();
-                if (!aiTask.IsCompleted || (samePosition && motion.IsBusy)) return;
+                if (!aiTask.IsCompleted) return;
                 var completed = aiTask;
                 bool play = samePosition && !aiCancellation.IsCancellationRequested;
-                aiTask=null; aiCancellation.Dispose(); aiCancellation=null; aiGame=null;
+                aiTask=null; aiCancellation.Dispose(); aiCancellation=null;
                 if (completed.IsFaulted) Debug.LogWarning("AI 搜索失败："+completed.Exception.GetBaseException().Message);
                 if (play)
                 {
-                    var choices = Game.Choices();
-                    var id = completed.Status == TaskStatus.RanToCompletion ? completed.Result.Id : null;
-                    if (!choices.Any(choice => choice.id == id))
-                        id=(choices.FirstOrDefault(choice => !choice.id.StartsWith("trade:")) ?? choices.FirstOrDefault())?.id;
-                    if (id != null) CommitChoice(id,true);
+                    aiPlan = completed.Status == TaskStatus.RanToCompletion ? completed.Result : null;
+                    aiPlanIndex = 0;
+                    if (aiPlan == null || aiPlan.Count == 0)
+                        aiPlan = new List<CastleMove>();
                 }
-                return;
             }
             if (!canMove || motion.IsBusy) return;
+            if (aiPlan != null)
+            {
+                var choices = Game.Choices();
+                bool hasMove = aiPlanIndex < aiPlan.Count;
+                string id = hasMove ? aiPlan[aiPlanIndex++].Id :
+                    (choices.FirstOrDefault(choice => !choice.id.StartsWith("trade:")) ?? choices.FirstOrDefault())?.id;
+                if (aiPlanIndex >= aiPlan.Count) aiPlan = null;
+                if (id != null && choices.Any(choice => choice.id == id))
+                {
+                    CommitChoice(id,true);
+                    if (Recording.frames.Count == aiFrame + 1) aiFrame++;
+                    else aiPlan = null;
+                    return;
+                }
+                aiPlan = null;
+            }
             var state = Game.State;
             string key = AiPreset.Key(Game.Current.control,state.players.Length);
             string engineKey = key + "-" + state.players.Length;
@@ -83,7 +103,12 @@ namespace WhiteCastle
             int seed=unchecked(aiFrame*1640531527 + aiSeat*7919);
             aiCancellation=new CancellationTokenSource();
             var token=aiCancellation.Token;
-            aiTask=Task.Run(() => search.TryFindMove(seed,out var move,token)?move:default,token);
+            aiTask=Task.Run(() =>
+            {
+                var plan = new List<CastleMove>();
+                search.PlanTurn(seed,plan,token);
+                return plan;
+            },token);
         }
 
         IEnumerator SmokeAiSeats()

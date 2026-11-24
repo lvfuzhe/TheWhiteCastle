@@ -74,8 +74,11 @@ static class Program
         return preset;
     }
     internal static bool Equal(AiPreset a,AiPreset b) => JsonSerializer.Serialize(a,Json)==JsonSerializer.Serialize(b,Json);
-    internal static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllText(path),Json)
-        ?? throw new InvalidDataException("Empty report: "+path);
+    internal static T Read<T>(string path)
+    {
+        using var file=File.OpenRead(path);
+        return JsonSerializer.Deserialize<T>(file,Json) ?? throw new InvalidDataException("Empty report: "+path);
+    }
     internal static string Save<T>(T data,string folder,string stem,string destination = null)
     {
         string path=Path.GetFullPath(destination ?? Path.Combine(Root,"Logs",folder,stem+"-"+
@@ -146,7 +149,7 @@ sealed class Arguments
 {
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
-    static readonly HashSet<string> Flags = new() { "once","no-apply","promotion-report" };
+    static readonly HashSet<string> Flags = new() { "once","no-apply","promotion-report","screen-only" };
     public string Command { get; }
     public Arguments(string[] args)
     {
