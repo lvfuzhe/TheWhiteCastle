@@ -17,6 +17,7 @@ static class AiDiagnostics
             "diverge" => Diverge(args),
             "arena" => RunArena(args),
             "ablate" => Ablate(args),
+            "run" => RunAuto(args),
             _ => Help()
         };
     }
@@ -79,7 +80,12 @@ static class AiDiagnostics
         return 0;
     }
 
-    private static int Help() { Console.WriteLine("autotune collect|diverge --report PATH|arena|ablate"); return 0; }
+    private static int Help() { Console.WriteLine("autotune run|collect|diverge --report PATH|arena|ablate"); return 0; }
+    private static int RunAuto(string[] args)
+    {
+        Tuning.Auto(new Arguments(new[] { "auto" }.Concat(args.Skip(2)).ToArray()));
+        return 0;
+    }
     private static string Text(JsonElement value, string name) => value.TryGetProperty(name, out var item) ? item.ToString() : null;
     private static string Text(string[] args, string key) { var index = Array.IndexOf(args, key); return index + 1 < args.Length ? args[index + 1] : null; }
     private static int Int(string[] args, string key, int fallback) => int.TryParse(Text(args, key), out var value) ? value : fallback;

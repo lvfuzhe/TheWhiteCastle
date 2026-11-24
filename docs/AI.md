@@ -34,6 +34,7 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --replay Lo
 dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate standard --mode strong --players 2 --rounds 4 --jobs 2
 dotnet run --project tools/WhiteCastle.Ai -c Release -- iterate standard --mode strong --players 2 --game-round 1 --once --no-apply --seed 317843 --jobs 2
 dotnet run --project tools/WhiteCastle.Ai -c Release -- auto --mode strong --players 2 --quality standard --seed 317843 --jobs 2
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune run --mode strong --players 2
 dotnet run --project tools/WhiteCastle.Ai -c Release -- apply path/to/eligible-report.json
 ```
 
