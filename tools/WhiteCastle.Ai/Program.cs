@@ -118,8 +118,9 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         {
             // A legacy preset used these same values for every round. Preserve
             // that behavior when comparing candidates from older reports.
-            RequireFields<AiRoundWeights>(record,name=>name==nameof(AiRoundWeights.score));
+            RequireFields<AiRoundWeights>(record,name=>name==nameof(AiRoundWeights.score) || name==nameof(AiRoundWeights.warrior));
             var round=record.Deserialize<AiRoundWeights>(Fields);
+            round.warrior=AiPreset.DefaultWarriorWeight(1);
             round.score=1;
             preset.rounds=Enumerable.Range(0,State.RoundCount).Select(_=>round.Copy()).ToArray();
             preset.version=AiPreset.CurrentVersion;
@@ -128,7 +129,16 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         {
             if (!record.TryGetProperty(nameof(AiPreset.rounds),out var rounds) || rounds.ValueKind!=JsonValueKind.Array)
                 throw new InvalidDataException("AI preset must have round weights.");
-            foreach (var round in rounds.EnumerateArray()) RequireFields<AiRoundWeights>(round);
+            int roundIndex=0;
+            foreach (var roundRecord in rounds.EnumerateArray())
+            {
+                RequireFields<AiRoundWeights>(roundRecord,name=>name==nameof(AiRoundWeights.warrior));
+                var round=roundRecord.Deserialize<AiRoundWeights>(Fields);
+                roundIndex++;
+                if (!roundRecord.TryGetProperty(nameof(AiRoundWeights.warrior),out _))
+                    round.warrior=AiPreset.DefaultWarriorWeight(roundIndex);
+                preset.rounds[roundIndex-1]=round;
+            }
         }
         preset.Validate(preset.id);
         return preset;

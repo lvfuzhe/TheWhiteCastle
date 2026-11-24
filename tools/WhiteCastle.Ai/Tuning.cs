@@ -168,7 +168,8 @@ static class Tuning
             groups.Add($"round-{round}/evaluation",new[] {
                 Around(nameof(w.score),w.score,.35,.10,round:round),
                 Around(nameof(w.immediate),w.immediate,.45,.10,round:round),
-                Around(nameof(w.opportunity),w.opportunity,.55,round:round) });
+                Around(nameof(w.opportunity),w.opportunity,.55,round:round),
+                Around(nameof(w.warrior),w.warrior,.35,.05,round:round) });
         }
         foreach (int round in rounds)
         {

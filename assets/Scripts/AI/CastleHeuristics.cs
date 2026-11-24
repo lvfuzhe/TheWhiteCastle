@@ -63,7 +63,7 @@ namespace WhiteCastle
                 int levels = Rules.Floor(b) - Rules.Floor(p.courtiers[a]);
                 gain = Rules.CourtierPoints(b) - Rules.CourtierPoints(p.courtiers[a]) -
                     (levels == 1 ? 2 : 5)*Unit(p,Resource.Pearl);
-                if (p.courtiers[a] == 0) gain += WarriorMultiplier(p);
+                if (p.courtiers[a] == 0) gain += weights.warrior*WarriorMultiplier(p);
                 opportunity = b == 6 ? Lantern(p) + (move.Third < 0 ? 0 : Reward(Favors[S.daimyo-1][move.Third],p))
                     : .9 + .4*Reward(Catalog.Cards[S.rooms[b-1]].rows[0], p);
                 if (preset.Omniscient && b != 6) forecast = RefillValue(p,b-1);
@@ -71,7 +71,7 @@ namespace WhiteCastle
             else if (move.Is("audience"))
             {
                 gain = 1 - 2*Unit(p,Resource.Coin);
-                opportunity = 1.1 + Math.Min(3,p.Get(Resource.Pearl))*.35 + WarriorMultiplier(p)*.35;
+                opportunity = 1.1 + Math.Min(3,p.Get(Resource.Pearl))*.35 + weights.warrior*WarriorMultiplier(p)*.35;
             }
             else if (move.Is("garden"))
             {
@@ -86,8 +86,8 @@ namespace WhiteCastle
                 if (task.kind == "warrior")
                 {
                     int castle = Count(p.courtiers,1);
-                    gain += castle*(yard == 2 ? 2 : 1) - Rules.YardCost(yard)*Unit(p,Resource.Iron);
-                    opportunity = .4*(3-S.round)*(yard+1);
+                    gain += weights.warrior*castle*(yard == 2 ? 2 : 1) - Rules.YardCost(yard)*Unit(p,Resource.Iron);
+                    opportunity = weights.warrior*.4*(3-S.round)*(yard+1);
                     if (yard != 2) gain -= Reward(Yards[S.yards[a]],p);
                 }
             }
@@ -119,8 +119,11 @@ namespace WhiteCastle
                 gain = Reward(task.kind == "round-gardens" ? Gardens[S.gardens[task.children[a].arg]-1] : task.children[a],p);
             else if (move.Is("pay")) gain = Reward(task,p);
             else if (move.Is("principal"))
-                gain = Principal(move.Id == "principal:courtier" ? "courtier" :
-                    move.Id == "principal:gardener" ? "gardener" : "warrior",p);
+            {
+                string principal = move.Id == "principal:courtier" ? "courtier" :
+                    move.Id == "principal:gardener" ? "gardener" : "warrior";
+                gain = Principal(principal,p)*(principal == "warrior" ? weights.warrior : 1);
+            }
             return weights.immediate*gain + weights.opportunity*opportunity -
                 weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast + opponent;
         }
@@ -143,7 +146,7 @@ namespace WhiteCastle
                     resources += Math.Min(p.resources[i], i == 3 ? 9 : 6)*Unit(p,(Resource)i);
                 position[seat] = weights.score*scratch.total + weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
                     turns*(.20*Lantern(p) + .28*Count(p.gardeners) + .14*Count(p.courtiers) +
-                    .10*WarriorMultiplier(p) + .06*p.Get(Resource.Influence))) -
+                    weights.warrior*WarriorMultiplier(p) + .06*p.Get(Resource.Influence))) -
                     weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
                 if (preset.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
                 if (preset.Duel)

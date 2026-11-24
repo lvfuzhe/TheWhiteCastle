@@ -17,7 +17,8 @@
       "nextRoundRisk": 0.3,
       "opponentSupply": 0,
       "opponentCost": 0,
-      "forecast": 0
+      "forecast": 0,
+      "warrior": 0.24
     },
     {
       "score": 1,
@@ -27,7 +28,8 @@
       "nextRoundRisk": 0.24,
       "opponentSupply": 0,
       "opponentCost": 0,
-      "forecast": 0
+      "forecast": 0,
+      "warrior": 0.48
     },
     {
       "score": 1.25,
@@ -37,7 +39,8 @@
       "nextRoundRisk": 0,
       "opponentSupply": 0,
       "opponentCost": 0,
-      "forecast": 0
+      "forecast": 0,
+      "warrior": 0.8
     }
   ]
 }

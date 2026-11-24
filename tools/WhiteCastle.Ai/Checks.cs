@@ -219,8 +219,9 @@ static class Checks
         var baseline = Program.Current("weak-2p");
         var preset = baseline.Copy();
         for (int i=0; i<State.RoundCount; i++)
-            preset.rounds[i] = new AiRoundWeights { score=1+i, immediate=1+i };
-        Require(baseline.rounds[0].opportunity != 0, "Editing a candidate mutated the incumbent.");
+            preset.rounds[i] = new AiRoundWeights { score=1+i, immediate=1+i, warrior=.1+i*.2 };
+        Require(baseline.rounds[0].opportunity != 0 && baseline.rounds[0].warrior < baseline.rounds[1].warrior &&
+            baseline.rounds[1].warrior < baseline.rounds[2].warrior, "Warrior weights must increase by round.");
 
         var simulation = new CastleSimulation(2,preset);
         simulation.State.CopyFrom(root);
@@ -246,11 +247,13 @@ static class Checks
         var flat = JsonNode.Parse(File.ReadAllText(Program.PresetPath(baseline.id))).AsObject();
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)
-            if (entry.Key != nameof(AiRoundWeights.score)) flat[entry.Key]=entry.Value.DeepClone();
+            if (entry.Key != nameof(AiRoundWeights.score) && entry.Key != nameof(AiRoundWeights.warrior))
+                flat[entry.Key]=entry.Value.DeepClone();
         flat.Remove("rounds");
         flat["version"]=1;
         var restored = Program.ReadPreset(flat.ToJsonString());
-        Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity)
+        Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity &&
+                weights.warrior==AiPreset.DefaultWarriorWeight(1))
             && !ReferenceEquals(restored.rounds[0],restored.rounds[1]),
             "Legacy weights should preserve the same evaluation on independent rounds.");
         Console.WriteLine("PASS phase weights: three rounds, draft, round end, candidate isolation and legacy presets.");
