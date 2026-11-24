@@ -36,6 +36,9 @@ static class Program
                 case "auto":
                     Tuning.Auto(args);
                     break;
+                case "autotune":
+                    AiDiagnostics.Run(argv);
+                    break;
                 case "apply":
                     string path = args.RequiredPosition("report path");
                     args.Done();
