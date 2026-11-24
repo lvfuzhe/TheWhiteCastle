@@ -10,7 +10,7 @@ sealed record TuningReport(int Version,string Preset,string Configuration,int Se
 static class Tuning
 {
     const int MinimumFinalPairs = 48;
-    internal const int ReportVersion = 6;
+    internal const int ReportVersion = 7;
     sealed record Schedule(int Candidates,int Rerank,int CoarsePairs,int RerankPairs,int ScreenPairs,int FinalPairs);
     sealed record Parameter(string Field,double Minimum,double Maximum,int GameRound = 0)
     {
@@ -165,11 +165,13 @@ static class Tuning
         foreach (int round in rounds)
         {
             var w=preset.ForRound(round);
+            double minWarrior=round==1 ? 0 : preset.ForRound(round-1).warrior+.000001;
+            double maxWarrior=round==State.RoundCount ? 4 : preset.ForRound(round+1).warrior-.000001;
             groups.Add($"round-{round}/evaluation",new[] {
                 Around(nameof(w.score),w.score,.35,.10,round:round),
                 Around(nameof(w.immediate),w.immediate,.45,.10,round:round),
                 Around(nameof(w.opportunity),w.opportunity,.55,round:round),
-                Around(nameof(w.warrior),w.warrior,.35,.05,round:round) });
+                Around(nameof(w.warrior),w.warrior,.35,Math.Min(minWarrior,w.warrior),Math.Max(maxWarrior,w.warrior),round) });
         }
         foreach (int round in rounds)
         {

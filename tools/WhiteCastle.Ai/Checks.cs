@@ -27,6 +27,7 @@ static class Checks
         CheckMixedRewardTuning();
         CheckTurnPlans();
         VerifyRoundWeights();
+        VerifyWarriorWeights();
         int movesChecked=0, rolls=0, draws=0;
         State benchmark=null;
         foreach(int count in new[]{2,3,4})
@@ -252,11 +253,58 @@ static class Checks
         flat.Remove("rounds");
         flat["version"]=1;
         var restored = Program.ReadPreset(flat.ToJsonString());
-        Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity &&
-                weights.warrior==AiPreset.DefaultWarriorWeight(1))
+        Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity) &&
+                restored.rounds.Select((weights,index)=>weights.warrior==AiPreset.DefaultWarriorWeight(index+1)).All(value=>value)
             && !ReferenceEquals(restored.rounds[0],restored.rounds[1]),
-            "Legacy weights should preserve the same evaluation on independent rounds.");
+            "Legacy weights should preserve the legacy fields and receive independent round defaults.");
         Console.WriteLine("PASS phase weights: three rounds, draft, round end, candidate isolation and legacy presets.");
+    }
+
+    static void VerifyWarriorWeights()
+    {
+        foreach (var id in new[]{"weak-2p","strong-2p","weak-multi","strong-multi"})
+        {
+            var preset=Program.Current(id);
+            int count=preset.Duel?2:3;
+            var neutral=preset.Copy();
+            foreach (var roundWeights in neutral.rounds) roundWeights.warrior=0;
+            var weighted=new CastleSimulation(count,preset);
+            var original=new CastleSimulation(count,neutral);
+            var state=Rules.NewGame(count,37).State;
+            state.phase=Phase.Playing;
+            state.tasks.Add(Catalog.Do("warrior"));
+            int seat=state.active;
+            var player=state.players[seat];
+            player.courtiers[0]=1;
+            player.warriors[0]=2;
+            player.resources[(int)Resource.Iron]=5;
+            var yard=new CastleMove("yard:0");
+            var principal=new CastleMove("principal:warrior");
+            var weightedUtilities=new double[count];
+            var originalUtilities=new double[count];
+            double previousPlacement=0, previousAction=0, previousPosition=0;
+            for (int round=1;round<=State.RoundCount;round++)
+            {
+                state.round=round;
+                weighted.State.CopyFrom(state);
+                original.State.CopyFrom(state);
+                double placement=weighted.MoveValue(yard)-original.MoveValue(yard);
+                double action=weighted.MoveValue(principal)-original.MoveValue(principal);
+                weighted.Evaluate(weightedUtilities);
+                original.Evaluate(originalUtilities);
+                double position=Math.Atanh(weightedUtilities[seat])-Math.Atanh(originalUtilities[seat]);
+                Require(placement>previousPlacement && action>previousAction && position>previousPosition,
+                    id+" must give a larger warrior bonus each round in move ordering and position evaluation.");
+                previousPlacement=placement;
+                previousAction=action;
+                previousPosition=position;
+            }
+            weighted.State.phase=original.State.phase=Phase.Finished;
+            weighted.Evaluate(weightedUtilities);
+            original.Evaluate(originalUtilities);
+            Require(weightedUtilities.SequenceEqual(originalUtilities),"Warrior weighting must preserve terminal rewards.");
+        }
+        Console.WriteLine("PASS warrior weights: increasing placement, action and position bonuses in all four presets.");
     }
 
     static void MeasureCopy(State source)
