@@ -50,6 +50,14 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- apply path/to/eligible-r
 
 `Tools/WhiteCastle.Ai/autotune-cycle.ps1` 将冻结特征、权重搜索、报告门槛、同种子换座擂台和分歧 HTML 合并为一个固定 seed 周期。候选未通过时周期停止，不自动更换 seed 重试。候选存在时生成擂台报告，候选不存在时直接为调优报告生成分歧 HTML。人工从 HTML 选择局面后，再用原 seed 和预算复现。
 
+当最终 `Challenger` 与 `Incumbent` 相同时，脚本先生成 `candidate-list.json` 和 `candidate-list.html`，列出各阶段的候选预设。人工将一个 `Preset` 导出为 JSON，再用同一报告和 seed 继续步骤 4。
+
+```powershell
+$list = Get-Content -Raw -Encoding UTF8 Logs/ai-diagnostics/candidate-list-时间戳.json | ConvertFrom-Json
+$list.Candidates[0].Preset | ConvertTo-Json -Depth 12 | Set-Content Logs/ai-diagnostics/candidate-1.json -Encoding UTF8
+.\tools\WhiteCastle.Ai\autotune-cycle.ps1 -SelectedReport $list.Report -CandidatePreset Logs/ai-diagnostics/candidate-1.json -Seed 67331
+```
+
 ```powershell
 .\tools\WhiteCastle.Ai\autotune-cycle.ps1 -Mode strong -Players 2 -Jobs 4 -Seed 67331
 ```
