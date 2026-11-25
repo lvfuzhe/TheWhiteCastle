@@ -38,7 +38,8 @@ static class Tuning
         string players=args.Text("players","2");
         int[] counts=players switch { "2"=>new[]{2}, "multi"=>new[]{3,4}, _=>throw new ArgumentException("--players 2|multi") };
         string key=mode+(players=="2"?"-2p":"-multi");
-        int max=args.Int("rounds",int.MaxValue,1,int.MaxValue);
+        int max=args.Int("rounds",1,1,int.MaxValue);
+        if (max != 1) throw new ArgumentException("The autotune cycle accepts one tuning round. Start a new cycle explicitly with another seed.");
         int gameRound=args.Int("game-round",0,1,State.RoundCount);
         if (args.Flag("once")) max=1;
         bool noApply=args.Flag("no-apply");
@@ -46,14 +47,11 @@ static class Tuning
         string output=args.Text("output");
         args.Done();
         if (output != null && max != 1) throw new ArgumentException("--output requires --once or --rounds 1.");
-        var seeds=new Random(seed);
-        var seenRounds=new HashSet<int>();
         var seenGames=new HashSet<int>();
         for (int round=1;round<=max;round++)
         {
             Program.Stop.Token.ThrowIfCancellationRequested();
-            int roundSeed;
-            do roundSeed=seeds.Next(1,int.MaxValue); while(!seenRounds.Add(roundSeed));
+            int roundSeed=seed;
             var baseline=Program.Current(key);
             // Keep the remaining seats fixed from stage to stage.
             var other=counts[0]==2?null:Program.Current("weak-multi");
@@ -69,7 +67,8 @@ static class Tuning
                 if (!noApply) Apply(path);
                 break;
             }
-            if (round==max) break;
+            Console.WriteLine($"Round {round} did not meet the apply gate. The fixed seed {seed} is retained; start a new cycle explicitly for another seed.");
+            break;
         }
     }
 

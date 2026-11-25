@@ -38,13 +38,27 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune run --mode stro
 dotnet run --project tools/WhiteCastle.Ai -c Release -- apply path/to/eligible-report.json
 ```
 
-`--mode weak|strong` 与 `--players 2|multi` 指定唯一预设。每轮调整一组参数，依次轮换估值、风险、搜索、预判及对手估值中适用的组。高斯过程以混合回报拟合结果，再以期望改进挑选候选。各阶段按混合回报排名。双人局混合回报相同时用平均分差区分。同阶段共用种子和换座计划，粗筛、复排、预筛和终测使用独立种子。终测使用该档游戏内预算，三人和四人都参加多人档终测。
+`--mode weak|strong` 与 `--players 2|multi` 指定唯一预设。每轮调整一组参数，依次轮换估值、风险、搜索、预判及对手估值中适用的组。高斯过程以混合回报拟合结果，再以期望改进挑选候选。各阶段按混合回报排名。双人局混合回报相同时用平均分差区分。同阶段共用本轮固定 seed 的换座计划，粗筛、复排、预筛和终测使用互不重叠的派生区间。终测使用该档游戏内预算，三人和四人都参加多人档终测。未通过时停止当前周期，下一组 seed 由人工显式启动。
 
 用 `--game-round 1|2|3` 只调所选游戏轮次的权重，候选仍通过整局对弈来评估。`--rounds N` 控制调参轮数。当前双人 `deep` 每次调参要跑 720 局，其中终测占 192 局。可以先用有限轮数的 `standard` 看终测分差及区间，候选在独立种子下仍占优时再考虑 `deep`。用 Ctrl+C 可停止长跑，已写入的报告可以继续用于比较。
 
 `auto` 先筛选各参数组，再统一复排和预筛。`standard` 的三个阶段分别使用 4、12、32 次迭代，`deep` 使用 8、24、64 次。预筛回报区间下界超过 50% 时，至多选一个候选用游戏内预算做独立终测。`standard` 每种人数终测 48 对，`deep` 终测 96 对。先保存筛选报告，再进行终测并逐对显示进度。终测达标后自动应用。
 
 `auto --screen-only` 跑完预筛后结束。`--no-apply` 保留手动应用步骤。`--minutes N` 设置总时限，`standard` 默认 15 分钟，`deep` 默认 45 分钟，0 表示不限时。`--jobs` 控制并发，机器有余量时会留出至少一个逻辑处理器，Windows 下以低于普通的优先级运行。可以用 `--game-round 1|2|3` 限定轮次权重。
+
+### 五步合并调优流程
+
+`Tools/WhiteCastle.Ai/autotune-cycle.ps1` 将冻结特征、权重搜索、报告门槛、同种子换座擂台和分歧 HTML 合并为一个固定 seed 周期。候选未通过时周期停止，不自动更换 seed 重试。候选存在时生成擂台报告，候选不存在时直接为调优报告生成分歧 HTML。人工从 HTML 选择局面后，再用原 seed 和预算复现。
+
+```powershell
+.\tools\WhiteCastle.Ai\autotune-cycle.ps1 -Mode strong -Players 2 -Jobs 4 -Seed 67331
+```
+
+通过门槛后自动应用时增加 `-ApplyEligible`。需要另一组随机样本时显式修改 `-Seed` 启动新的周期。
+
+```powershell
+.\tools\WhiteCastle.Ai\autotune-cycle.ps1 -Mode strong -Players 2 -Jobs 4 -Seed 67332 -Pairs 96 -Iterations 3200 -Milliseconds 5000 -ApplyEligible
+```
 
 正式应用要求至少 48 对实战预算对局，且混合回报区间下界超过中性的 50%。多人档每种人数至少 24 对。手动 `apply` 会复算门槛、用规则重播终测结果，并在文件锁内验证当前基线后原子替换对应预设。旧报告中的候选可以重新评测，应用时使用新回报下生成的终测报告。
 
