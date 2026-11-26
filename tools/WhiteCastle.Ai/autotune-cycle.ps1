@@ -7,13 +7,13 @@ param(
     [ValidateRange(1, 64)]
     [int]$Jobs = 4,
     [ValidateRange(4, 100000)]
-    [int]$Pairs = 96,
+    [int]$Pairs = 8,
     [ValidateRange(0, 20000)]
-    [int]$Iterations = 3200,
+    [int]$Iterations = 320,
     [ValidateRange(0, 30000)]
-    [int]$Milliseconds = 5000,
-    [ValidateRange(1, 2147483647)]
-    [int]$Seed = 67331,
+    [int]$Milliseconds = 0,
+    [ValidateRange(0, 2147483647)]
+    [int]$Seed = 0,
 
     [string]$SelectedReport,
 
@@ -39,7 +39,7 @@ if ($Pairs % 2 -ne 0) { throw 'Pairs must be even.' }
 New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
 $baselineSnapshot = Join-Path $diagnostics "baseline-$Mode-$group-$timestamp.json"
 Copy-Item -LiteralPath $baselinePath -Destination $baselineSnapshot
-$startedUtc = (Get-Date).ToUniversalTime()
+if ($CandidatePreset -and -not $SelectedReport) { throw '-CandidatePreset requires -SelectedReport.' }
 
 function Invoke-AiTool {
     param([Parameter(Mandatory)][string[]]$Arguments)
@@ -51,19 +51,15 @@ function Invoke-AiTool {
     } finally { Pop-Location }
 }
 
-function NewestReport {
-    Get-ChildItem -LiteralPath $tuningDirectory -Filter '*.json' -File |
-        Where-Object { $_.LastWriteTimeUtc -ge $startedUtc } |
-        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-}
-
 function Export-CandidateList {
     param([Parameter(Mandatory)]$ReportObject, [Parameter(Mandatory)][string]$ReportPath)
     $rows = [System.Collections.Generic.List[object]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    [void]$seen.Add(($ReportObject.Incumbent | ConvertTo-Json -Compress -Depth 12))
     foreach ($stage in @($ReportObject.Stages)) {
         foreach ($result in @($stage.Results)) {
-            if ($null -ne $result.A) {
-                [void]$rows.Add([ordered]@{ Id = $rows.Count + 1; Stage = $stage.Name; Name = $result.NameA; Summary = $result.Summary; Preset = $result.A })
+            if ($null -ne $result.A -and $seen.Add(($result.A | ConvertTo-Json -Compress -Depth 12))) {
+                [void]$rows.Add([ordered]@{ Id = $rows.Count; Stage = $stage.Name; Name = $result.NameA; Summary = $result.Summary; Preset = $result.A })
             }
         }
     }
@@ -83,31 +79,32 @@ if ($SelectedReport) {
     if (-not (Test-Path -LiteralPath $SelectedReport -PathType Leaf)) { throw "Tuning report not found: $SelectedReport" }
     $report = (Resolve-Path -LiteralPath $SelectedReport).Path
 } else {
-    Invoke-AiTool @('autotune','run','--mode',$Mode,'--players',$Players,'--quality','deep','--seed',$Seed,'--jobs',$Jobs,'--no-apply')
-    $reportFile = NewestReport
-    if ($null -eq $reportFile) { throw "No tuning report was created in $tuningDirectory." }
-    $report = $reportFile.FullName
+    if ($Seed -eq 0) { $Seed = Get-Random -Minimum 1 -Maximum 2147483647 }
+    $report = Join-Path $tuningDirectory "autotune-$timestamp-$([Guid]::NewGuid().ToString('N')).json"
+    Invoke-AiTool @('autotune','run','--mode',$Mode,'--players',$Players,'--jobs',$Jobs,'--seed',$Seed,'--no-apply','--output',$report)
 }
 $data = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
-$candidateChanged = if ($CandidatePreset) { $true } else { (($data.Incumbent | ConvertTo-Json -Compress -Depth 12) -ne ($data.Challenger | ConvertTo-Json -Compress -Depth 12)) }
+if ($data.Preset -ne "$Mode-$group" -or @($data.Players).Count -ne 1 -or $data.Players[0] -ne 2) { throw 'Report does not match strong/2p.' }
+$tuningSeed = [int]$data.Seed
+$arenaSeed = if ($Seed -gt 0) { $Seed } else { $tuningSeed }
+$hasFinal = @($data.Stages | Where-Object Name -eq 'final').Count -gt 0
+$candidateChanged = $hasFinal -and (($data.Incumbent | ConvertTo-Json -Compress -Depth 12) -ne ($data.Challenger | ConvertTo-Json -Compress -Depth 12))
 $candidatePresetResolved = if ($CandidatePreset) { if (-not (Test-Path -LiteralPath $CandidatePreset -PathType Leaf)) { throw "Candidate preset not found: $CandidatePreset" }; (Resolve-Path -LiteralPath $CandidatePreset).Path } else { $null }
 $eligible = [bool]$data.EligibleToApply
 
 Write-Host '[autotune-cycle 3/5] Collect reports and inspect apply gate.'
 Invoke-AiTool @('autotune','collect','--limit','200')
-Write-Host "Report=$report EligibleToApply=$eligible CandidateChanged=$candidateChanged Seed=$Seed"
+Write-Host "Report=$report EligibleToApply=$eligible CandidateChanged=$candidateChanged TuningSeed=$tuningSeed ArenaSeed=$arenaSeed"
 
 $arenaReport = $null
 $divergenceHtml = $null
 $candidateList = $null
-if ($candidateChanged) {
+if ($candidateChanged -or $candidatePresetResolved) {
     Write-Host '[autotune-cycle 4/5] Run same-seed swapped-seat arena.'
     $referencePreset = if ($candidatePresetResolved) { $candidatePresetResolved } else { "$report#challenger" }
-    Invoke-AiTool @('autotune','arena','--mode',$Mode,'--players',$Players,'--preset','current','--preset',$referencePreset,'--pairs',$Pairs,'--iterations',$Iterations,'--milliseconds',$Milliseconds,'--seed',$Seed,'--jobs',$Jobs,'--budget','fixed')
-    $arenaReport = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'Logs/ai-preset-match') -Filter '*.json' -File |
-        Where-Object { $_.LastWriteTimeUtc -ge $startedUtc } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-    if ($null -eq $arenaReport) { throw 'Arena did not produce a report.' }
-    $arenaReport = $arenaReport.FullName
+    $arenaReport = Join-Path $repoRoot "Logs/ai-preset-match/arena-$timestamp-$([Guid]::NewGuid().ToString('N')).json"
+    Invoke-AiTool @('autotune','arena','--mode',$Mode,'--players',$Players,'--preset','current','--preset',$referencePreset,'--pairs',$Pairs,'--iterations',$Iterations,'--milliseconds',$Milliseconds,'--seed',$arenaSeed,'--jobs',$Jobs,'--budget','fixed','--output',$arenaReport)
+    if (-not (Test-Path -LiteralPath $arenaReport -PathType Leaf)) { throw 'Arena did not produce a report.' }
     Invoke-AiTool @('autotune','collect','--limit','200')
     Write-Host '[autotune-cycle 5/5] Generate divergence HTML for manual review.'
     $divergenceHtml = [IO.Path]::ChangeExtension($arenaReport, '.divergence.html')
@@ -115,18 +112,18 @@ if ($candidateChanged) {
 } else {
     Write-Host '[autotune-cycle 4/5] No final candidate, export stage candidates for manual selection.'
     $candidateList = Export-CandidateList $data $report
-    Write-Host '[autotune-cycle 5/5] Rerun with -TuningReport and -CandidatePreset to continue arena and divergence diagnosis.'
+    Write-Host '[autotune-cycle 5/5] Rerun with -SelectedReport and -CandidatePreset to continue arena and divergence diagnosis.'
 }
 
 $applied = $false
-if ($ApplyEligible -and $candidateChanged -and $eligible) {
+if ($ApplyEligible -and $candidateChanged -and $eligible -and -not $candidatePresetResolved) {
     Invoke-AiTool @('apply',$report)
     $applied = $true
 }
 
 $manifest = [ordered]@{
     Version = 1; CreatedUtc = (Get-Date).ToUniversalTime().ToString('o')
-    Mode = $Mode; Players = $Players; Seed = $Seed; Jobs = $Jobs; Pairs = $Pairs
+    Mode = $Mode; Players = $Players; TuningSeed = $tuningSeed; ArenaSeed = $(if ($arenaReport) { $arenaSeed }); Jobs = $Jobs; Pairs = $Pairs
     Iterations = $Iterations; Milliseconds = $Milliseconds; BaselineSnapshot = $baselineSnapshot
     TuningReport = $report; ArenaReport = $arenaReport; DivergenceHtml = $divergenceHtml
     CandidateList = $candidateList

@@ -30,12 +30,6 @@ static class Program
                 case "preset-match":
                     Matches.Run(args);
                     break;
-                case "iterate":
-                    Tuning.Iterate(args);
-                    break;
-                case "auto":
-                    Tuning.Auto(args);
-                    break;
                 case "autotune":
                     AiDiagnostics.Run(argv);
                     break;
@@ -45,7 +39,7 @@ static class Program
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | iterate [quick|standard|deep] | auto | autotune run|collect|diverge|arena|ablate | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
@@ -163,7 +157,7 @@ sealed class Arguments
 {
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
-    static readonly HashSet<string> Flags = new() { "once","no-apply","promotion-report","screen-only" };
+    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report" };
     public string Command { get; }
     public Arguments(string[] args)
     {
