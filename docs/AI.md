@@ -2,7 +2,38 @@
 
 首页先选 2、3 或 4 人，为每个席位保存姓名和玩家、强 AI 或弱 AI 控制类型。强 AI 可读取开局确定的骰子和牌序，弱 AI 只使用公开信息并采样未知内容。每次搜索建立独立快照，规划当前席位到确认前的动作链，后台搜索支持取消，主线程提交前复核局面和合法动作。
 
-四套预设位于 assets/Resources/AI/。启发式估值使用资源变化、即时得分、园丁收益、武士乘数、低现金风险、高溢出压力和对手选择空间。终局回报使用 25% 第一名结果和 75% 压缩分差。多人局按并列第一份额计算结果项，终局规则和同分顺序由规则层提供。
+四套预设通过文件名对应强弱档和人数。终局回报使用 25% 第一名结果和 75% 压缩分差。多人局按并列第一份额计算结果项，终局规则和同分顺序由规则层提供。[预设目录](../assets/Resources/AI/)
+
+## 预设和评估
+
+### 评估特征
+
+下表字段位于预设的 `rounds` 数组。游戏第 1、2、3 轮对应 `rounds[0]`、`rounds[1]`、`rounds[2]`。
+
+| 轮内字段 | 作用 | 适用档位 | 调优组 |
+| --- | --- | --- | --- |
+| `score` | 在未终局的局面估值中加权规则计分。 | 全部 | `round-N/evaluation` |
+| `immediate` | 在选招评分中加权本手的得分、资源收支和效果收益。 | 全部 | `round-N/evaluation` |
+| `opportunity` | 衡量后续行动和资源用途，包括园丁后续触发、灯笼、廷臣及影响力的潜在收益。 | 全部 | `round-N/evaluation` |
+| `warrior` | 衡量武士得分与乘数，也影响廷臣入城、觐见和部署武士的走法评分。 | 全部 | `round-N/evaluation` |
+| `nextMoveRisk` | 衡量下一手手头金币不足、印章不足及资源接近上限造成的机会损失。 | 全部 | `round-N/risk` |
+| `nextRoundRisk` | 用下一轮的留币需求和资源占用估计后续风险。 | 全部，第 1、2 轮 | `round-1/risk`、`round-2/risk` |
+| `forecast` | 用已知补牌评估城内行动机会，第 1、2 轮也用下轮已知骰子估计供给。 | 强档 | `round-N/forecast` |
+| `opponentSupply` | 衡量取走骰子或占用位置前后，对手最佳公开选择的价值差。局面估值也计入公开供给。 | 双人 | `round-N/opponent` |
+| `opponentCost` | 衡量对手最佳公开选择的金币成本变化，局面估值也计入现金等风险。 | 双人 | `round-N/opponent` |
+
+### 调优组
+
+| `--group` / `-Group` | 适用档位 | 本周期可变字段 |
+| --- | --- | --- |
+| `round-1/evaluation`、`round-2/evaluation`、`round-3/evaluation` | 全部 | 所选轮的 `score`、`immediate`、`opportunity`、`warrior` |
+| `round-1/risk`、`round-2/risk` | 全部 | 所选轮的 `nextMoveRisk`、`nextRoundRisk` |
+| `round-3/risk` | 全部 | 第 3 轮的 `nextMoveRisk` |
+| `round-1/forecast`、`round-2/forecast`、`round-3/forecast` | 强档 | 所选轮的 `forecast` |
+| `round-1/opponent`、`round-2/opponent`、`round-3/opponent` | 双人 | 所选轮的 `opponentSupply`、`opponentCost` |
+| `search` | 全部 | 全局的 `exploration`（树搜索探索系数）、`noiseProbability`（模拟选招启用扰动的概率）、`noiseAmplitude`（扰动幅度）、`treeDepth`（树深上限）、`rolloutSteps`（模拟步数上限） |
+
+强双人有 13 组，弱双人和强多人各 10 组，弱多人有 7 组。第 3 轮的 `nextRoundRisk` 在估值中恒为零。各组均沿用基线的 `iterations` 和 `milliseconds`。[评分实现](../assets/Scripts/AI/CastleHeuristics.cs) · [预设字段](../assets/Scripts/AI/AiPreset.cs) · [分组定义](../tools/WhiteCastle.Ai/Tuning.cs)
 
 ## 工具验证
 
@@ -40,9 +71,7 @@ $cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 
 默认擂台为 8 对、每手最多 320 次固定迭代。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`Group`、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。候选列表也显示选中的组。
 
-强档双人有 13 组。第 1 至 3 轮各有 `evaluation`、`risk`、`forecast` 和 `opponent`，组名采用 `round-N/组名`。`search` 横跨三轮。`forecast` 仅用于强档，`opponent` 仅用于双人档。CLI 可用 `--game-round 1|2|3` 将自动选组限制在指定轮次。
-
-需要集中验证一组时，用脚本的 `-Group` 或 CLI 的 `--group` 开启新周期。从已有报告继续步骤 4 和 5 时，组别由报告确定。
+需要集中验证一组时，从[调优组表](#调优组)选择组名，用脚本的 `-Group` 或 CLI 的 `--group` 开启新周期。CLI 的 `--game-round 1|2|3` 将可选组限制在指定轮次，`search` 在按轮筛选时不可选。从已有报告继续步骤 4 和 5 时，组别由报告确定。
 
 ```powershell
 & $cycle -Mode strong -Players 2 -Jobs 4 -Group round-2/opponent
