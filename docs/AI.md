@@ -14,49 +14,80 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- match --players 2 --pair
 
 match 使用相同 seed 交换参评席位，报告保存座次、排名、分数、动作、耗时、迭代数、平均分差和全桌第一名份额。preset-match 可比较两个或三个预设，match --replay 可按报告内嵌的预设和 seed 复跑。
 
-## 五步合并调优
+## 调优与诊断
 
-[autotune-cycle.ps1](../tools/WhiteCastle.Ai/autotune-cycle.ps1) 编排强档双人的固定种子周期。各阶段使用独立的种子组，同阶段用同一批种子换座比较。每次运行一个周期，更换种子需显式启动下一周期。
-
-1. **冻结特征集合。** 保存当前预设快照，固定规则、评估特征和搜索预算。
-2. **搜索权重。** 脚本调用 `autotune run --mode strong --players 2 --no-apply`。贝叶斯优化按参数组生成候选。粗筛、排序和预筛分别用 8、24、64 次迭代，独立终测用预设实战预算。报告写入 `Logs/ai-tuning/strong-2p/`。
-3. **整理报告并检查门槛。** 脚本调用 `autotune collect`，读取 `EligibleToApply` 和 `CandidateChanged`。配对混合回报区间下界须超过中性值 50%，并完成至少 48 对终测。应用时还要复核报告、终局记录和当前基线。
-4. **批量擂台。** 有终测候选时执行同种子换座。没有终测候选时，导出从 0 编号的候选 JSON 和 HTML，供人工选择后续跑。
-5. **分歧诊断。** 根据擂台报告生成 `.divergence.html`。选取报告中的配对种子，用 `autotune trace` 查看分歧前后的局面和两套预设的动作。
-
-以下命令在仓库根目录运行。默认擂台为 8 对、每手 320 次固定迭代。第二条命令会在擂台和分歧报告生成后，应用通过原调优报告门槛的终测候选。
+以下命令在仓库根目录运行。合并脚本支持强档双人。弱档或多人档可单独调用 `autotune run --mode weak|strong --players 2|multi --no-apply`。
 
 ```powershell
-.\tools\WhiteCastle.Ai\autotune-cycle.ps1 -Mode strong -Players 2 -Jobs 4
-.\tools\WhiteCastle.Ai\autotune-cycle.ps1 -Mode strong -Players 2 -Jobs 4 -Pairs 96 -Iterations 3200 -Milliseconds 5000 -ApplyEligible
+$aiProject = 'tools/WhiteCastle.Ai/WhiteCastle.Ai.csproj'
+$cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 ```
 
-`Logs/ai-diagnostics/autotune-cycle-时间戳.json` 记录基线快照、调优报告、`TuningSeed`、`ArenaSeed`、候选列表、擂台报告和应用结果。原报告通过门槛后，可以用 `apply` 手动应用。弱档或多人档用 `autotune run --mode weak|strong --players 2|multi --no-apply` 生成各自的报告。
+调优报告位于 `Logs/ai-tuning/strong-2p/`。粗筛、排序和预筛分别用 8、24、64 次迭代，终测使用预设实战预算。应用要求至少 48 对，配对混合回报区间下界超过 50%。
 
-### 人工选择候选
+### 五步合并调优
 
-`Id` 对应 `Candidates` 的数组下标。保留原调优报告，导出选中的预设，再从步骤 4 继续。省略 `-Seed` 时使用原报告的种子，指定 `-Seed` 可为擂台另选样本。人工候选用于诊断，正式应用需要当前流程的独立终测报告。
+1. **冻结特征集合。** 在仓库根目录运行合并脚本。脚本保存当前预设快照，本周期固定规则、特征、回报和搜索预算。
+2. **搜索权重。** 脚本调用 `autotune run --mode strong --players 2 --no-apply`。贝叶斯优化按参数组提出候选，使用高斯过程和期望改进更新观测与排名。候选在同一阶段使用相同种子换座比较，粗筛、排序、复测与独立终测使用各自的种子组。
+3. **整理报告并检查门槛。** 脚本调用 `autotune collect` 建立索引。`CandidateChanged` 表示是否有不同于基线的终测候选。`EligibleToApply` 表示该候选是否通过原调优报告的应用门槛。两项分别记录。
+4. **批量擂台。** 有终测候选时，用当前基线和候选做同种子换座擂台。没有终测候选时，脚本生成候选列表，等待人工选择。人工候选通过 `-SelectedReport` 和 `-CandidatePreset` 进入擂台阶段。
+5. **分歧诊断。** 脚本调用 `autotune diverge` 并保存擂台分歧 HTML。人工用配对种子打开 `autotune trace` 检查局面，再决定调权重、补样本或验证新特征。
 
 ```powershell
-$listPath = Read-Host '输入 candidate-list JSON 路径'
+& $cycle -Mode strong -Players 2 -Jobs 4
+& $cycle -Mode strong -Players 2 -Jobs 4 -Pairs 96 -Iterations 3200 -Milliseconds 5000 -ApplyEligible
+```
+
+默认擂台为 8 对、每手最多 320 次固定迭代。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。
+
+`-ApplyEligible` 在擂台及分歧报告生成后，使用原终测报告应用达标的终测候选。它的判定依据是原终测门槛。人工诊断、历史分歧回归和特征消融由使用者执行。人工选择的候选仅用于本次诊断。需要人工复核后再应用时，运行第一条命令，复核通过后显式执行 `apply`。
+
+```powershell
+$weightReport = Read-Host '输入通过复核的调优报告 JSON 路径'
+dotnet run --project $aiProject -c Release -- apply $weightReport
+```
+
+### 没有终测候选时继续擂台
+
+`CandidateChanged=False` 时，从 `Logs/ai-diagnostics/candidate-list-*.html` 查看候选。对应 JSON 中的 `Id` 从 0 编号，与 `Candidates` 数组下标一致。根据阶段表现选定候选后，用原报告继续步骤 4 和 5。省略 `-Seed` 时沿用原报告的起始种子，显式设置 `-Seed` 可使用新擂台样本。如果列表为空，本轮没有可供挑选的候选。
+
+```powershell
+$listPath = Read-Host '输入候选列表 JSON 路径'
 $list = Get-Content -LiteralPath $listPath -Raw -Encoding UTF8 | ConvertFrom-Json
-$candidate = 'Logs/ai-diagnostics/candidate-0.json'
-$list.Candidates[0].Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidate -Encoding UTF8
-.\tools\WhiteCastle.Ai\autotune-cycle.ps1 -SelectedReport $list.Report -CandidatePreset $candidate -Pairs 96 -Iterations 3200 -Milliseconds 5000
+$id = [int](Read-Host '输入候选 Id')
+if ($id -lt 0 -or $id -ge $list.Candidates.Count) { throw '候选 Id 超出范围' }
+$candidate = Join-Path (Split-Path -Parent $listPath) "candidate-$id.json"
+$list.Candidates[$id].Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidate -Encoding UTF8
+& $cycle -SelectedReport $list.Report -CandidatePreset $candidate -Pairs 96 -Iterations 3200 -Milliseconds 5000
 ```
 
 ### 查看分歧局面
 
-从 `.divergence.html` 复制对应条目的命令，或输入擂台报告路径和该条目的配对种子。页面重放记录中的公共开局，在首个不同动作处显示行动前盘面和两种动作的结果。输出位于 `Logs/ai-diagnostics/`。
+从 `.divergence.html` 或擂台 JSON 选一对对局。`--seed` 使用该配对的对局种子，报告顶部的起始种子只用于生成整批配对。追踪使用报告保存的预设、预算或动作记录，展示首个不同动作和对应的盘面。含墙面、地图等规则变体的项目从配对记录恢复变体。追踪报告默认写入 `Logs/ai-diagnostics/`。
 
 ```powershell
-$report = Read-Host '输入擂台 JSON 路径'
-$pairSeed = [int](Read-Host '输入选中配对的 Seed')
-dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune trace --report $report --seed $pairSeed
+$arenaReport = Read-Host '输入擂台报告 JSON 路径'
+$pairSeed = [int](Read-Host '输入选中配对的对局种子')
+dotnet run --project $aiProject -c Release -- autotune trace --report $arenaReport --seed $pairSeed
 ```
 
-### 人工诊断与特征验证
+### 人工分歧诊断与特征验证
 
-把多个独立种子的分歧局面、合法动作、对局结果和现有估值一并交给大模型。已有特征能够解释分歧时回到权重搜索，证据不足时补擂台样本。跨种子出现同一盲点并经人工审核后，每轮最多加入一个特征。
+1. **准备材料。** 展开多个独立种子的分歧，保留种子、规则变体、席位、行动前局面、两种合法动作、执行结果、预设和相关估值源码。
+2. **提交给大模型分析。** 将材料与下方提示词一起提供给大模型。
+3. **人工审核。** 已有特征能表达该信号时回到步骤 2 调权重。证据不足时回到步骤 4 增加独立样本。只有同一盲点反复出现且现有特征无法表达时，本轮才新增一个特征。
+4. **消融与回归。** 更新评分函数、预设默认值和参数映射，准备只切换该特征权重的两份预设。生成消融计划，再用独立种子换座对打，并复跑此前保存的代表性分歧与反例。记录合法性、实际胜负或第一名份额、耗时及该类决策是否改善。
+5. **冻结并重开周期。** 消融和回归通过后，按仓库要求验证改动，冻结更新后的特征集合，再从五步流程的步骤 1 开始。特征、规则、回报或预算变更后，只复用仍可比较的历史观测。
 
-`autotune ablate --group new-feature` 生成消融计划。用两份只差该权重的预设执行擂台。用同种子换座复测，检查历史分歧和反例。通过消融和回归后，冻结更新后的特征集合并开始下一周期。
+```text
+请根据附件逐例核对两套 AI 的决策，包括种子、规则变体、局面、合法动作和结果。找出多个独立样本反复出现的信号，并用反例交叉检查。请判断应当调已有权重、补充样本，还是新增一个特征。
+
+若建议新增特征，给出规则依据、所需状态、公式和范围、适用档位、评分入口、权重为零的预期，以及独立种子消融和历史局面回归的验证标准。
+```
+
+```powershell
+dotnet run --project $aiProject -c Release -- check
+dotnet run --project $aiProject -c Release -- autotune ablate --group new-feature --output Logs/ai-diagnostics/ablation-plan.json
+$ablationSeed = [int](Read-Host '输入独立消融实验的起始种子')
+dotnet run --project $aiProject -c Release -- autotune arena --preset Logs/ai-diagnostics/feature-off.json --preset Logs/ai-diagnostics/feature-on.json --pairs 8 --iterations 320 --milliseconds 0 --seed $ablationSeed --jobs 4
+```

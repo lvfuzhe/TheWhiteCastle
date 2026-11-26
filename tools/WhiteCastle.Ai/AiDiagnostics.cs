@@ -10,6 +10,8 @@ namespace WhiteCastle.AiTools;
 
 static class AiDiagnostics
 {
+    private static readonly JsonSerializerOptions DiagnosticsJson = new() { WriteIndented = true };
+
     internal static int Run(string[] args)
     {
         var command = args.Length > 1 ? args[1] : "help";
@@ -47,7 +49,7 @@ static class AiDiagnostics
         }).Where(row => row != null).ToArray();
         var output = Path.Combine(Program.Root, "Logs", "ai-diagnostics", "index.json");
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        File.WriteAllText(output, JsonSerializer.Serialize(new { Version = 1, CreatedUtc = DateTime.UtcNow, Reports = rows }, Program.Json));
+        File.WriteAllText(output, JsonSerializer.Serialize(new { Version = 1, CreatedUtc = DateTime.UtcNow, Reports = rows }, DiagnosticsJson));
         Console.WriteLine($"Indexed {rows.Length} reports: {Path.GetFullPath(output)}");
         return 0;
     }
@@ -161,9 +163,13 @@ static class AiDiagnostics
     {
         var output = Text(args, "--output") ?? Path.Combine(Program.Root, "Logs", "ai-diagnostics", "ablation-plan.json");
         var group = Text(args, "--group") ?? "all";
-        var names = new[] { "score", "immediate", "opportunity", "nextMoveRisk", "opponentSupply", "opponentCost", "forecast", "search" };
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
-        File.WriteAllText(output, JsonSerializer.Serialize(new { Version = 1, Group = group, Baseline = "current", Ablations = names.Select(name => new { Name = name, Action = "zero-or-revert-group", Next = "run autotune arena with the generated candidate" }) }, Program.Json));
+        File.WriteAllText(output, JsonSerializer.Serialize(new
+        {
+            Version = 1, Group = group, Baseline = "current",
+            Ablations = new[] { new { Name = group, Action = "zero-or-revert-group",
+                Next = "run autotune arena with the generated candidate" } }
+        }, DiagnosticsJson));
         Console.WriteLine($"Wrote ablation plan: {Path.GetFullPath(output)}");
         return 0;
     }
