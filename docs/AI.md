@@ -6,6 +6,22 @@
 
 ## 预设和评估
 
+### 搜索超参数
+
+下表为游戏内各档位的当前配置。每套预设的搜索参数在三轮中通用，轮内评估权重从同一预设的 `rounds` 读取。
+
+| 预设字段 | 弱双人 `weak-2p` | 弱多人 `weak-multi` | 强双人 `strong-2p` | 强多人 `strong-multi` | 用途 | Autotune |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| `iterations` | 64 | 56 | 3200 | 3200 | 一次回合搜索的 MCTS 迭代上限。 | 沿用基线 |
+| `milliseconds` | 160 | 160 | 5000 | 5000 | 一次回合搜索的时间上限，单位为毫秒，树遍历和模拟也检查截止时间。 | 沿用基线 |
+| `treeDepth` | 12 | 12 | 26 | 22 | 树内路径的最大深度。 | `search` |
+| `rolloutSteps` | 16 | 15 | 32 | 28 | 离开搜索树后最多模拟的步数，随机事件解析占一步。 | `search` |
+| `exploration` | 0.78 | 0.82 | 0.82 | 0.87 | 提高访问较少的子节点在选择阶段的优先级。 | `search` |
+| `noiseProbability` | 0.14 | 0.16 | 0.12 | 0.12 | 每次模拟选招启用随机扰动的概率。 | `search` |
+| `noiseAmplitude` | 0.45 | 0.48 | 0.45 | 0.44 | 启用扰动时，每个候选走法额外加上的随机分值上限。 | `search` |
+
+节点扩展上限由固定公式 `3 + floor(1.6 * sqrt(访问次数))` 计算。CLI 的 `search` 组以当前基线为中心，探索系数、扰动概率、扰动幅度、树深和模拟步数的候选范围分别向两侧扩展 0.45、0.14、0.35、5、7，并裁到字段的上下界。[预设目录](../assets/Resources/AI/) · [搜索实现](../assets/Scripts/AI/MctsSearch.cs) · [实战预算](../assets/Scripts/AI/CastleSearch.cs) · [调优分组](../tools/WhiteCastle.Ai/Tuning.cs)
+
 ### 评估特征
 
 下表字段位于预设的 `rounds` 数组。游戏第 1、2、3 轮对应 `rounds[0]`、`rounds[1]`、`rounds[2]`。
