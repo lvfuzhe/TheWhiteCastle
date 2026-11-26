@@ -1,10 +1,11 @@
+using System.Text.Json;
 using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
 
 sealed record Stage(string Name,int Seed,Budget Budget,Comparison[] Results);
 sealed record TuningReport(int Version,string Preset,string Configuration,int Seed,int Round,int[] Players,
-    AiPreset Incumbent,AiPreset Challenger,Stage[] Stages,bool EligibleToApply);
+    AiPreset Incumbent,AiPreset Challenger,Stage[] Stages,bool EligibleToApply,string Group=null);
 
 static class Tuning
 {
@@ -29,6 +30,7 @@ static class Tuning
         string players=args.Text("players","2");
         int[] counts=players switch { "2"=>new[]{2}, "multi"=>new[]{3,4}, _=>throw new ArgumentException("--players 2|multi") };
         int gameRound=args.Int("game-round",0,1,State.RoundCount);
+        string requestedGroup=args.Text("group");
         int seed=args.Int("seed",Random.Shared.Next(1,int.MaxValue),1,int.MaxValue);
         int jobs=args.Int("jobs",1,1,64);
         bool reportOnly=args.Flag("no-apply");
@@ -43,16 +45,21 @@ static class Tuning
         var key=mode+(players=="2"?"-2p":"-multi");
         var baseline=Program.Current(key);
         var other=counts[0]==2?null:Program.Current("weak-multi");
+        var groups=Groups(baseline,gameRound);
+        if (requestedGroup!=null && !groups.ContainsKey(requestedGroup))
+            throw new ArgumentException("Choose --group from: "+string.Join(", ",groups.Keys));
+
+        string folder=Path.Combine("ai-tuning",key);
+        var coarseBudget=new Budget(8,0);
+        string group=requestedGroup ?? LeastTestedGroup(groups.Keys,baseline,other,counts,trials,coarsePairs,coarseBudget,
+            Path.Combine(Program.Root,"Logs",folder));
         var random=new Random(seed);
         var used=new HashSet<int>();
         var (coarseSeed,plans)=NewStagePlans(counts,coarsePairs,random,used);
-        var coarseBudget=new Budget(8,0);
-        var tested=new List<Comparison>();
-        Console.WriteLine($"Autotune {key}, seed {seed}, jobs {jobs}");
-        foreach (var group in Groups(baseline,gameRound))
-            tested.AddRange(TestCandidates(baseline,other,group.Key+"-",group.Value,trials,random,coarseBudget,plans,jobs));
+        Console.WriteLine($"Autotune {key}, group {group}, seed {seed}, jobs {jobs}");
+        var tested=TestCandidates(baseline,other,group+"-",groups[group],trials,random,coarseBudget,plans,jobs);
 
-        var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested.ToArray());
+        var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested);
         var rerank=RunStage("rerank",counts,rerankPairs,random,new Budget(24,0),
             Rank(coarse.Results).Take(8),baseline,other,jobs,used);
         var screen=RunStage("screen",counts,screenPairs,random,new Budget(64,0),
@@ -65,12 +72,40 @@ static class Tuning
             Console.WriteLine("No candidate passed the screen. Select a trial from the report to continue.");
 
         var report=new TuningReport(ReportVersion,key,"autotune",seed,1,counts,
-            baseline,finalist?.A ?? baseline,stages.ToArray(),false);
+            baseline,finalist?.A ?? baseline,stages.ToArray(),false,group);
         report=report with { EligibleToApply=Eligible(report) };
-        string path=Program.Save(report,Path.Combine("ai-tuning",key),"autotune",output);
+        string path=Program.Save(report,folder,"autotune",output);
         bool eligible=Program.Read<TuningReport>(path).EligibleToApply;
         Console.WriteLine($"EligibleToApply={eligible}");
         if (eligible && !reportOnly) Apply(path);
+    }
+
+    static string LeastTestedGroup(IEnumerable<string> groups,AiPreset baseline,AiPreset other,int[] counts,
+        int trials,int pairs,Budget budget,string directory)
+    {
+        var coverage=groups.ToDictionary(group=>group,_=>new HashSet<int>());
+        if (Directory.Exists(directory))
+            foreach (var path in Directory.EnumerateFiles(directory,"autotune-*.json"))
+            {
+                Program.Stop.Token.ThrowIfCancellationRequested();
+                try
+                {
+                    var report=Program.Read<TuningReport>(path);
+                    if (report.Version!=ReportVersion || report.Configuration!="autotune" || report.Preset!=baseline.id ||
+                        report.Group==null || !coverage.TryGetValue(report.Group,out var seeds) ||
+                        report.Players?.SequenceEqual(counts)!=true || !Program.Equal(report.Incumbent,baseline))
+                        continue;
+                    var coarse=report.Stages?.FirstOrDefault(stage=>stage.Name=="coarse");
+                    if (coarse?.Budget==budget && coarse.Results?.Length==trials &&
+                        coarse.Results[0].Pairs?.Length==pairs*counts.Length && Program.Equal(coarse.Results[0].Other,other))
+                        seeds.Add(report.Seed);
+                }
+                catch (Exception error) when (error is IOException or JsonException or ArgumentException)
+                {
+                    Console.Error.WriteLine($"Skipping tuning history {Path.GetFileName(path)}: {error.Message}");
+                }
+            }
+        return coverage.OrderBy(entry=>entry.Value.Count).First().Key;
     }
 
     static Dictionary<string,Parameter[]> Groups(AiPreset preset,int gameRound)

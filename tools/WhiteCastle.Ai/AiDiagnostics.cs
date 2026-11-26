@@ -174,7 +174,12 @@ static class AiDiagnostics
         return 0;
     }
 
-    private static int Help() { Console.WriteLine("autotune run|collect|diverge --report PATH|trace --report PATH --seed N|arena|ablate"); return 0; }
+    private static int Help()
+    {
+        Console.WriteLine("autotune run [--mode strong|weak] [--players 2|multi] [--group GROUP] [--no-apply]");
+        Console.WriteLine("autotune collect|diverge --report PATH|trace --report PATH --seed N|arena|ablate");
+        return 0;
+    }
     private static int RunTuning(string[] args)
     {
         Tuning.Run(new Arguments(new[] { "run" }.Concat(args.Skip(2)).ToArray()));

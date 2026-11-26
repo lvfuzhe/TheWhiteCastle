@@ -14,6 +14,7 @@ param(
     [int]$Milliseconds = 0,
     [ValidateRange(0, 2147483647)]
     [int]$Seed = 0,
+    [string]$Group,
     [string]$SelectedReport,
     [string]$CandidatePreset,
     [switch]$ApplyEligible
@@ -23,9 +24,9 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $project = Join-Path $repoRoot 'tools/WhiteCastle.Ai/WhiteCastle.Ai.csproj'
 $diagnostics = Join-Path $repoRoot 'Logs/ai-diagnostics'
-$group = '2p'
-$baselinePreset = Join-Path $repoRoot "assets/Resources/AI/$Mode-$group.json"
-$tuningDirectory = Join-Path $repoRoot "Logs/ai-tuning/$Mode-$group"
+$playerGroup = '2p'
+$baselinePreset = Join-Path $repoRoot "assets/Resources/AI/$Mode-$playerGroup.json"
+$tuningDirectory = Join-Path $repoRoot "Logs/ai-tuning/$Mode-$playerGroup"
 $runId = (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N')
 
 if ($Mode -ne 'strong' -or $Players -ne '2') {
@@ -33,6 +34,7 @@ if ($Mode -ne 'strong' -or $Players -ne '2') {
 }
 if ($Pairs % 2 -ne 0) { throw 'Pairs must be even.' }
 if ($CandidatePreset -and -not $SelectedReport) { throw '-CandidatePreset requires -SelectedReport.' }
+if ($Group -and $SelectedReport) { throw '-Group selects a new tuning cycle. A selected report already defines its candidates.' }
 if (-not (Test-Path -LiteralPath $project -PathType Leaf)) { throw "AI project not found: $project" }
 if (-not (Test-Path -LiteralPath $baselinePreset -PathType Leaf)) { throw "Preset not found: $baselinePreset" }
 
@@ -48,7 +50,7 @@ function Invoke-AiTool {
 
 Write-Host '[autotune-cycle 1/5] Freeze features and save a baseline snapshot.'
 New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
-$baselineSnapshot = Join-Path $diagnostics "baseline-$Mode-$group-$runId.json"
+$baselineSnapshot = Join-Path $diagnostics "baseline-$Mode-$playerGroup-$runId.json"
 Copy-Item -LiteralPath $baselinePreset -Destination $baselineSnapshot
 
 Write-Host '[autotune-cycle 2/5] Search weights or read a selected tuning report.'
@@ -57,14 +59,17 @@ if ($SelectedReport) {
 } else {
     if ($Seed -eq 0) { $Seed = Get-Random -Minimum 1 -Maximum 2147483647 }
     $report = Join-Path $tuningDirectory "autotune-$runId.json"
-    Invoke-AiTool @('autotune', 'run', '--mode', $Mode, '--players', $Players, '--jobs', $Jobs,
+    $searchArguments = @('autotune', 'run', '--mode', $Mode, '--players', $Players, '--jobs', $Jobs,
         '--seed', $Seed, '--no-apply', '--output', $report)
+    if ($Group) { $searchArguments += @('--group', $Group) }
+    Invoke-AiTool $searchArguments
 }
 
 Write-Host '[autotune-cycle 3/5] Collect reports and inspect the application gate.'
 $data = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($data.Preset -ne "$Mode-$group" -or @($data.Players).Count -ne 1 -or $data.Players[0] -ne 2) { throw 'Report does not match strong/2p.' }
+if ($data.Preset -ne "$Mode-$playerGroup" -or @($data.Players).Count -ne 1 -or $data.Players[0] -ne 2) { throw 'Report does not match strong/2p.' }
 $tuningSeed = [int]$data.Seed
+$tuningGroup = $data.Group
 $arenaSeed = if ($Seed -gt 0) { $Seed } else { $tuningSeed }
 $baselineJson = $data.Incumbent | ConvertTo-Json -Compress -Depth 12
 $finalistJson = $data.Challenger | ConvertTo-Json -Compress -Depth 12
@@ -74,6 +79,7 @@ $eligible = [bool]$data.EligibleToApply
 $manualPreset = if ($CandidatePreset) { (Resolve-Path -LiteralPath $CandidatePreset).Path }
 Invoke-AiTool @('autotune', 'collect', '--limit', '200')
 Write-Host "Tuning report: $report"
+if ($tuningGroup) { Write-Host "Tuning group: $tuningGroup" }
 Write-Host "EligibleToApply=$eligible CandidateChanged=$candidateChanged TuningSeed=$tuningSeed"
 
 $arenaReport = $null
@@ -109,7 +115,7 @@ if ($candidateChanged -or $manualPreset) {
         }
     }
     $listPath = Join-Path $diagnostics "candidate-list-$runId.json"
-    [ordered]@{ Version = 1; Report = $report; Candidates = $rows.ToArray() } |
+    [ordered]@{ Version = 1; Report = $report; Group = $tuningGroup; Candidates = $rows.ToArray() } |
         ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $listPath -Encoding UTF8
     $listHtml = [IO.Path]::ChangeExtension($listPath, '.html')
     $table = foreach ($row in $rows) {
@@ -118,6 +124,7 @@ if ($candidateChanged -or $manualPreset) {
         "<tr><td>$($row.Id)</td><td>$trial</td><td>$($row.Score)</td><td><pre>$presetJson</pre></td></tr>"
     }
     @('<!doctype html><meta charset="utf-8"><title>AI candidates</title><h1>AI candidates</h1>',
+        "<p>Group: $([Net.WebUtility]::HtmlEncode([string]$tuningGroup))</p>",
         '<table><tr><th>ID</th><th>Trial</th><th>Score</th><th>Preset</th></tr>', $table, '</table>') |
         Set-Content -LiteralPath $listHtml -Encoding UTF8
     $candidateList = @($listPath, $listHtml)
@@ -132,7 +139,7 @@ $manifestPath = Join-Path $diagnostics "autotune-cycle-$runId.json"
     Mode = $Mode; Players = $Players; Jobs = $Jobs; Pairs = $Pairs
     Iterations = $Iterations; Milliseconds = $Milliseconds
     BaselinePreset = $baselinePreset; BaselineSnapshot = $baselineSnapshot
-    TuningReport = $report; TuningSeed = $tuningSeed
+    TuningReport = $report; TuningSeed = $tuningSeed; Group = $tuningGroup
     ArenaReport = $arenaReport; ArenaSeed = $(if ($arenaReport) { $arenaSeed })
     DivergenceHtml = $divergenceHtml; CandidateList = $candidateList; CandidatePreset = $manualPreset
     CandidateChanged = $candidateChanged; EligibleToApply = $eligible; Applied = $applied

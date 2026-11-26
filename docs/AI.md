@@ -28,7 +28,7 @@ $cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 ### 五步合并调优
 
 1. **冻结特征集合。** 在仓库根目录运行合并脚本。脚本保存当前预设快照，本周期固定规则、特征、回报和搜索预算。
-2. **搜索权重。** 脚本调用 `autotune run --mode strong --players 2 --no-apply`。贝叶斯优化按参数组提出候选，使用高斯过程和期望改进更新观测与排名。候选在同一阶段使用相同种子换座比较，粗筛、排序、复测与独立终测使用各自的种子组。
+2. **搜索权重。** 脚本调用 `autotune run --mode strong --players 2 --no-apply`。每个周期只搜索一个参数组，默认优先选择当前基线和可比配置下试验覆盖最少的一组。贝叶斯优化用高斯过程和期望改进提出候选，用同一阶段的相同种子换座对比，并为各阶段使用独立种子。
 3. **整理报告并检查门槛。** 脚本调用 `autotune collect` 建立索引。`CandidateChanged` 表示是否有不同于基线的终测候选。`EligibleToApply` 表示该候选是否通过原调优报告的应用门槛。两项分别记录。
 4. **批量擂台。** 有终测候选时，用当前基线和候选做同种子换座擂台。没有终测候选时，脚本生成候选列表，等待人工选择。人工候选通过 `-SelectedReport` 和 `-CandidatePreset` 进入擂台阶段。
 5. **分歧诊断。** 脚本调用 `autotune diverge` 并保存擂台分歧 HTML。人工用配对种子打开 `autotune trace` 检查局面，再决定调权重、补样本或验证新特征。
@@ -38,7 +38,16 @@ $cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 & $cycle -Mode strong -Players 2 -Jobs 4 -Pairs 96 -Iterations 3200 -Milliseconds 5000 -ApplyEligible
 ```
 
-默认擂台为 8 对、每手最多 320 次固定迭代。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。
+默认擂台为 8 对、每手最多 320 次固定迭代。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`Group`、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。候选列表也显示选中的组。
+
+强档双人有 13 组。第 1 至 3 轮各有 `evaluation`、`risk`、`forecast` 和 `opponent`，组名采用 `round-N/组名`。`search` 横跨三轮。`forecast` 仅用于强档，`opponent` 仅用于双人档。CLI 可用 `--game-round 1|2|3` 将自动选组限制在指定轮次。
+
+需要集中验证一组时，用脚本的 `-Group` 或 CLI 的 `--group` 开启新周期。从已有报告继续步骤 4 和 5 时，组别由报告确定。
+
+```powershell
+& $cycle -Mode strong -Players 2 -Jobs 4 -Group round-2/opponent
+dotnet run --project $aiProject -c Release -- autotune run --mode strong --players 2 --group round-2/opponent --no-apply
+```
 
 `-ApplyEligible` 在擂台及分歧报告生成后，使用原终测报告应用达标的终测候选。它的判定依据是原终测门槛。人工诊断、历史分歧回归和特征消融由使用者执行。人工选择的候选仅用于本次诊断。需要人工复核后再应用时，运行第一条命令，复核通过后显式执行 `apply`。
 
