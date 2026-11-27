@@ -86,7 +86,7 @@ $cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 & $cycle -Mode strong -Players 2 -Jobs 4 -Pairs 96 -Iterations 3200 -Milliseconds 5000 -ApplyEligible
 ```
 
-默认擂台为 8 对、每手最多 320 次固定迭代。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`Group`、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。候选列表也显示选中的组。
+默认擂台为 8 对、每手最多 320 次固定迭代。每对包含原座和换座两局，`-Pairs 96` 共运行 192 局，`-Milliseconds 5000` 是单次搜索预算。擂台约每 30 秒报告已完成的局数，并在每对结束时报告配对进度；全部结束后写入结果 JSON。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`Group`、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。候选列表也显示选中的组。
 
 需要集中验证一组时，从[调优组表](#调优组)选择组名，用脚本的 `-Group` 或 CLI 的 `--group` 开启新周期。CLI 的 `--game-round 1|2|3` 将可选组限制在指定轮次，`search` 在按轮筛选时不可选。从已有报告继续步骤 4 和 5 时，组别由报告确定。
 

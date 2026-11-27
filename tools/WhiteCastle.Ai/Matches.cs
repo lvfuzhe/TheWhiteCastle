@@ -48,26 +48,42 @@ static class Matches
     {
         var pairs=new PairResult[plans.Length];
         int completed=0;
-        if (progress) Console.WriteLine($"Starting {nameA}: {plans.Length} pairs with {jobs} workers.");
+        int games=0;
+        long nextUpdate=30_000;
+        var elapsed=Stopwatch.StartNew();
+        if (progress)
+            Console.WriteLine($"Starting {nameA} vs {nameB}: {plans.Length} pairs ({2*plans.Length} games) with {jobs} workers.");
+
+        void ReportProgress()
+        {
+            long now=elapsed.ElapsedMilliseconds;
+            long due=Volatile.Read(ref nextUpdate);
+            if (now<due || Interlocked.CompareExchange(ref nextUpdate,now+30_000,due)!=due) return;
+            Console.WriteLine($"In progress: {Volatile.Read(ref games)}/{2*plans.Length} games complete, elapsed {elapsed.Elapsed:hh\\:mm\\:ss}.");
+        }
+
+        Action reportProgress=progress ? ReportProgress : null;
         Parallel.For(0,plans.Length,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },i=>
         {
             var plan=plans[i];
             var presets=new AiPreset[plan.Players];
             Array.Fill(presets,other);
             presets[plan.FirstSeat]=a; presets[plan.SecondSeat]=b;
-            var first=Play(plan,presets,budget);
+            var first=Play(plan,presets,budget,reportProgress);
+            if (progress) Interlocked.Increment(ref games);
             presets[plan.FirstSeat]=b; presets[plan.SecondSeat]=a;
-            pairs[i]=new PairResult(plan,first,Play(plan,presets,budget));
+            pairs[i]=new PairResult(plan,first,Play(plan,presets,budget,reportProgress));
             if (progress)
             {
+                Interlocked.Increment(ref games);
                 int done=Interlocked.Increment(ref completed);
-                Console.WriteLine($"Completed pair {done}/{plans.Length} (seed {plan.Seed}).");
+                Console.WriteLine($"Completed pair {done}/{plans.Length} (seed {plan.Seed}), elapsed {elapsed.Elapsed:hh\\:mm\\:ss}.");
             }
         });
         return new Comparison(nameA,nameB,a,b,other,budget,pairs,Summarize(pairs));
     }
 
-    static GameResult Play(MatchPlan plan,AiPreset[] presets,Budget budget)
+    static GameResult Play(MatchPlan plan,AiPreset[] presets,Budget budget,Action reportProgress)
     {
         var game=Rules.NewGame(plan.Players,plan.Seed);
         var engines=presets.Select(preset=>new CastleSearch(preset,plan.Players)).ToArray();
@@ -97,6 +113,7 @@ static class Matches
                 elapsed=0;
                 iterations=0;
             }
+            reportProgress?.Invoke();
         }
         var scores=game.Scores();
         return new GameResult(scores.OrderBy(score=>score.player).Select(score=>score.total).ToArray(),
@@ -176,7 +193,7 @@ static class Matches
         return (Math.Max(0,center-halfWidth),Math.Min(1,center+halfWidth));
     }
 
-    public static void Run(Arguments args)
+    public static void Run(Arguments args,bool progress=false)
     {
         string requested=args.Text("players","2");
         int[] counts=requested switch { "all"=>new[]{2,3,4}, "multi"=>new[]{3,4}, "2"=>new[]{2}, "3"=>new[]{3}, "4"=>new[]{4},
@@ -197,7 +214,7 @@ static class Matches
             if (prior.Version < 1 || prior.Version > ReportVersion)
                 throw new ArgumentException("Unsupported match report version.");
             var rerun=prior.Comparisons.Select(run=>Compare(run.NameA,run.NameB,run.A,run.B,run.Other,
-                run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray(),jobs)).ToArray();
+                run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray(),jobs,progress)).ToArray();
             Finish(new MatchReport(ReportVersion,prior.Seed,rerun),output);
             return;
         }
@@ -219,11 +236,11 @@ static class Matches
             var plans=Plans(new[]{count},pairs,random);
             AiPreset other=count>2 ? Resolve(otherRef,count,"weak") : null;
             if (args.Command=="match")
-                comparisons.Add(Compare("strong","weak",Resolve("strong",count,mode),Resolve("weak",count,mode),other,budget,plans,jobs));
+                comparisons.Add(Compare("strong","weak",Resolve("strong",count,mode),Resolve("weak",count,mode),other,budget,plans,jobs,progress));
             else
                 for (int a=0;a<refs.Length;a++)
                 for (int b=a+1;b<refs.Length;b++)
-                    comparisons.Add(Compare(refs[a],refs[b],Resolve(refs[a],count,mode),Resolve(refs[b],count,mode),other,budget,plans,jobs));
+                    comparisons.Add(Compare(refs[a],refs[b],Resolve(refs[a],count,mode),Resolve(refs[b],count,mode),other,budget,plans,jobs,progress));
         }
         Finish(new MatchReport(ReportVersion,seed,comparisons.ToArray()),output);
     }

@@ -53,7 +53,7 @@ static class AiDiagnostics
 
     private static int RunArena(string[] args)
     {
-        Matches.Run(new Arguments(new[] { "preset-match" }.Concat(args.Skip(2)).ToArray()));
+        Matches.Run(new Arguments(new[] { "preset-match" }.Concat(args.Skip(2)).ToArray()), progress:true);
         return 0;
     }
 
