@@ -31,6 +31,7 @@ static class Checks
         CheckSealRetention();
         CheckWellRewards();
         CheckDeploymentRewards();
+        CheckEconomyOutlook();
         CheckTurnReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -571,6 +572,52 @@ static class Checks
         Console.WriteLine("PASS deployment rewards: both training prices, affordability and placement income.");
     }
 
+    static void CheckEconomyOutlook()
+    {
+        var baseline = Program.Current("strong-2p");
+        foreach (var weights in baseline.rounds) weights.inventoryUse = weights.lanternGrowth = 0;
+        var candidate = baseline.Copy();
+        foreach (var weights in candidate.rounds) weights.inventoryUse = weights.lanternGrowth = 1;
+        var rules = Rules.ForSimulation(2);
+        rules.State.CopyFrom(Rules.NewGame(2,75).State);
+        var state = rules.State;
+        state.phase = Phase.Playing;
+        state.placed = true;
+        var player = rules.Current;
+        player.actionCard = 301;
+        var original = new CastleHeuristics(rules,baseline,2);
+        var tuned = new CastleHeuristics(rules,candidate,2);
+        var food = new CastleMove("resource:0");
+        player.resources[(int)Resource.Food] = 1;
+        Require(tuned.MoveValue(food) == original.MoveValue(food),
+            "The inventory estimate discounted food for an available deployment.");
+        player.resources[(int)Resource.Food] = 6;
+        Require(tuned.MoveValue(food) < original.MoveValue(food),
+            "The inventory estimate did not taper surplus food.");
+        player.resources[(int)Resource.Food] = 0;
+        for (int garden = 0; garden < player.gardeners.Length; garden++) player.gardeners[garden] = garden;
+        Require(tuned.MoveValue(food) < original.MoveValue(food),
+            "The inventory estimate credited a future deployment with no gardeners left.");
+
+        foreach (var weights in candidate.rounds) weights.inventoryUse = 0;
+        player.courtiers[0] = 0;
+        player.resources[(int)Resource.Pearl] = 2;
+        state.tasks.Add(Catalog.Do("courtier"));
+        var climb = new CastleMove("climb:0:1");
+        Require(tuned.MoveValue(climb) > original.MoveValue(climb),
+            "Early promotion did not account for its new lantern card.");
+        state.round = State.RoundCount;
+        state.turn = 5;
+        Require(tuned.MoveValue(climb) == original.MoveValue(climb),
+            "Promotion gained future lantern value after its last placement.");
+        state.round = 1;
+        state.turn = 0;
+        state.stewardDeck.Clear();
+        Require(tuned.MoveValue(climb) == original.MoveValue(climb),
+            "Promotion expected a new lantern card from an exhausted deck.");
+        Console.WriteLine("PASS economy outlook: deployable inventory, surplus stock and reachable lantern growth.");
+    }
+
     static void CheckTurnReview()
     {
         var original = Rules.NewGame(2,75).State;
@@ -762,8 +809,11 @@ static class Checks
         {
             entry.AsObject().Remove(nameof(AiRoundWeights.sealRetention));
             entry.AsObject().Remove(nameof(AiRoundWeights.deployment));
+            entry.AsObject().Remove(nameof(AiRoundWeights.inventoryUse));
+            entry.AsObject().Remove(nameof(AiRoundWeights.lanternGrowth));
         }
-        Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 && weights.deployment==0),
+        Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 &&
+                weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0),
             "Older round presets should default new evaluation weights to zero.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)

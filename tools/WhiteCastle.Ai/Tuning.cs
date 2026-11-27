@@ -130,7 +130,9 @@ static class Tuning
                 Around(nameof(w.actionChain),w.actionChain,.35,0,1,round),
                 Around(nameof(w.gardenIncome),w.gardenIncome,.35,0,1,round),
                 Around(nameof(w.warriorPotential),w.warriorPotential,.35,0,1,round),
-                new(nameof(w.deployment),0,1,round)
+                new(nameof(w.deployment),0,1,round),
+                Around(nameof(w.inventoryUse),w.inventoryUse,.35,0,1,round),
+                Around(nameof(w.lanternGrowth),w.lanternGrowth,.35,0,1,round)
             };
             if (preset.Duel) features.Add(Around(nameof(w.opponentPlacement),w.opponentPlacement,.35,0,1,round));
             groups.Add($"round-{round}/features",features.ToArray());

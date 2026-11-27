@@ -50,6 +50,8 @@ namespace WhiteCastle
                 var space = S.spaces[b];
                 int coins = rules.Difference(die, space);
                 gain = PlacementGain(p,die,space,coins);
+                if (weights.inventoryUse > 0 && weights.gardenIncome > 0)
+                    strategic = weights.inventoryUse*weights.gardenIncome*GardenPickChange(p,die.color);
                 double exposure = S.players.Length == 2 ? 1 : .8;
                 risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
                 futureRisk = Risk(p, p.Get(Resource.Coin)+coins, true);
@@ -94,6 +96,8 @@ namespace WhiteCastle
                 if (preset.Omniscient && b != 6) forecast = RefillValue(p,b-1);
                 if (weights.warriorPotential > 0)
                     strategic = weights.warriorPotential*WarriorOutlookChange(p, courtier:a, room:b);
+                if (weights.lanternGrowth > 0 && b < 6 && CanReplaceCard(b))
+                    strategic += weights.lanternGrowth*LanternGrowth(p, RemainingPlacements(S.active));
             }
             else if (move.Is("audience"))
             {
@@ -102,6 +106,8 @@ namespace WhiteCastle
                     (1-weights.warriorPotential)*(1+weights.warrior)*WarriorMultiplier(p)*.35;
                 if (weights.warriorPotential > 0)
                     strategic = weights.warriorPotential*WarriorOutlookChange(p, room:0);
+                if (weights.lanternGrowth > 0 && Array.IndexOf(p.courtiers,0) < 0)
+                    strategic += weights.lanternGrowth*AudienceOutlook(p);
             }
             else if (move.Is("garden"))
             {
@@ -129,7 +135,8 @@ namespace WhiteCastle
                         gain += weights.deployment*Reward(Yards[S.yards[a == 2 ? 3 : 2]],p,false);
                 }
             }
-            else if (move.Is("resource")) gain = Unit(p,(Resource)a) + (p.resources[a] == 1 ? .25*(1-weights.actionChain) : 0);
+            else if (move.Is("resource"))
+                gain = InventoryReward(p,(Resource)a,1,p.resources[a]) + (p.resources[a] == 1 ? .25*(1-weights.actionChain) : 0);
             else if (move.Is("claim-seals")) gain = Math.Min(task.amount,5-p.Get(Resource.Seal))*Unit(p,Resource.Seal)+.1;
             else if (move.Is("cross"))
             {
@@ -281,20 +288,32 @@ namespace WhiteCastle
                 var p = S.players[seat];
                 int coins = p.Get(Resource.Coin);
                 double turns = 3*(4-S.round) - (S.phase == Phase.Draft ? 0 : S.turn/(double)count);
+                int ownTurns = weights.inventoryUse > 0 || weights.lanternGrowth > 0 ? RemainingPlacements(seat) : 0;
                 double resources = 0;
                 for (int i = 0; i <= (int)Resource.Seal; i++)
+                {
                     resources += Math.Min(p.resources[i], i == 3 ? 9 : 6)*Unit(p,(Resource)i);
+                    if (weights.inventoryUse > 0 && i <= (int)Resource.Pearl)
+                    {
+                        var resource = (Resource)i;
+                        int useful = SpendableStock(p,resource,ownTurns);
+                        resources -= weights.inventoryUse*Math.Max(0,Math.Min(6,p.resources[i])-useful)*Unit(p,resource);
+                    }
+                }
                 var pending = seat == S.active && S.tasks.Count > 0 ? S.tasks[0] : null;
                 int reserve = Math.Max(0, p.Get(Resource.Seal) - PendingSealOverflow(p, pending));
                 resources += weights.sealRetention * reserve;
                 int multiplier = WarriorMultiplier(p);
+                double lantern = Lantern(p);
                 position[seat] = weights.score*scratch.total +
                     (1-weights.warriorPotential)*weights.warrior*(scratch.warrior + .5*multiplier) +
                     weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
-                    turns*(.20*Lantern(p) + (1-weights.gardenIncome)*.28*Count(p.gardeners) +
+                    turns*(.20*lantern + (1-weights.gardenIncome)*.28*Count(p.gardeners) +
                     (1-weights.warriorPotential)*(.14*Count(p.courtiers) + .10*multiplier) +
                     .06*p.Get(Resource.Influence))) -
                     weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
+                if (weights.lanternGrowth > 0)
+                    position[seat] += weights.opportunity*weights.lanternGrowth*(ownTurns*.45-turns*.20)*lantern;
                 if (weights.gardenIncome > 0) position[seat] += weights.gardenIncome*GardenOutlook(p,seat);
                 if (weights.warriorPotential > 0)
                     position[seat] += weights.warriorPotential*WarriorOutlook(p, RemainingPlacements(seat));
@@ -454,7 +473,7 @@ namespace WhiteCastle
                     var resource = (Resource)effect.arg;
                     if (resource == Resource.Influence) return Influence(p.Get(resource),effect.amount);
                     if (resource == Resource.Any) return effect.amount*.72;
-                    return Math.Min(effect.amount,Rules.ResourceLimit(resource)-p.Get(resource))*Unit(p,resource);
+                    return InventoryReward(p,resource,effect.amount,p.Get(resource));
                 case "pay":
                     return p.resources[effect.arg] < effect.amount ? 0 :
                         Math.Max(0,Reward(effect.children[0],p,deployment)-effect.amount*Unit(p,(Resource)effect.arg));
@@ -532,8 +551,11 @@ namespace WhiteCastle
                     int cost = Catalog.GardenCost[card];
                     if (food < cost || Array.IndexOf(player.gardeners,garden) >= 0) continue;
                     double reward = Reward(Gardens[card],player,false);
-                    best = Math.Max(best,Catalog.GardenPoints[card]-cost*Unit(player,Resource.Food) +
-                        reward*(1+.4*(State.RoundCount-S.round)));
+                    double extra = weights.inventoryUse > 0 && weights.gardenIncome > 0
+                        ? weights.inventoryUse*weights.gardenIncome*GardenActivations(garden,S.active,CountBridge(garden/2))
+                        : 0;
+                    best = Math.Max(best,Catalog.GardenPoints[card]-cost*Unit(player,Resource.Food) + reward*
+                        (1+(1-weights.inventoryUse*weights.gardenIncome)*.4*(State.RoundCount-S.round)+extra));
                 }
                 return best;
             }
@@ -559,6 +581,8 @@ namespace WhiteCastle
             bool recruit = kind != "climb" && Array.IndexOf(player.courtiers,-1) >= 0 && player.Get(Resource.Coin) >= 2;
             double audience = recruit ? Math.Max(0,1-2*Unit(player,Resource.Coin) +
                 .3*(State.RoundCount-S.round)*Math.Min(2,pearl)) : 0;
+            if (recruit && weights.lanternGrowth > 0 && Array.IndexOf(player.courtiers,0) < 0)
+                audience += weights.lanternGrowth*AudienceOutlook(player);
             if (kind == "audience" || pearl < 2) return audience;
             int floors = kind == "courtier" && recruit ? 1 : 0;
             foreach (int room in player.courtiers)
@@ -580,7 +604,10 @@ namespace WhiteCastle
                     double gain = Rules.CourtierPoints(room)-Rules.CourtierPoints(oldRoom) -
                         cost*Unit(player,Resource.Pearl)+(from == 0 ? multiplier : 0);
                     double reward = room == 6 ? Lantern(player,false) : BestLightRow(Catalog.Cards[S.rooms[room-1]],player);
-                    bestClimb = Math.Max(bestClimb,gain+.55*reward);
+                    double growth = weights.lanternGrowth > 0 && room < 6 && CanReplaceCard(room)
+                        ? weights.lanternGrowth*LanternGrowth(player, RemainingPlacements(S.active) - (S.placed ? 0 : 1))
+                        : 0;
+                    bestClimb = Math.Max(bestClimb,gain+.55*reward+growth);
                 }
             }
             return audience+bestClimb;
@@ -604,33 +631,43 @@ namespace WhiteCastle
                         stock[effect.arg] = Math.Min(Rules.ResourceLimit((Resource)effect.arg), stock[effect.arg] + effect.amount);
 
             // The well's fixed rewards settle before any choice of food, iron or pearl.
-            double value = CreditWellUnit(stock, Resource.Seal);
+            double value = CreditWellUnit(player,stock,Resource.Seal);
             int choices = 0;
             for (int slot = 0; slot < S.well.Length; slot++)
             {
                 Resource resource = rules.WellTileResource(slot);
                 if (resource == Resource.Any) choices++;
-                else value += CreditWellUnit(stock, resource);
+                else value += CreditWellUnit(player,stock,resource);
             }
+            bool useInventory = preset.ForRound(S.round).inventoryUse > 0;
             for (int choice = 0; choice < choices; choice++)
             {
                 int best = -1;
+                double bestValue = double.NegativeInfinity;
                 for (int index = (int)Resource.Food; index <= (int)Resource.Pearl; index++)
-                    if (stock[index] < Rules.ResourceLimit((Resource)index) && (best < 0 || stock[index] < stock[best]))
+                {
+                    if (stock[index] >= Rules.ResourceLimit((Resource)index)) continue;
+                    double marginal = useInventory ? InventoryReward(player,(Resource)index,1,stock[index]) :
+                        Unit((Resource)index,stock[index]);
+                    if (marginal > bestValue || marginal == bestValue && stock[index] < stock[best])
+                    {
                         best = index;
+                        bestValue = marginal;
+                    }
+                }
                 if (best < 0) break;
-                value += CreditWellUnit(stock, (Resource)best);
+                value += CreditWellUnit(player,stock,(Resource)best);
             }
             return value;
         }
 
-        static double CreditWellUnit(Span<int> stock, Resource resource)
+        double CreditWellUnit(Player player, Span<int> stock, Resource resource)
         {
             int index = (int)resource;
             int amount = stock[index];
             if (amount >= Rules.ResourceLimit(resource)) return 0;
             stock[index] = amount + 1;
-            return Unit(resource, amount);
+            return InventoryReward(player,resource,1,amount);
         }
 
         static double Unit(Player p, Resource r) => Unit(r, r == Resource.Any ? 0 : p.Get(r));

@@ -33,17 +33,85 @@ namespace WhiteCastle
             return Math.Max(0, 1-empty);
         }
 
-        double ProjectedGarden(Player player, int garden, int seat, int matching)
+        int RoundPicks()
+        {
+            int picks = 0;
+            foreach (int seat in S.order) picks += RemainingInRound(seat);
+            return picks;
+        }
+
+        double GardenActivations(int garden, int seat, int matching)
         {
             if (S.round == State.RoundCount) return 0;
             int count = S.players.Length;
-            int picks = 0;
-            foreach (int playerSeat in S.order) picks += RemainingInRound(playerSeat);
             int futureRewards = State.RoundCount-S.round-1;
             double future = futureRewards*.65*LeaveDiceProbability(count+1, 3*(count+1), 3*count);
             double current = S.phase == Phase.RoundEnd ? PendingGardenActivation(seat,garden) :
-                LeaveDiceProbability(matching,S.bridge.Count,picks);
-            return (current+future)*Math.Max(0,Reward(Gardens[S.gardens[garden]-1],player));
+                LeaveDiceProbability(matching,S.bridge.Count,RoundPicks());
+            return current+future;
+        }
+
+        double ProjectedGarden(Player player, int garden, int seat, int matching) =>
+            GardenActivations(garden,seat,matching)*Math.Max(0,Reward(Gardens[S.gardens[garden]-1],player));
+
+        double GardenPickChange(Player player, int color)
+        {
+            if (S.round == State.RoundCount) return 0;
+            double reward = 0;
+            foreach (int garden in player.gardeners)
+                if (garden >= 0 && garden/2 == color)
+                    reward += Reward(Gardens[S.gardens[garden]-1],player);
+            if (reward == 0) return 0;
+            int dice = S.bridge.Count, matching = CountBridge(color), picks = RoundPicks();
+            return reward*(LeaveDiceProbability(matching-1,dice-1,picks-1) - LeaveDiceProbability(matching,dice,picks));
+        }
+
+        bool CanReplaceCard(int room) => (room <= 3 ? S.stewardDeck : S.diplomatDeck).Count > 0;
+
+        double LanternGrowth(Player player, int turns)
+        {
+            if (turns <= 0 || player.actionCard == 0) return 0;
+            // Roughly half the remaining placements can use a left endpoint.
+            // The card pays repeatedly, so price a single copy at a usable stock level.
+            var card = Catalog.Cards[player.actionCard];
+            var resource = (Resource)card.back.arg;
+            return .45*turns*card.back.amount*Unit(resource,Math.Min(3,player.Get(resource)));
+        }
+
+        double AudienceOutlook(Player player)
+        {
+            int turns = RemainingPlacements(S.active) - (S.placed ? 0 : 1);
+            if (turns <= 1 || S.stewardDeck.Count+S.diplomatDeck.Count == 0) return 0;
+            double readiness = Math.Min(2,player.Get(Resource.Pearl))/2.0;
+            return .45*readiness*LanternGrowth(player,turns-1);
+        }
+
+        static int SpendableStock(Player player, Resource resource, int turns)
+        {
+            if (turns == 0) return 0;
+            int actions = (turns+2)/3;
+            return resource switch
+            {
+                Resource.Food => Math.Min(5-Count(player.gardeners),actions)*3,
+                Resource.Iron => Math.Min(5-Count(player.warriors),actions)*5,
+                _ => Count(player.courtiers,6) == 5 ? 0 : 2+2*actions
+            };
+        }
+
+        double InventoryReward(Player player, Resource resource, int amount, int stock)
+        {
+            int gained = Math.Min(amount,Rules.ResourceLimit(resource)-stock);
+            double unit = Unit(resource,stock);
+            if (resource > Resource.Pearl || gained <= 0) return gained*unit;
+            double weight = preset.ForRound(S.round).inventoryUse;
+            if (weight == 0) return gained*unit;
+
+            // Keep the first deployable payment valuable and taper speculative stock.
+            int turns = 3*(State.RoundCount+1-S.round) - S.turn/S.players.Length;
+            int budget = SpendableStock(player,resource,turns);
+            int speculative = Math.Min(gained,Math.Max(0,stock+gained-Math.Min(5,budget)));
+            int surplus = Math.Min(speculative,Math.Max(0,stock+gained-budget));
+            return unit*(gained-weight*(.35*speculative+.45*surplus));
         }
 
         int PendingGardenActivation(int seat, int garden)

@@ -47,6 +47,8 @@
 | `warriorPotential` | 估算资源与剩余行动支持的家臣升迁和武士部署，只给尚未兑现的乘积分估值。 | 全部 | `round-N/features` |
 | `opponentPlacement` | 比较取骰和占位前后的合法放置，计入左端灯笺、新露端点与个人领地。 | 双人 | `round-N/features` |
 | `deployment` | 按可负担的园丁、武士和家臣部署预估收益，计入训练场的奖励和晋升后的亮色行动，并用放骰后的钱币估算落点。 | 全部 | `round-N/features` |
+| `inventoryUse` | 根据剩余放骰和可部署棋子估计粮食、铁、珍珠的可用量，压低多余库存的估值。与园丁收益和行动链联用时，也评估留骰与部署的收益。 | 全部 | `round-N/features` |
+| `lanternGrowth` | 根据剩余个人放骰次数估计灯笼的后续收益，给能换牌的晋升和有望接续晋升的首次觐见估值。 | 全部 | `round-N/features` |
 
 这些权重取值为 0 到 1，0 使用原估值。旧预设缺少字段时也按 0 读取。四套正式预设使用 0。此前的特征实验在各轮使用 `actionChain = 0.60`、`gardenIncome = 0.65`、`warriorPotential = 0.55`、`opponentPlacement = 1.00`，多人档的 `opponentPlacement` 为 0。行动链最多细评 4 个候选，每个候选最多再试走 2 步，遇到随机揭示时暂停。Rollout 仅细评后续仍有待结算效果的任选资源。
 
@@ -55,7 +57,7 @@
 | `--group` / `-Group` | 适用档位 | 本周期可变字段 |
 | --- | --- | --- |
 | `round-1/evaluation`、`round-2/evaluation`、`round-3/evaluation` | 全部 | 所选轮的 `score`、`immediate`、`opportunity`、`warrior`、`sealRetention` |
-| `round-1/features`、`round-2/features`、`round-3/features` | 全部 | 所选轮的 `actionChain`、`gardenIncome`、`warriorPotential`、`deployment`，双人档还包括 `opponentPlacement` |
+| `round-1/features`、`round-2/features`、`round-3/features` | 全部 | 所选轮的 `actionChain`、`gardenIncome`、`warriorPotential`、`deployment`、`inventoryUse`、`lanternGrowth`，双人档还包括 `opponentPlacement` |
 | `round-1/risk`、`round-2/risk` | 全部 | 所选轮的 `nextMoveRisk`、`nextRoundRisk` |
 | `round-3/risk` | 全部 | 第 3 轮的 `nextMoveRisk` |
 | `round-1/forecast`、`round-2/forecast`、`round-3/forecast` | 强档 | 所选轮的 `forecast` |
@@ -172,6 +174,25 @@ dotnet run --project $aiProject -c Release -- autotune arena --preset current --
 ```
 
 这批独立种子共 96 局。每局平均投井次数从 2.07 降至 1.77，武士从 1.33 增至 2.07，晋升家臣从 1.67 增至 1.96，终局均分从 39.60 升至 42.69。3 铁武士从 0.06 增至 0.32，5 铁武士从 0.91 增至 0.93。第 1 轮左侧园丁从 0.73 降至 0.51，第 3 轮右侧园丁从 1.00 降至 0.91。另用种子 `1276133087` 做了 8 局实战预算试跑。候选赢 5 局，两边平均都投井 2.38 次，候选平均武士更少。现有结果用于候选筛选，正式应用门槛仍使用实战预算。
+
+### 强双人库存与灯笼实验
+
+用种子 `14936347` 的 24 对换座对局定位问题。从记录的放骰前局面试走合法落点与后续动作，找出带粮过轮时可放园丁，以及第 1 轮可换牌晋升的路线。候选调低难以花掉的库存收益，估算园丁的留骰机会，以及换牌后剩余个人放骰可带来的灯笼收益。前两轮沿现有行动链短名单试走最多 6 步，跨过补牌时沿用该档位的信息范围。[实验预设](../tools/WhiteCastle.Ai/Presets/strong-2p-economy.json)
+
+| 种子 | 回放位置 | 原计划 | 同一局面用候选搜索 |
+| --- | --- | --- | --- |
+| `502687946` | 原座，第 1 轮第 25 步 | 有 2 粮仍投井 | 放左侧园丁 |
+| `775449557` | 原座，第 1 轮第 23 步 | 投井并选粮食 | 觐见、晋升一层并拿到旧灯笼卡 |
+| `220618279` | 原座，第 1 轮第 30 步 | 有 2 粮仍投井 | 改走武士连锁，仍错过园丁 |
+
+独立换座时同时记录第 1、2 轮轮末粮食、通过留骰获得轮末奖励机会的园丁数、第 1 轮新增灯笼卡、投井和终局分数。
+
+```powershell
+$economyPreset = 'tools/WhiteCastle.Ai/Presets/strong-2p-economy.json'
+dotnet run --project $aiProject -c Release -- autotune arena --preset current --preset $deploymentPreset --preset $economyPreset --pairs 32 --iterations 256 --milliseconds 0 --seed 87139031 --jobs 7
+```
+
+固定预算下，库存与灯笼候选对正式版赢 43/64 局，均分高 3.31。第 1 轮平均余粮从 3.63 降至 2.52，左侧园丁从 0.44 增至 0.63，新灯笼卡从 0.44 增至 0.53。第 2 轮平均余粮从 3.03 升至 3.56，获得轮末奖励机会的园丁数从 1.14 降至 0.88。对上一部署候选赢 35/64 局，均分差的配对区间跨过零。另用种子 `100826211` 做了 12 局实战预算试跑。候选对正式版赢 9 局，均分高 3.50，平均搜索迭代从 3163 降至 2718，前两轮的园丁轮末奖励机会也更少。该配置作为实验候选保留。
 
 ### 人工分歧诊断与特征验证
 
