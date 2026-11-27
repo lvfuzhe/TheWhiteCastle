@@ -1,0 +1,210 @@
+using System;
+
+namespace WhiteCastle
+{
+    internal sealed partial class CastleHeuristics
+    {
+        int RemainingInRound(int seat)
+        {
+            if (S.phase == Phase.RoundEnd || S.phase == Phase.Finished) return 0;
+            if (S.phase == Phase.Draft) return 3;
+            int count = S.players.Length;
+            int used = S.turn / count + (Array.IndexOf(S.order, seat) < S.turn % count ? 1 : 0);
+            if (S.active == seat && S.placed) used++;
+            return Math.Max(0, 3-used);
+        }
+
+        int RemainingPlacements(int seat) => RemainingInRound(seat) + 3*(State.RoundCount-S.round);
+
+        int CountBridge(int color)
+        {
+            int count = 0;
+            foreach (var die in S.bridge) if (die.color == color) count++;
+            return count;
+        }
+
+        static double LeaveDiceProbability(int matching, int dice, int picks)
+        {
+            if (matching == 0) return 0;
+            if (picks < matching) return 1;
+            double empty = 1;
+            for (int index = 0; index < matching; index++)
+                empty *= (picks-index)/(double)(dice-index);
+            return Math.Max(0, 1-empty);
+        }
+
+        double ProjectedGarden(Player player, int garden, int seat, int matching)
+        {
+            if (S.round == State.RoundCount) return 0;
+            int count = S.players.Length;
+            int picks = 0;
+            foreach (int playerSeat in S.order) picks += RemainingInRound(playerSeat);
+            int futureRewards = State.RoundCount-S.round-1;
+            double future = futureRewards*.65*LeaveDiceProbability(count+1, 3*(count+1), 3*count);
+            double current = S.phase == Phase.RoundEnd ? PendingGardenActivation(seat,garden) :
+                LeaveDiceProbability(matching,S.bridge.Count,picks);
+            return (current+future)*Math.Max(0,Reward(Gardens[S.gardens[garden]-1],player));
+        }
+
+        int PendingGardenActivation(int seat, int garden)
+        {
+            foreach (int queued in S.roundGardeners)
+                if (queued/5 == seat && S.players[seat].gardeners[queued%5] == garden) return 1;
+            if (seat == S.active)
+                foreach (var task in S.tasks)
+                    if (task.kind == "round-gardens")
+                        foreach (var child in task.children)
+                            if (child.arg == garden) return 1;
+            return 0;
+        }
+
+        double GardenOutlook(Player player, int seat)
+        {
+            if (S.round == State.RoundCount) return 0;
+            double value = 0;
+            foreach (int garden in player.gardeners)
+                if (garden >= 0) value += ProjectedGarden(player,garden,seat,CountBridge(garden/2));
+            return value;
+        }
+
+        double WarriorOutlookChange(Player player, int courtier = -1, int room = -1, int yard = -1)
+        {
+            int turns = RemainingPlacements(S.active);
+            return WarriorOutlook(player,turns,courtier,room,yard) - WarriorOutlook(player,turns);
+        }
+
+        static double WarriorOutlook(Player player, int turns, int courtier = -1, int room = -1, int yard = -1)
+        {
+            if (turns == 0) return 0;
+            int promotions = Count(player.courtiers,1);
+            int warriors = Count(player.warriors);
+            int multiplier = WarriorMultiplier(player);
+            int atGate = Count(player.courtiers)-promotions;
+            int reserveCourtiers = 5-atGate-promotions;
+            int coins = player.Get(Resource.Coin);
+            int pearl = player.Get(Resource.Pearl);
+            int iron = player.Get(Resource.Iron);
+            if (room == 0)
+            {
+                atGate++;
+                reserveCourtiers--;
+                coins -= 2;
+            }
+            else if (room > 0)
+            {
+                int previous = player.courtiers[courtier];
+                if (previous == 0) { atGate--; promotions++; }
+                pearl -= Rules.Floor(room)-Rules.Floor(previous) == 1 ? 2 : 5;
+            }
+            if (yard >= 0)
+            {
+                warriors++;
+                multiplier += yard == 2 ? 2 : 1;
+                iron -= Rules.YardCost(yard);
+            }
+
+            // Budget part of the remaining actions for obtaining missing resources,
+            // and count only the gain over the already scored product.
+            double join = Math.Min(reserveCourtiers, Math.Min(turns*.22, Math.Max(0,coins)/2.0));
+            double futurePromotions = Math.Min(atGate+join, Math.Min(turns*.32,(Math.Max(0,pearl)+turns*.20)/2));
+            double futureWarriors = Math.Min(5-warriors, Math.Min(turns*.32,Math.Max(0,iron)+turns*.20));
+            double futureMultiplier = futureWarriors + Math.Min(futureWarriors,Math.Max(0,iron-3)/3.0);
+            return .55*(promotions*futureMultiplier + multiplier*futurePromotions + futurePromotions*futureMultiplier);
+        }
+
+        // Scratch storage for reply estimates only while scoring a batch of legal moves.
+        readonly OpponentChoices[] replyCache = new OpponentChoices[16];
+        int replyCount;
+        bool replyBeforeCached;
+        OpponentChoices replyBefore;
+
+        internal void ResetOpponentChoices()
+        {
+            replyCount = 0;
+            replyBeforeCached = false;
+        }
+
+        struct OpponentChoices
+        {
+            internal int RemovedDie, BestSpace, FirstCost, SecondCost;
+            internal double First, Second;
+
+            internal void Include(int space, double value, int cost)
+            {
+                if (value > First || value == First && cost < FirstCost)
+                {
+                    if (space != BestSpace) { Second = First; SecondCost = FirstCost; }
+                    BestSpace = space;
+                    First = value;
+                    FirstCost = cost;
+                }
+                else if (space != BestSpace && (value > Second || value == Second && cost < SecondCost))
+                {
+                    Second = value;
+                    SecondCost = cost;
+                }
+            }
+        }
+
+        double OpponentPlacementValue(Die removed, Space occupied, AiRoundWeights weights)
+        {
+            int opponent = 1-S.active;
+            if (RemainingInRound(opponent) == 0) return 0;
+            if (!replyBeforeCached)
+            {
+                replyBefore = OpponentPlacements(opponent,null);
+                replyBeforeCached = true;
+            }
+            int found = 0;
+            while (found < replyCount && replyCache[found].RemovedDie != removed.id) found++;
+            if (found == replyCount) replyCache[replyCount++] = OpponentPlacements(opponent,removed);
+            var after = replyCache[found];
+            bool blocksBest = occupied.id < 7 && after.BestSpace == occupied.id;
+            double value = blocksBest ? after.Second : after.First;
+            return weights.opponentSupply*(replyBefore.First-value) +
+                weights.opponentCost*((blocksBest ? after.SecondCost : after.FirstCost)-replyBefore.FirstCost);
+        }
+
+        OpponentChoices OpponentPlacements(int seat, Die removed)
+        {
+            var choices = new OpponentChoices { RemovedDie = removed?.id ?? -1, BestSpace = -1,
+                First = double.NegativeInfinity, Second = double.NegativeInfinity };
+            var player = S.players[seat];
+            int coins = player.Get(Resource.Coin);
+            double unit = Unit(player,Resource.Coin);
+            double lantern = Lantern(player);
+            for (int color = 0; color < 3; color++)
+            {
+                Die low = null, high = null;
+                foreach (var die in S.bridge)
+                {
+                    if (die.color != color || die.id == removed?.id) continue;
+                    if (low == null || Earlier(die,low)) low = die;
+                    if (high == null || Earlier(high,die)) high = die;
+                }
+                if (low == null) continue;
+                bool left = low != high || (removed?.color == color
+                    ? Earlier(low,removed) : !S.SingleBridgeDieOnRight(color));
+                AddEndpoint(ref choices,low,left,seat,player,coins,unit,lantern);
+                if (low != high) AddEndpoint(ref choices,high,false,seat,player,coins,unit,lantern);
+            }
+            if (double.IsNegativeInfinity(choices.First)) choices.First = 0;
+            if (double.IsNegativeInfinity(choices.Second)) choices.Second = 0;
+            return choices;
+        }
+
+        static bool Earlier(Die a, Die b) => a.value < b.value || a.value == b.value && a.id < b.id;
+
+        void AddEndpoint(ref OpponentChoices choices, Die die, bool left, int seat, Player player,
+            int coins, double unit, double lantern)
+        {
+            foreach (var space in S.spaces)
+            {
+                if (!rules.CanPlaceFor(die,space,seat,coins)) continue;
+                int net = rules.Difference(die,space);
+                choices.Include(space.id, net*unit + (left ? lantern : 0) + Destination(player,die.color,space.id),
+                    Math.Max(0,-net));
+            }
+        }
+    }
+}

@@ -78,7 +78,9 @@ namespace WhiteCastle
                 preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude,
                 mergePositions ? simulation => positionKeys.Read(simulation.State, this.preset.Omniscient) : null,
                 EndsTurn, (simulation, choice, alternative) => choice.Is("confirm") && alternative.Is("trade") &&
-                    turnPlan.CanDeferAtConfirmation(simulation, alternative, choice));
+                    turnPlan.CanDeferAtConfirmation(simulation, alternative, choice),
+                (simulation, rollout) => simulation.HasContinuation(rollout),
+                (simulation, move) => simulation.ContinuationAdjustment(move));
         }
 
         // Call on the owner thread. Search only touches its private copy thereafter.
@@ -163,7 +165,11 @@ namespace WhiteCastle
             this.preset = preset;
             estimates = new CastleHeuristics(rules, preset, count);
         }
-        public void CopyFrom(CastleSimulation source) => State.CopyFrom(source.State);
+        public void CopyFrom(CastleSimulation source)
+        {
+            State.CopyFrom(source.State);
+            estimates.ResetOpponentChoices();
+        }
         internal void ForgetHiddenOrder()
         {
             // Taken and revealed cards, all dealt setup tiles and the current
@@ -192,12 +198,17 @@ namespace WhiteCastle
         public void ResolveChance(Random random) => rules.ResolveSimulationChance();
         public int WriteMoves(CastleMove[] destination)
         {
+            estimates.ResetOpponentChoices();
             rules.FillChoices(choices);
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
             for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);
             return choices.Count;
         }
-        public void Apply(CastleMove move) => rules.ApplySimulation(move.Id, !preset.Omniscient);
+        public void Apply(CastleMove move)
+        {
+            rules.ApplySimulation(move.Id, !preset.Omniscient);
+            estimates.ResetOpponentChoices();
+        }
         internal bool TryApply(CastleMove move, out CastleMove legalMove)
         {
             rules.FillChoices(choices);
@@ -212,6 +223,8 @@ namespace WhiteCastle
             return false;
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
+        internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
+        internal double ContinuationAdjustment(CastleMove move) => estimates.ContinuationAdjustment(move);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
     }

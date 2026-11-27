@@ -29,6 +29,7 @@ static class Checks
         CheckActionMaskAndTrades();
         CheckExchangeDeferral();
         CheckSealRetention();
+        CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
         int movesChecked=0, rolls=0, draws=0;
@@ -470,6 +471,118 @@ static class Checks
         table.Evaluate(tableUtilities);
         Require(tableUtilities.SequenceEqual(new[]{-.25,-.25,.25,-.25}),
             "Only the champion should earn a win reward when the whole table ties on points.");
+    }
+
+    static void CheckEvaluationFeatures()
+    {
+        var baseline = Program.Current("strong-2p");
+        foreach (var weights in baseline.rounds)
+        {
+            weights.actionChain = weights.gardenIncome = weights.warriorPotential = weights.opponentPlacement = 0;
+        }
+        var state = Rules.NewGame(2,75).State;
+        state.phase = Phase.Playing;
+        state.placed = true;
+        foreach (var player in state.players) player.actionCard = 301;
+        var p = state.players[state.active];
+        p.courtiers[0] = 0;
+        p.resources[(int)Resource.Pearl] = 1;
+        p.resources[(int)Resource.Seal] = 2;
+        state.tasks.Add(Catalog.Gain(Resource.Any));
+        state.tasks.Add(Catalog.Do("climb"));
+
+        var features = baseline.Copy();
+        foreach (var weights in features.rounds) weights.actionChain = 1;
+        var simulation = new CastleSimulation(2,features);
+        simulation.State.CopyFrom(state);
+        var pearl = new CastleMove("resource:2");
+        var food = new CastleMove("resource:0");
+        var untouched = Encode(simulation.State);
+        Require(simulation.ContinuationAdjustment(pearl) > simulation.ContinuationAdjustment(food) &&
+            untouched == Encode(simulation.State),"Only the useful pearl should unlock the pending climb.");
+        state.tasks.RemoveAt(1);
+        simulation.State.CopyFrom(state);
+        Require(simulation.ContinuationAdjustment(pearl) == 0,
+            "A pearl with no pending payment was credited for a hypothetical climb.");
+        state.tasks.Clear();
+        simulation.State.CopyFrom(state);
+        Require(simulation.ContinuationAdjustment(new CastleMove("trade:3")) == 0,
+            "A free exchange with no pending effect gained a continuation bonus.");
+
+        var gardenPreset = baseline.Copy();
+        foreach (var weights in gardenPreset.rounds) weights.gardenIncome = 1;
+        var garden = new CastleSimulation(2,gardenPreset);
+        var old = new CastleSimulation(2,baseline);
+        p.gardeners[0] = 0;
+        state.gardens[0] = 7;
+        state.phase = Phase.RoundEnd;
+        state.roundGardeners.Add(state.active*5);
+        double Margin(CastleSimulation evaluation)
+        {
+            evaluation.State.CopyFrom(state);
+            var result = new double[2];
+            evaluation.Evaluate(result);
+            return Math.Atanh(result[state.active]);
+        }
+        double queued = Margin(garden)-Margin(old);
+        state.roundGardeners.Clear();
+        Require(queued > Margin(garden)-Margin(old)+.05,
+            "The garden evaluation missed a queued round-end reward.");
+
+        state.phase = Phase.Playing;
+        state.placed = false;
+        state.turn = 0;
+        state.active = state.order[0];
+        var replyPreset = baseline.Copy();
+        var round = replyPreset.ForRound(1);
+        round.opponentPlacement = 1;
+        round.opponentSupply = 1;
+        round.opponentCost = 0;
+        var challenger = state.players[1-state.active];
+        challenger.lantern.Add(Catalog.Gain(Resource.Point,10));
+        int left = state.bridge.First(die=>die.color == 0).id;
+        int right = state.bridge.Last(die=>die.color == 0).id;
+        state.spaces[7].dice.AddRange(state.bridge.Where(die=>die.id != left && die.id != right));
+        state.bridge.RemoveAll(die=>die.id != left && die.id != right);
+        foreach (var die in state.bridge) die.value = 3;
+        var reply = new CastleSimulation(2,replyPreset);
+        reply.State.CopyFrom(state);
+        Require(reply.MoveValue(new CastleMove($"place:{left}:7")) > reply.MoveValue(new CastleMove($"place:{right}:7")),
+            "The public reply failed to distinguish which remaining equal die grants lantern.");
+
+        var warriorPreset = baseline.Copy();
+        foreach (var weights in warriorPreset.rounds) weights.warriorPotential = 1;
+        var warrior = new CastleSimulation(2,warriorPreset);
+        var promoted = state.players[state.active];
+        promoted.courtiers[0] = 1;
+        promoted.resources[(int)Resource.Iron] = 0;
+        double noIron = Margin(warrior)-Margin(old);
+        promoted.resources[(int)Resource.Iron] = 5;
+        Require(Margin(warrior)-Margin(old) > noIron,
+            "The warrior outlook ignored the higher multiplier supported by a deployment budget.");
+        state.phase = Phase.Finished;
+        Require(Margin(warrior) == Margin(old) && Margin(garden) == Margin(old),
+            "Future engine weights changed final outcomes.");
+
+        var weak = Program.Current("weak-2p");
+        foreach (var weights in weak.rounds)
+            weights.actionChain = weights.gardenIncome = weights.warriorPotential = weights.opponentPlacement = 1;
+        var publicRoot = Rules.NewGame(2,1987).State;
+        var differentHidden = publicRoot.Copy();
+        differentHidden.stewardDeck.Reverse();
+        differentHidden.diplomatDeck.Reverse();
+        for (int index = 0; index < differentHidden.upcomingDice.Count; index++)
+            differentHidden.upcomingDice[index] = 7-differentHidden.upcomingDice[index];
+        var weakSearch = new CastleSearch(weak,2);
+        var firstPlan = new List<CastleMove>();
+        var secondPlan = new List<CastleMove>();
+        weakSearch.Capture(publicRoot);
+        weakSearch.PlanTurn(251,firstPlan,iterations:64,milliseconds:0);
+        weakSearch.Capture(differentHidden);
+        weakSearch.PlanTurn(251,secondPlan,iterations:64,milliseconds:0);
+        Require(firstPlan.Count > 0 && firstPlan.SequenceEqual(secondPlan),
+            "The new evaluation features depended on the weak AI's actual hidden order.");
+        Console.WriteLine("PASS evaluation features: thresholds, seal retention, garden queue, warrior budget, legal replies and weak observation.");
     }
 
     static void VerifyRoundWeights()

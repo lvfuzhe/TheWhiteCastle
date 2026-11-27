@@ -40,6 +40,8 @@ namespace PortableBoardAi
         private readonly Func<TState, object> positionKey;
         private readonly Func<TMove, bool> endsTurn;
         private readonly Func<TState, TMove, TMove, bool> preferWhenClose;
+        private readonly Func<TState, bool, bool> canRefine;
+        private readonly Func<TState, TMove, double> refineMove;
         private readonly Dictionary<(int Scope, int Depth, object Position), int> transpositions =
             new Dictionary<(int Scope, int Depth, object Position), int>();
         private readonly double[] utilities;
@@ -57,7 +59,8 @@ namespace PortableBoardAi
             int treeDepth = 16, int rolloutSteps = 22, double exploration = 0.75,
             double noiseProbability = 0.10, double noiseAmplitude = 0.5,
             Func<TState, object> positionKey = null, Func<TMove, bool> endsTurn = null,
-            Func<TState, TMove, TMove, bool> preferWhenClose = null)
+            Func<TState, TMove, TMove, bool> preferWhenClose = null,
+            Func<TState, bool, bool> canRefine = null, Func<TState, TMove, double> refineMove = null)
         {
             if (createBuffer == null) throw new ArgumentNullException(nameof(createBuffer));
             if (playerCount < 2) throw new ArgumentOutOfRangeException(nameof(playerCount));
@@ -81,6 +84,8 @@ namespace PortableBoardAi
             this.positionKey = positionKey;
             this.endsTurn = endsTurn;
             this.preferWhenClose = preferWhenClose;
+            this.canRefine = canRefine;
+            this.refineMove = refineMove;
             moves = new TMove[maxMoves];
             path = new int[checked(treeDepth + 1)];
             utilities = new double[playerCount];
@@ -239,34 +244,55 @@ namespace PortableBoardAi
         private TMove BestHeuristicMove(int count, Random random, bool allowNoise)
         {
             var useNoise = allowNoise && noiseProbability > 0 && random.NextDouble() < noiseProbability;
-            var bestIndex = 0;
-            var bestValue = double.NegativeInfinity;
+            return moves[SelectHeuristic(count, -1, useNoise ? random : null, allowNoise)];
+        }
+
+        private int SelectHeuristic(int count, int parent, Random noise, bool rollout)
+        {
+            // Only the shortlist needs rule lookahead. Other moves remain available
+            // as later expansions, and rollout work is bounded independently of branching.
+            int limit = count > 1 && refineMove != null && canRefine(simulation, rollout) ? 4 : 1;
+            Span<int> indices = stackalloc int[4];
+            Span<double> values = stackalloc double[4];
+            int shortlisted = 0;
             for (var index = 0; index < count; index++)
             {
-                var value = simulation.MoveValue(moves[index]);
-                if (useNoise) value += noiseAmplitude * random.NextDouble();
+                var move = moves[index];
+                if (parent >= 0 && FindEdge(parent, move) != 0) continue;
+                var value = simulation.MoveValue(move);
+                if (noise != null) value += noiseAmplitude * noise.NextDouble();
+                int slot = Math.Min(shortlisted, limit - 1);
+                if (shortlisted == limit && value <= values[slot]) continue;
+                while (slot > 0 && value > values[slot - 1])
+                {
+                    indices[slot] = indices[slot - 1];
+                    values[slot] = values[slot - 1];
+                    slot--;
+                }
+                indices[slot] = index;
+                values[slot] = value;
+                shortlisted = Math.Min(shortlisted + 1, limit);
+            }
+            if (shortlisted == 0) return -1;
+            int bestIndex = indices[0];
+            if (limit == 1 || shortlisted == 1) return bestIndex;
+            double bestValue = double.NegativeInfinity;
+            for (int slot = 0; slot < shortlisted; slot++)
+            {
+                int index = indices[slot];
+                double value = values[slot] + refineMove(simulation, moves[index]);
                 if (value <= bestValue) continue;
                 bestValue = value;
                 bestIndex = index;
             }
-            return moves[bestIndex];
+            return bestIndex;
         }
 
         private int Expand(int parent, int depth)
         {
             var count = ReadMoves();
             if (nodes[parent].EdgeCount >= count) return 0;
-            var bestIndex = -1;
-            var bestValue = double.NegativeInfinity;
-            for (var index = 0; index < count; index++)
-            {
-                var move = moves[index];
-                if (FindEdge(parent, move) != 0) continue;
-                var value = simulation.MoveValue(move);
-                if (value <= bestValue) continue;
-                bestValue = value;
-                bestIndex = index;
-            }
+            int bestIndex = SelectHeuristic(count, parent, null, false);
             if (bestIndex < 0) return 0;
 
             var selected = moves[bestIndex];

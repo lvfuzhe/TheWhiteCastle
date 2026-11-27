@@ -125,6 +125,14 @@ static class Tuning
                 Around(nameof(w.opportunity),w.opportunity,.55,round:round),
                 Around(nameof(w.warrior),w.warrior,.35,Math.Min(minWarrior,w.warrior),Math.Max(maxWarrior,w.warrior),round),
                 Around(nameof(w.sealRetention),w.sealRetention,.35,0,round:round) });
+            var features = new List<Parameter>
+            {
+                Around(nameof(w.actionChain),w.actionChain,.35,0,1,round),
+                Around(nameof(w.gardenIncome),w.gardenIncome,.35,0,1,round),
+                Around(nameof(w.warriorPotential),w.warriorPotential,.35,0,1,round)
+            };
+            if (preset.Duel) features.Add(Around(nameof(w.opponentPlacement),w.opponentPlacement,.35,0,1,round));
+            groups.Add($"round-{round}/features",features.ToArray());
         }
         foreach (int round in rounds)
         {

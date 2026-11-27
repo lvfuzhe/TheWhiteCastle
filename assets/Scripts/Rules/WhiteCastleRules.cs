@@ -164,14 +164,20 @@ namespace WhiteCastle
         public int Difference(Die die,Space space) { return die.value-(space.id==7 || space.dice.Count==0?space.value:space.dice[space.dice.Count-1].value); }
         public bool CanPlace(Die die,Space space) => CanPlace(die,space,Current.Get(Resource.Coin));
 
-        internal bool CanPlace(Die die,Space space,int coins)
+        internal bool CanPlace(Die die,Space space,int coins) => CanPlaceFor(die,space,State.active,coins);
+
+        internal bool CanPlaceFor(Die die,Space space,int seat,int coins)
         {
-            if(space.owner>=0 && (space.owner!=State.active || (space.id-8)%3!=die.color)) return false;
+            if(space.owner>=0 && (space.owner!=seat || (space.id-8)%3!=die.color)) return false;
             if(space.id!=7 && space.dice.Count >= (space.owner>=0 || State.players.Length==2?1:2)) return false;
             if(space.id<5)
             {
+                if(State.rooms[space.id]==0) return false;
                 int start=space.id<3?space.id*3:9+(space.id-3)*2;
-                if(State.rooms[space.id]==0 || !State.roomColors.Skip(start).Take(space.id<3?3:2).Contains(die.color)) return false;
+                int rows=space.id<3?3:2;
+                int row=0;
+                for(;row<rows;row++) if(State.roomColors[start+row]==die.color) break;
+                if(row==rows) return false;
             }
             return Difference(die,space)>=-coins;
         }

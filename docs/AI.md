@@ -42,19 +42,26 @@
 | `forecast` | 用已知补牌评估城内行动机会，第 1、2 轮也用下轮已知骰子估计供给。 | 强档 | `round-N/forecast` |
 | `opponentSupply` | 衡量取走骰子或占用位置前后，对手最佳公开选择的价值差。局面估值也计入公开供给。 | 双人 | `round-N/opponent` |
 | `opponentCost` | 衡量对手最佳公开选择的金币成本变化，局面估值也计入现金等风险。 | 双人 | `round-N/opponent` |
+| `actionChain` | 试走放骰、支付、任选资源和兑换，衡量实际结算及后续可达行动。 | 全部 | `round-N/features` |
+| `gardenIncome` | 按已入队的轮末收益、剩余放骰次数和对应桥留骰机会估算园丁后续收益。 | 全部 | `round-N/features` |
+| `warriorPotential` | 估算资源与剩余行动支持的家臣升迁和武士部署，只给尚未兑现的乘积分估值。 | 全部 | `round-N/features` |
+| `opponentPlacement` | 比较取骰和占位前后的合法放置，计入左端灯笺、新露端点与个人领地。 | 双人 | `round-N/features` |
+
+新增权重取值为 0 到 1，0 使用原估值。旧预设缺少字段时也按 0 读取。四套正式预设使用 0。试验全开版各轮使用 `actionChain = 0.60`、`gardenIncome = 0.65`、`warriorPotential = 0.55`、`opponentPlacement = 1.00`，多人档的 `opponentPlacement` 为 0。行动链最多细评 4 个候选，每个候选最多再试走 2 步，遇到随机揭示时暂停。Rollout 仅细评后续仍有待结算效果的任选资源。
 
 ### 调优组
 
 | `--group` / `-Group` | 适用档位 | 本周期可变字段 |
 | --- | --- | --- |
 | `round-1/evaluation`、`round-2/evaluation`、`round-3/evaluation` | 全部 | 所选轮的 `score`、`immediate`、`opportunity`、`warrior`、`sealRetention` |
+| `round-1/features`、`round-2/features`、`round-3/features` | 全部 | 所选轮的 `actionChain`、`gardenIncome`、`warriorPotential`，双人档还包括 `opponentPlacement` |
 | `round-1/risk`、`round-2/risk` | 全部 | 所选轮的 `nextMoveRisk`、`nextRoundRisk` |
 | `round-3/risk` | 全部 | 第 3 轮的 `nextMoveRisk` |
 | `round-1/forecast`、`round-2/forecast`、`round-3/forecast` | 强档 | 所选轮的 `forecast` |
 | `round-1/opponent`、`round-2/opponent`、`round-3/opponent` | 双人 | 所选轮的 `opponentSupply`、`opponentCost` |
 | `search` | 全部 | 全局的 `exploration`（树搜索探索系数）、`noiseProbability`（模拟选招启用扰动的概率）、`noiseAmplitude`（扰动幅度）、`treeDepth`（树深上限）、`rolloutSteps`（模拟步数上限） |
 
-强双人有 13 组，弱双人和强多人各 10 组，弱多人有 7 组。第 3 轮的 `nextRoundRisk` 在估值中恒为零。各组均沿用基线的 `iterations` 和 `milliseconds`。[评分实现](../assets/Scripts/AI/CastleHeuristics.cs) · [预设字段](../assets/Scripts/AI/AiPreset.cs) · [分组定义](../tools/WhiteCastle.Ai/Tuning.cs)
+强双人有 16 组，弱双人和强多人各 13 组，弱多人有 10 组。第 3 轮的 `nextRoundRisk` 在估值中恒为零。各组均沿用基线的 `iterations` 和 `milliseconds`。[评分实现](../assets/Scripts/AI/CastleHeuristics.cs) · [预设字段](../assets/Scripts/AI/AiPreset.cs) · [分组定义](../tools/WhiteCastle.Ai/Tuning.cs)
 
 ## 工具验证
 
