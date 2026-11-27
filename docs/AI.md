@@ -122,6 +122,8 @@ $selected.Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidat
 
 选择擂台 JSON，脚本按记录回放全部种子的原座与换座对局，并在 JSON 同目录生成一个 `.trace.html`。在浏览器中展开种子，再展开任一对局。默认定位到首处分歧，可以用下拉框或完整行动记录跳到任意一步，切换行动前后的局面，并查看合法选项、分项得分和完整状态 JSON。行动一致的对局也会列出，从开局开始查看。
 
+`.divergence.html` 和 `.trace.html` 都内嵌公共棋盘、卡牌、骰子和棋子素材，可以离线打开。点击卡牌或板块可放大。选中动作后，棋盘标出取骰位置和行动目标，动作下方显示资源和估算分数变化。展开两局后可勾选同步，按相同步号查看两局的行动前后画面。
+
 ```powershell
 $arenaReport = Read-Host '输入擂台报告 JSON 路径'
 dotnet run --project $aiProject -c Release -- autotune trace --report $arenaReport

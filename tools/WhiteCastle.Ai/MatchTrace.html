@@ -4,18 +4,84 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>白鹭城 AI 对局回放</title>
 <style>
-  body { background: #f6f7f3; color: #202820; font: 15px/1.55 system-ui, sans-serif; margin: 28px auto; max-width: 1550px; padding: 0 16px; }
+  body { background: #f4f1e8; color: #202820; font: 15px/1.55 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; margin: 28px auto; max-width: 1740px; padding: 0 16px; }
+  h1 { border-bottom: 3px solid #214e42; padding-bottom: 12px; }
   summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
   details { margin: 10px 0; }
   h2, h3 { margin: 18px 0 6px; }
   .pair, .replay { border: 1px solid #cbd1c8; border-radius: 6px; padding: 10px 12px; background: white; }
   .games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
   .result, .meta { color: #435045; }
+  .pair-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .replay[open] > summary { color: #214e42; }
   .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 6px; }
-  .controls select { max-width: 100%; flex: 1 1 250px; }
+  .controls select { min-width: 0; max-width: 100%; flex: 1; }
+  .controls label { flex-basis: 100%; }
   button, select { font: inherit; }
   button { cursor: pointer; }
   button:disabled { cursor: default; }
+  .controls button, .controls select, .pair-tools button { min-height: 34px; border: 1px solid #bac9c0; border-radius: 5px; background: #fff; color: inherit; padding: 2px 8px; }
+  .controls button:disabled { opacity: .5; }
+  .action-line { margin: 8px 0 0; color: #143e34; font-weight: 700; }
+  .step-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; min-height: 40px; margin: 5px 0 8px; padding: 7px; background: #edf3ea; border-radius: 5px; }
+  .step-preview[hidden] { visibility: hidden; }
+  .step-preview > .art-button { width: 42px; height: 40px; }
+  .step-deltas, .resource-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .step-deltas { padding-left: 9px; border-left: 1px solid #bac9c0; }
+  .artwork { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .art-button { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; }
+  .art-button:focus-visible { outline: 2px solid #19a18c; outline-offset: 2px; }
+  .board-art { position: relative; aspect-ratio: 2250 / 1150; isolation: isolate; }
+  .board-art > .artwork { position: absolute; inset: 0; border-radius: 6px; }
+  .board-object { position: absolute; transform: translate(-50%, -50%); }
+  .board-object.source, .board-object.destination, .board-object.changed {
+    border-radius: 4px; outline: 2px solid var(--mark); box-shadow: 0 0 0 1px #233534, 0 0 5px 1px var(--mark); z-index: 1;
+  }
+  .board-object.source { --mark: #ffcd51; }
+  .board-object.destination { --mark: #37f0ce; }
+  .board-object.changed { --mark: #e1ffc2; }
+  .board-object.ghost { outline-style: dashed; }
+  .board-object.ghost .artwork { opacity: .36; }
+  .target-ring { display: block; width: 100%; height: 100%; background: #37f0ce36; pointer-events: none; }
+  .member-strip { display: flex; justify-content: center; height: 100%; }
+  .member-token { position: relative; min-width: 0; max-width: 38%; height: 100%; filter: drop-shadow(0 1px 1px #102a28); }
+  .member-token b { position: absolute; right: -2px; bottom: 0; background: #fff8e5; border-radius: 7px; font-size: clamp(7px, .8vw, 12px); line-height: 1; padding: 1px 2px; }
+  .board-key { display: flex; gap: 10px; flex-wrap: wrap; margin: 5px 0 8px; font-size: .82rem; color: #435045; }
+  .board-key span::before { content: ""; display: inline-block; width: .72em; height: .72em; margin-right: 4px; border: 2px solid; border-radius: 2px; }
+  .board-key .from::before { border-color: #ac7510; }
+  .board-key .to::before { border-color: #148a72; }
+  .visual-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .player-card { min-width: 0; border: 1px solid #d5dcd0; border-left: 4px solid var(--clan); border-radius: 5px; padding: 5px 7px; background: #f9faf7; }
+  .player-card.active { box-shadow: inset 0 0 0 1px #306d58; background: #eff5ed; }
+  .player-card[data-color=blue] { --clan: #417aa1; }
+  .player-card[data-color=red] { --clan: #9b4641; }
+  .player-card[data-color=green] { --clan: #48724e; }
+  .player-card[data-color=yellow] { --clan: #ad791e; }
+  .player-heading, .personal { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+  .player-heading > img { width: 23px; height: 23px; }
+  .player-assignment { flex: 1; min-width: 18px; overflow-wrap: anywhere; font-size: .78rem; color: #525f55; }
+  .player-score { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .resource-chip { display: inline-flex; gap: 2px; align-items: center; border: 1px solid #dce2d8; background: #fff; border-radius: 4px; padding: 1px 3px; font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .resource-chip img { width: 17px; height: 17px; }
+  .resource-chip.gain { color: #185e46; }
+  .resource-chip.spend { color: #92372a; }
+  .score-delta { font-size: .82rem; }
+  .personal { margin-top: 5px; }
+  .personal > .art-button { width: 38px; height: 45px; }
+  .domain-slot { display: inline-flex; gap: 2px; align-items: center; border: 1px solid #b8c3ba; border-radius: 4px; padding: 2px 4px; min-height: 25px; }
+  .domain-slot[data-color=red] { background: #fae8e0; }
+  .domain-slot[data-color=black] { background: #e4e7e6; }
+  .domain-slot[data-color=white] { background: #fff; }
+  .domain-slot .artwork { width: 23px; height: 23px; }
+  .domain-slot.target, .draft-option.target { outline: 2px solid #148a72; }
+  .draft-cards { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 8px; }
+  .draft-option { display: grid; grid-template-columns: repeat(2, 46px); gap: 3px; padding: 4px; border: 1px solid #d5dcd0; border-radius: 4px; text-align: center; }
+  .draft-option strong { grid-column: span 2; font-size: .8rem; }
+  .draft-option .art-button { height: 66px; }
+  .art-preview { border: 1px solid #819588; border-radius: 9px; padding: 14px; color: inherit; max-width: min(90vw, 760px); }
+  .art-preview::backdrop { background: #13261db0; }
+  .art-preview form { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+  .art-preview-content img { max-height: 72vh; width: min(68vw, 580px); height: auto; margin: auto; }
   .scroll { overflow: auto; }
   .history .scroll { max-height: 26rem; }
   table { width: 100%; border-collapse: collapse; }
@@ -26,11 +92,16 @@
   tr[aria-selected="true"] { background: #dcebe2; }
   tr[data-divergence] td:first-child { border-left: 3px solid #a4452c; }
   pre, code { white-space: pre-wrap; overflow-wrap: anywhere; }
-  @media (max-width: 1100px) { .games { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 1120px) { .games { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 450px) { .visual-players { grid-template-columns: minmax(0, 1fr); } }
 </style>
 <body>
 <h1>白鹭城 AI 对局回放</h1>
 <!-- REPLAYS -->
+<dialog id="art-preview" class="art-preview" aria-label="素材放大图">
+  <form method="dialog"><strong></strong><button type="submit">关闭</button></form>
+  <div class="art-preview-content"></div>
+</dialog>
 <script>
   const catalog = JSON.parse(document.querySelector("#catalog").textContent);
   const phases = ["起始选择", "放骰与结算", "轮末收益", "终局"];
@@ -71,7 +142,7 @@
     return panel;
   }
 
-  function renderBoard(target, frame, assignments) {
+  function renderBoard(target, frame, assignments, origin, focus, isAfter) {
     const state = frame.State;
     const meta = document.createElement("p");
     meta.className = "meta";
@@ -139,9 +210,18 @@
     const scores = table(["席位", "已得", "资源", "影响力", "城堡", "花园", "武士", "总分"],
       frame.Scores.map(score => [seat(score.player), score.earned, score.resources, score.influence,
         score.castle, score.garden, score.warrior, score.total]));
-    target.replaceChildren(meta, pending, table(["玩家", "总分", "库存", "家臣 / 园丁 / 武士", "行动卡", "灯笼"], players),
-      block("桥、槽位与公共牌", board), block("分项得分", scores), snapshot);
-    target.querySelector("details").open = true;
+    const legend = visual("div", "board-key");
+    if (focus.die) legend.append(visual("span", "from", "取骰位置"));
+    if (focus.slot >= 0 || focus.room >= 0 || focus.castle >= 0 || focus.garden >= 0 || focus.yard >= 0 || focus.claim)
+      legend.append(visual("span", "to", "行动目标"));
+    legend.append(visual("small", "", "点击卡牌或板块放大"));
+    const visualBoard = renderArtwork(state, origin.State, focus, isAfter);
+    const contents = [meta, pending];
+    if (state.phase === 0 && state.draftResources.some(Boolean)) contents.push(renderDraft(state, focus));
+    contents.push(visualBoard, legend, renderPlayerCards(state, frame, assignments, focus),
+      block("玩家、槽位与卡牌明细", board), block("分项得分", scores), snapshot);
+    board.prepend(table(["玩家", "总分", "库存", "家臣 / 园丁 / 武士", "行动卡", "灯笼"], players));
+    target.replaceChildren(...contents);
   }
 
   async function loadReplay(replay, view) {
@@ -150,7 +230,8 @@
     const response = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")));
     const frames = await response.json();
     const last = frames.length - 1;
-    const divergence = Number(replay.closest(".pair").dataset.divergence);
+    const pair = replay.closest(".pair");
+    const divergence = Number(pair.dataset.divergence);
     const initial = Math.min(Math.max(0, divergence), last);
     const assignments = JSON.parse(replay.dataset.assignments);
     view.innerHTML = `
@@ -160,7 +241,8 @@
         <button type="button" data-next>下一步</button>
         <label><input type="checkbox"> 查看行动后</label>
       </div>
-      <p class="meta" data-action></p>
+      <p class="action-line" data-action></p>
+      <div class="step-preview" data-preview></div>
       <div data-board></div>
       <details><summary>行动前的合法选项</summary><ul data-choices></ul></details>
       <div data-history></div>`;
@@ -169,6 +251,7 @@
     const prev = view.querySelector("[data-prev]");
     const next = view.querySelector("[data-next]");
     const action = view.querySelector("[data-action]");
+    const preview = view.querySelector("[data-preview]");
     const board = view.querySelector("[data-board]");
     const choices = view.querySelector("[data-choices]");
     const commandRows = [];
@@ -193,6 +276,8 @@
     function update() {
       const step = Number(select.value);
       const frame = frames[step];
+      const result = frames[Math.min(step + 1, last)];
+      const focus = describeStep(frame, result);
       prev.disabled = step === 0;
       next.disabled = step === last;
       after.disabled = step === last;
@@ -201,9 +286,11 @@
       if (selectedRow) selectedRow.setAttribute("aria-selected", "true");
       const turn = frame.Turn;
       action.textContent = turn
-        ? `${seat(turn.Seat)} · ${frame.Label} [${turn.Move}] · ${turn.PlannedContinuation ? "同一回合计划的后续动作" : `${turn.Iterations} 次迭代 · ${turn.Milliseconds.toFixed(1)} ms`}`
+        ? `第 ${step + 1} 步 · ${seat(turn.Seat)} · ${frame.Label} · ${after.checked ? "行动后" : "行动前"}`
         : "终局计分";
-      renderBoard(board, frames[after.checked && turn ? step + 1 : step], assignments);
+      action.title = turn ? `${turn.Move} · ${turn.PlannedContinuation ? "同一回合计划的后续动作" : `${turn.Iterations} 次迭代 · ${turn.Milliseconds.toFixed(1)} ms`}` : "";
+      renderStepPreview(preview, frame, result, focus);
+      renderBoard(board, after.checked && turn ? result : frame, assignments, frame, focus, after.checked && !!turn);
       choices.parentElement.hidden = !turn;
       choices.replaceChildren(...frame.Choices.map(choice => {
         const item = document.createElement("li");
@@ -212,15 +299,32 @@
         return item;
       }));
     }
-    function selectStep(step) {
+    function sync() {
+      if (pair.querySelector("[data-sync]").checked) {
+        pair.dispatchEvent(new CustomEvent("replay-frame", { detail: { replay, step: Number(select.value), after: after.checked } }));
+      }
+    }
+    function selectStep(step, notify = true) {
       select.value = step;
       update();
+      if (notify) sync();
     }
+    pair.addEventListener("replay-frame", ({ detail }) => {
+      if (detail.replay === replay) return;
+      after.checked = detail.after;
+      selectStep(Math.min(detail.step, last), false);
+    });
     prev.addEventListener("click", () => selectStep(Number(select.value) - 1));
     next.addEventListener("click", () => selectStep(Number(select.value) + 1));
-    select.addEventListener("change", update);
-    after.addEventListener("change", update);
-    selectStep(initial);
+    select.addEventListener("change", () => selectStep(Number(select.value)));
+    after.addEventListener("change", () => selectStep(Number(select.value)));
+    selectStep(initial, false);
+  }
+
+  for (const button of document.querySelectorAll("[data-open-both]")) {
+    button.addEventListener("click", () => {
+      for (const replay of button.closest(".pair").querySelectorAll(".replay")) replay.open = true;
+    });
   }
 
   for (const replay of document.querySelectorAll(".replay")) {

@@ -11,6 +11,8 @@ static class MatchTrace
 
     sealed record TraceFrame(State State, Score[] Scores, Choice[] Choices, Turn Turn, string Label,
         string[] Pending, string[][] Lanterns);
+    sealed record GardenArtwork(int Cost, int Points, string Effect, string Art);
+    sealed record ComparisonPresets(AiPreset First, AiPreset Second, AiPreset Other, Budget Budget);
 
     internal static int Write(string[] args)
     {
@@ -38,7 +40,10 @@ static class MatchTrace
                 html.Write(template[0]);
                 html.WriteLine($"<p>来源 <code>{Escape(Path.GetFileName(source))}</code> · {report.Comparisons.Sum(run => run.Pairs.Length)} 对对局</p>");
                 WriteCatalog(html);
+                WriteArtwork(html);
                 foreach (var run in report.Comparisons) WriteComparison(html, run);
+                using var boardReader = new StreamReader(typeof(MatchTrace).Assembly.GetManifestResourceStream("MatchTraceBoard.js")!);
+                html.WriteLine($"<script>{boardReader.ReadToEnd()}</script>");
                 html.Write(template[1]);
             }
             File.Move(temp, output, overwrite: true);
@@ -56,23 +61,62 @@ static class MatchTrace
         var catalog = new
         {
             Colors = Catalog.ColorNames,
+            DiceColors = Catalog.Colors,
+            PlayerColors = Catalog.PlayerColors,
             Resources = Enum.GetValues<Resource>().Select(Catalog.ResourceName),
             Rooms = Enumerable.Range(0, 7).Select(Rules.RoomName),
             Cards = Catalog.Cards.ToDictionary(entry => entry.Key, entry => entry.Value.rows.Select(Catalog.Describe)),
+            CardArt = Catalog.Cards.ToDictionary(entry => entry.Key, entry => entry.Value.Asset),
             Starting = Enumerable.Range(1, 9)
                 .ToDictionary(id => id, id => Catalog.Describe(Catalog.Starting(id))),
             Gardens = Enumerable.Range(1, Catalog.GardenCost.Length).ToDictionary(id => id,
-                id => new { Cost = Catalog.GardenCost[id - 1], Points = Catalog.GardenPoints[id - 1], Effect = Catalog.Describe(Catalog.Garden(id)) }),
+                id => new GardenArtwork(Catalog.GardenCost[id - 1], Catalog.GardenPoints[id - 1],
+                    Catalog.Describe(Catalog.Garden(id)), Catalog.GardenAsset(id))),
             Yards = Enumerable.Range(0, 16).Select(id => Catalog.Describe(Catalog.Yard(id))),
+            YardArt = Enumerable.Range(0, 16).Select(Catalog.YardAsset),
             Favors = Enumerable.Range(1, 9).ToDictionary(id => id, id => Catalog.Favors(id).Select(Catalog.Describe))
         };
         html.WriteLine($"<script type='application/json' id='catalog'>{JsonSerializer.Serialize(catalog, CompactJson)}</script>");
     }
 
+    static void WriteArtwork(TextWriter html)
+    {
+        const string components = "Bga/components/base/";
+        var png = Catalog.Cards.Values.Select(card => card.Asset)
+            .Concat(Enumerable.Range(1, 9).Select(Catalog.DaimyoAsset))
+            .Concat(Enumerable.Range(1, 10).Select(Catalog.GardenAsset))
+            .Concat(Enumerable.Range(0, 16).Select(Catalog.YardAsset))
+            .Concat(Enumerable.Range(1, 9).Select(id => $"Bga/cards/base/starting-resources/{id:00}-front"))
+            .Concat(Catalog.Colors.SelectMany(color => Enumerable.Range(1, 6).Select(face => $"{components}dice/{color}-{face}")))
+            .Concat(Catalog.PlayerColors.SelectMany(color => new[] { "courtier", "gardener", "warrior", "influence", "heron" }
+                .Select(family => $"{components}pieces/{family}-{color}")))
+            .Concat(new[] { "coin", "resource", "food", "pearl", "iron", "red", "black", "white" }
+                .Select(tile => $"{components}die-tiles/{tile}"))
+            .Concat(new[] { "food", "iron", "pearl", "coin", "seal", "vp", "action-passage-of-time", "resource" }
+                .Select(icon => $"{components}icons/{icon}"))
+            .Append("Bga/original/img/twc-round-marker");
+        var assets = png.Select(asset => (Asset: asset, Extension: ".png", Mime: "image/png"))
+            .Append(("Bga/original/img/twc-main-board", ".jpg", "image/jpeg"));
+        html.WriteLine("<script type='application/json' id='artwork'>{");
+        string separator = "";
+        foreach (var (asset, extension, mime) in assets)
+        {
+            Program.Stop.Token.ThrowIfCancellationRequested();
+            string path = Path.Combine(Program.Root, "assets", "Resources", asset + extension);
+            html.Write($"{separator}{JsonSerializer.Serialize(asset)}:\"data:{mime};base64,");
+            html.Write(Convert.ToBase64String(File.ReadAllBytes(path)));
+            html.Write('"');
+            separator = ",\n";
+        }
+        html.WriteLine("}</script>");
+    }
+
     static void WriteComparison(TextWriter html, Comparison run)
     {
-        html.WriteLine($"<section class='comparison'><h2>{Escape(run.NameA)} 对 {Escape(run.NameB)}</h2>");
-        var presets = new { First = run.A, Second = run.B, Other = run.Other, run.Budget };
+        string first = PresetName(run.NameA);
+        string second = PresetName(run.NameB);
+        html.WriteLine($"<section class='comparison'><h2 title='{Escape($"{run.NameA} 对 {run.NameB}")}'>{Escape(first)} 对 {Escape(second)}</h2>");
+        var presets = new ComparisonPresets(run.A, run.B, run.Other, run.Budget);
         html.WriteLine($"<details><summary>预设和搜索预算</summary><pre>{Escape(JsonSerializer.Serialize(presets, Program.Json))}</pre></details>");
         foreach (var pair in run.Pairs)
         {
@@ -81,12 +125,19 @@ static class MatchTrace
             string difference = divergence < 0 ? "两局行动相同" : $"首处分歧在第 {divergence + 1} 步";
             var plan = pair.Plan;
             html.WriteLine($"<details class='pair' data-seed='{plan.Seed}' data-divergence='{divergence}'><summary>种子 {plan.Seed} · {plan.Players} 人 · {difference}</summary>");
+            html.WriteLine("<div class='pair-tools'><button type='button' data-open-both>展开两局</button><label><input type='checkbox' data-sync> 同步步号和前后视图</label></div>");
             html.WriteLine("<div class='games'>");
-            WriteGame(html, plan, pair.Original, "原座对局", run.NameA, run.NameB);
-            WriteGame(html, plan, pair.Swapped, "换座对局", run.NameB, run.NameA);
+            WriteGame(html, plan, pair.Original, "原座对局", first, second);
+            WriteGame(html, plan, pair.Swapped, "换座对局", second, first);
             html.WriteLine("</div></details>");
         }
         html.WriteLine("</section>");
+    }
+
+    static string PresetName(string reference)
+    {
+        int slash = Math.Max(reference.LastIndexOf('/'), reference.LastIndexOf('\\'));
+        return reference[(slash + 1)..];
     }
 
     static int FirstDifference(Turn[] original, Turn[] swapped)
