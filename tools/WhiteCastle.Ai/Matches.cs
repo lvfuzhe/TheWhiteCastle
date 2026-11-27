@@ -250,7 +250,9 @@ static class Matches
         if (preset.Duel != (count==2)) throw new ArgumentException("Preset does not support "+count+" seats: "+preset.id);
         return preset;
     }
-    internal static void VerifyGame(MatchPlan plan,GameResult result)
+    internal static void VerifyGame(MatchPlan plan,GameResult result) => ReplayGame(plan,result);
+
+    internal static Rules ReplayGame(MatchPlan plan,GameResult result,Action<Rules,Turn> beforeMove = null)
     {
         var rules=Rules.NewGame(plan.Players,plan.Seed);
         foreach (var turn in result.Turns)
@@ -258,6 +260,7 @@ static class Matches
             Program.Stop.Token.ThrowIfCancellationRequested();
             if (turn.Seat!=rules.State.active || turn.Milliseconds<0 || !double.IsFinite(turn.Milliseconds) || turn.Iterations<0)
                 throw new InvalidDataException("Invalid match trace.");
+            beforeMove?.Invoke(rules,turn);
             rules.Apply(turn.Move);
         }
         var ranking=rules.Scores();
@@ -265,6 +268,7 @@ static class Matches
             !ranking.Select(score=>score.player).SequenceEqual(result.Ranking) ||
             !ranking.OrderBy(score=>score.player).Select(score=>score.total).SequenceEqual(result.Scores))
             throw new InvalidDataException("Scores or ranking do not match the recorded moves.");
+        return rules;
     }
     static void Finish(MatchReport report,string output)
     {

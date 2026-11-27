@@ -79,7 +79,7 @@ $cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 2. **搜索权重。** 脚本调用 `autotune run --mode strong --players 2 --no-apply`。每个周期只搜索一个参数组，默认优先选择当前基线和可比配置下试验覆盖最少的一组。贝叶斯优化用高斯过程和期望改进提出候选，用同一阶段的相同种子换座对比，并为各阶段使用独立种子。
 3. **整理报告并检查门槛。** 脚本调用 `autotune collect` 建立索引。`CandidateChanged` 表示是否有不同于基线的终测候选。`EligibleToApply` 表示该候选是否通过原调优报告的应用门槛。两项分别记录。
 4. **批量擂台。** 有终测候选时，用当前基线和候选做同种子换座擂台。没有终测候选时，脚本生成候选列表，等待人工选择。人工候选通过 `-SelectedReport` 和 `-CandidatePreset` 进入擂台阶段。
-5. **分歧诊断。** 脚本调用 `autotune diverge` 并保存擂台分歧 HTML。人工用配对种子打开 `autotune trace` 检查局面，再决定调权重、补样本或验证新特征。
+5. **分歧诊断。** 脚本调用 `autotune diverge` 生成完整回放 HTML。展开对应种子和对局即可检查首处分歧、后续行动和终局。
 
 ```powershell
 & $cycle -Mode strong -Players 2 -Jobs 4
@@ -109,36 +109,22 @@ dotnet run --project $aiProject -c Release -- apply $weightReport
 ```powershell
 $listPath = (Resolve-Path -LiteralPath (Read-Host '输入 candidate-list-*.json 的路径') -ErrorAction Stop).Path
 $list = Get-Content -LiteralPath $listPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-$property = $list.PSObject.Properties['Candidates']
-if ($null -eq $property -or $property.Value -isnot [array]) {
-    throw "文件缺少 Candidates 数组。请选择 candidate-list-*.json。当前文件为 $listPath"
-}
-$candidates = $property.Value
-if ($candidates.Count -eq 0) { throw "候选列表为空。当前文件为 $listPath" }
-$id = 0
-if (-not [int]::TryParse((Read-Host '输入表中的候选 Id'), [ref]$id)) { throw '请输入整数候选 Id' }
-$selected = @($candidates | Where-Object { $_.Id -eq $id })
-if ($selected.Count -ne 1) {
-    throw "候选 Id $id 未唯一匹配。当前列表的 Id 为 $($candidates.Id -join ', ')"
-}
-$report = [string]$list.Report
-if ($null -eq $selected[0].Preset -or [string]::IsNullOrWhiteSpace($report)) {
-    throw "候选列表缺少 Preset 或 Report。当前文件为 $listPath"
-}
-$report = (Resolve-Path -LiteralPath $report -ErrorAction Stop).Path
+if ($null -eq $list.Candidates) { throw "请选择 candidate-list-*.json。当前文件为 $listPath" }
+$id = [int]::Parse((Read-Host '输入表中的候选 Id'))
+$selected = $list.Candidates | Where-Object Id -eq $id | Select-Object -First 1
+if ($null -eq $selected) { throw "找不到候选 Id $id。列表中的 Id 为 $($list.Candidates.Id -join ', ')" }
 $candidate = Join-Path (Split-Path -Parent $listPath) "candidate-$id.json"
-$selected[0].Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidate -Encoding UTF8 -ErrorAction Stop
-& $cycle -SelectedReport $report -CandidatePreset $candidate -Pairs 96 -Iterations 3200 -Milliseconds 5000
+$selected.Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidate -Encoding UTF8 -ErrorAction Stop
+& $cycle -SelectedReport $list.Report -CandidatePreset $candidate -Pairs 96 -Iterations 3200 -Milliseconds 5000
 ```
 
 ### 查看分歧局面
 
-从 `.divergence.html` 或擂台 JSON 选一对对局。`--seed` 使用该配对的对局种子，报告顶部的起始种子只用于生成整批配对。追踪使用报告保存的预设、预算或动作记录，展示首个不同动作和对应的盘面。含墙面、地图等规则变体的项目从配对记录恢复变体。追踪报告默认写入 `Logs/ai-diagnostics/`。
+选择擂台 JSON，脚本按记录回放全部种子的原座与换座对局，并在 JSON 同目录生成一个 `.trace.html`。在浏览器中展开种子，再展开任一对局。默认定位到首处分歧，可以用下拉框或完整行动记录跳到任意一步，切换行动前后的局面，并查看合法选项、分项得分和完整状态 JSON。行动一致的对局也会列出，从开局开始查看。
 
 ```powershell
 $arenaReport = Read-Host '输入擂台报告 JSON 路径'
-$pairSeed = [int](Read-Host '输入选中配对的对局种子')
-dotnet run --project $aiProject -c Release -- autotune trace --report $arenaReport --seed $pairSeed
+dotnet run --project $aiProject -c Release -- autotune trace --report $arenaReport
 ```
 
 ### 人工分歧诊断与特征验证

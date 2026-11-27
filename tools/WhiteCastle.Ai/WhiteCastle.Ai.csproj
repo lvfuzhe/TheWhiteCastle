@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../assets/Scripts/Rules/*.cs" />
     <Compile Include="../../assets/Scripts/AI/*.cs" />
+    <EmbeddedResource Include="MatchTrace.html" LogicalName="MatchTrace.html" />
   </ItemGroup>
 </Project>
