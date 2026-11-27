@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace WhiteCastle
@@ -13,6 +14,8 @@ namespace WhiteCastle
         readonly Rules rules;
         readonly AiPreset preset;
         readonly Score scratch = new Score();
+        readonly List<Choice> tradeChoices = new List<Choice>();
+        readonly HashSet<string> choicesBeforeTrade = new HashSet<string>(StringComparer.Ordinal);
         readonly double[] position;
         State S => rules.State;
 
@@ -53,9 +56,20 @@ namespace WhiteCastle
             }
             else if (move.Is("trade"))
             {
-                gain = Unit(p,(Resource)a) - (a == 3 ? 1 : 2)*Unit(p,Resource.Seal);
-                if (a == 3 && p.Get(Resource.Coin) == 0) opportunity = .55;
-                if (a == 2 && p.Get(Resource.Pearl) == 1 && Count(p.courtiers) > 0) opportunity = .75;
+                var resource = (Resource)a;
+                int sealCost = resource == Resource.Coin ? 1 : 2;
+                gain = Unit(p,resource) - sealCost*Unit(p,Resource.Seal);
+                if (resource == Resource.Coin && p.Get(Resource.Coin) == 0) opportunity = .55;
+                if (resource == Resource.Pearl && p.Get(Resource.Pearl) == 1 && Count(p.courtiers) > 0) opportunity = .75;
+                if (task == null && resource == Resource.Coin && S.phase == Phase.Playing && !S.placed)
+                    opportunity = Math.Max(opportunity, PlacementTradeOpportunity(p));
+                else if (task?.kind == "gain" && task.arg == (int)Resource.Seal)
+                {
+                    int overflow = Math.Max(0, p.Get(Resource.Seal) + task.amount - Rules.SealLimit);
+                    gain += Math.Min(sealCost, overflow) * Unit(p,Resource.Seal);
+                }
+                else if (task != null && task.kind != "gain" && task.kind != "influence")
+                    opportunity = Math.Max(opportunity, TaskTradeOpportunity(p, task, resource, sealCost));
                 risk = p.Get(Resource.Influence) >= 5 && p.Get(Resource.Influence) < Rules.LastInfluenceSpace ? .4 : .1;
             }
             else if (move.Is("climb"))
@@ -123,6 +137,68 @@ namespace WhiteCastle
                     move.Id == "principal:gardener" ? "gardener" : "warrior",p);
             return weights.immediate*gain + weights.opportunity*opportunity -
                 weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast + opponent;
+        }
+
+        double PlacementTradeOpportunity(Player player)
+        {
+            int coins = player.Get(Resource.Coin);
+            int seals = player.Get(Resource.Seal);
+            Span<double> best = stackalloc double[seals + 1];
+            best.Fill(double.NegativeInfinity);
+            double coinValue = Unit(player, Resource.Coin);
+            double lantern = Lantern(player);
+            foreach (var die in rules.Ends())
+            {
+                double lanternValue = rules.IsLow(die) ? lantern : 0;
+                foreach (var space in S.spaces)
+                {
+                    int difference = rules.Difference(die, space);
+                    int needed = Math.Max(0, -difference - coins);
+                    if (needed > seals || !rules.CanPlace(die, space, coins + needed)) continue;
+                    double value = difference * coinValue + Destination(player, die.color, space.id) + lanternValue;
+                    best[needed] = Math.Max(best[needed], value);
+                }
+            }
+            // Compare with placing immediately and discount multi-exchange paths.
+            double opportunity = 0;
+            if (double.IsNegativeInfinity(best[0])) return opportunity;
+            for (int needed = 1; needed <= seals; needed++)
+                opportunity = Math.Max(opportunity, (best[needed] - best[0]) / needed);
+            return opportunity;
+        }
+
+        double TaskTradeOpportunity(Player player, Effect task, Resource resource, int sealCost)
+        {
+            rules.FillTaskChoices(tradeChoices, task);
+            choicesBeforeTrade.Clear();
+            double bestBefore = double.NegativeInfinity;
+            foreach (var choice in tradeChoices)
+            {
+                choicesBeforeTrade.Add(choice.id);
+                bestBefore = Math.Max(bestBefore, MoveValue(new CastleMove(choice)));
+            }
+            if (double.IsNegativeInfinity(bestBefore)) return 0;
+
+            int seals = player.Get(Resource.Seal);
+            int amount = player.Get(resource);
+            player.resources[(int)Resource.Seal] = seals - sealCost;
+            player.resources[(int)resource] = amount + 1;
+            try
+            {
+                rules.FillTaskChoices(tradeChoices, task);
+                double improvement = 0;
+                foreach (var choice in tradeChoices)
+                {
+                    if (choicesBeforeTrade.Contains(choice.id)) continue;
+                    improvement = Math.Max(improvement, MoveValue(new CastleMove(choice)) - bestBefore);
+                }
+                return improvement;
+            }
+            finally
+            {
+                player.resources[(int)Resource.Seal] = seals;
+                player.resources[(int)resource] = amount;
+            }
         }
 
         public void Evaluate(double[] utilities)

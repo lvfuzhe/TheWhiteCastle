@@ -26,6 +26,7 @@ static class Checks
         CheckStatistics();
         CheckMixedRewardTuning();
         CheckTurnPlans();
+        CheckActionMaskAndTrades();
         VerifyRoundWeights();
         VerifyWarriorWeights();
         int movesChecked=0, rolls=0, draws=0;
@@ -133,6 +134,92 @@ static class Checks
         MeasureCopy(benchmark);
         Console.WriteLine($"PASS check: {movesChecked} legal/transition checks, {rolls} repeatable rolls, {draws} repeatable refills, "+
             "2/3/4 seats, fixed opening rolls, old-save migration, hidden-order invariance, score tiebreak, cancellation and MCTS.");
+    }
+
+    static void CheckActionMaskAndTrades()
+    {
+        var rules = Rules.NewGame(2,75);
+        var state = rules.State;
+        state.phase = Phase.Playing;
+        state.active = 1;
+        var player = rules.Current;
+        player.resources[(int)Resource.Coin] = 7;
+        player.resources[(int)Resource.Seal] = 2;
+        player.resources[(int)Resource.Food] = 7;
+        player.actionCard = 301;
+        var red = state.bridge.Where(die => die.color == (int)DieColor.Red).OrderBy(die => die.id).ToArray();
+        foreach (var die in red) die.value = 1;
+        var weak = Program.Current("weak-2p");
+        var search = new CastleSearch(weak,2);
+        var mask = new bool[CastleMove.IndexedActionCount];
+        search.Capture(state);
+        search.WriteActionMask(mask);
+        Require(mask[7] && mask[18] && mask[8] && mask[19] &&
+            mask[66] && !mask[67] && mask[68] && mask[69],
+            "Equal dice, actor-relative slots or capped resource trades were encoded incorrectly.");
+
+        var survivor = red[^1];
+        state.spaces[7].dice.AddRange(state.bridge.Where(die => die != survivor));
+        state.bridge.RemoveAll(die => die != survivor);
+        state.rightBridgeMask = 1;
+        player.resources[(int)Resource.Food] = 0;
+        player.resources[(int)Resource.Coin] = 0;
+        state.rooms[0] = 105;
+        state.roomColors[0] = 0; state.roomColors[1] = 0; state.roomColors[2] = 1;
+        player.lantern.Add(Catalog.Gain(Resource.Point,8));
+        var simulation = new CastleSimulation(2,weak);
+        var coin = new CastleMove("trade:3");
+        simulation.State.CopyFrom(state);
+        double twoSeals = simulation.MoveValue(coin);
+        simulation.State.players[state.active].resources[(int)Resource.Seal] = 1;
+        Require(twoSeals > simulation.MoveValue(coin),"The exchange heuristic missed a two-coin placement gap.");
+        search.Capture(state);
+        search.WriteActionMask(mask);
+        Require(!mask[7] && mask[18] && !mask[11] && mask[66],
+            "The lone right die or the unaffordable placement was mapped incorrectly.");
+        Require(search.TryFindMove(72,out var firstExchange,iterations:0,milliseconds:0) &&
+            firstExchange.ActionIndex == 66, "The search did not prioritize the first of two exchanges.");
+        rules.Apply(coin.Id);
+        search.Capture(state);
+        search.WriteActionMask(mask);
+        Require(!mask[11] && mask[66], "One exchange incorrectly paid a two-coin cost.");
+        rules.Apply(coin.Id);
+        search.Capture(state);
+        search.WriteActionMask(mask);
+        Require(mask[11] && !mask[66] && !state.placed && state.active == 1,
+            "Consecutive exchanges did not unlock placement in the same turn.");
+
+        state.placed = true;
+        player.resources[(int)Resource.Seal] = 2;
+        player.courtiers[0] = 1;
+        player.courtiers[1] = 2;
+        state.tasks.Add(Catalog.Do("warrior"));
+        simulation.State.CopyFrom(state);
+        var iron = new CastleMove("trade:1");
+        string beforeTrade = Encode(simulation.State);
+        double withTask = simulation.MoveValue(iron);
+        Require(beforeTrade == Encode(simulation.State),"Exchange estimation mutated the simulated position.");
+        simulation.State.tasks.Clear();
+        Require(withTask > simulation.MoveValue(iron) && rules.Choices().All(choice => !choice.id.StartsWith("yard:")),
+            "The exchange heuristic missed an unaffordable warrior deployment.");
+        rules.Apply(iron.Id);
+        Require(state.tasks[0].kind == "warrior" && rules.Choices().Any(choice => choice.id == "yard:0"),
+            "An exchange consumed the active task or failed to unlock deployment.");
+
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Gain(Resource.Seal));
+        player.resources[(int)Resource.Seal] = Rules.SealLimit;
+        search.Capture(state);
+        search.WriteActionMask(mask);
+        Require(!mask.Take(CastleMove.PlacementActionCount).Any(legal => legal) && mask[66],
+            "Follow-up phases exposed placement actions or hid a legal exchange.");
+        Require(search.TryFindMove(72,out var trade,iterations:0,milliseconds:0) && trade.Id == coin.Id,
+            "The exchange heuristic failed to make room for a seal reward.");
+        rules.Apply(trade.Id);
+        Require(state.tasks.Count == 0 && player.Get(Resource.Seal) == Rules.SealLimit &&
+            rules.Choices().Any(choice => choice.id == "confirm") && rules.Choices().Any(choice => choice.id == coin.Id),
+            "Making room did not settle the seals automatically or preserve exchanges before confirmation.");
+        Console.WriteLine("PASS action mask and trades: equal dice, lone endpoint, consecutive exchanges, deployment and seal overflow.");
     }
 
     static void VerifyLegacyDice()

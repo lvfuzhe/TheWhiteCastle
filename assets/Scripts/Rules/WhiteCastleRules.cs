@@ -12,7 +12,7 @@ namespace WhiteCastle
         public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
         public const int LastInfluenceSpace = 20;
-        const int SealLimit = 5;
+        internal const int SealLimit = 5;
         List<(int player, Resource resource, int amount)> resourceChanges;
 
         public Rules(State state, bool resume = false)
@@ -162,7 +162,9 @@ namespace WhiteCastle
                 (dice.Length > 1 || !State.SingleBridgeDieOnRight(die.color));
         }
         public int Difference(Die die,Space space) { return die.value-(space.id==7 || space.dice.Count==0?space.value:space.dice[space.dice.Count-1].value); }
-        public bool CanPlace(Die die,Space space)
+        public bool CanPlace(Die die,Space space) => CanPlace(die,space,Current.Get(Resource.Coin));
+
+        internal bool CanPlace(Die die,Space space,int coins)
         {
             if(space.owner>=0 && (space.owner!=State.active || (space.id-8)%3!=die.color)) return false;
             if(space.id!=7 && space.dice.Count >= (space.owner>=0 || State.players.Length==2?1:2)) return false;
@@ -171,7 +173,7 @@ namespace WhiteCastle
                 int start=space.id<3?space.id*3:9+(space.id-3)*2;
                 if(State.rooms[space.id]==0 || !State.roomColors.Skip(start).Take(space.id<3?3:2).Contains(die.color)) return false;
             }
-            return Current.Get(Resource.Coin)+Difference(die,space)>=0;
+            return Difference(die,space)>=-coins;
         }
         public List<Choice> Choices()
         {
@@ -184,7 +186,7 @@ namespace WhiteCastle
             options.Clear();
             var s=State;var p=Current;
             if(s.phase==Phase.Finished) return;
-            if(s.tasks.Count>0) AddTaskChoices(options,s.tasks[0]);
+            if(s.tasks.Count>0) FillTaskChoices(options,s.tasks[0]);
             else if(s.phase==Phase.Draft)
             {
                 if(s.placed) options.Add(new Choice("confirm","确定起始选择"));
@@ -196,12 +198,17 @@ namespace WhiteCastle
             {
                 if(!s.placed)
                 {
-                    foreach(var die in Ends()) foreach(var space in s.spaces) if(CanPlace(die,space))
+                    foreach(var die in Ends())
                     {
-                        int diff=Difference(die,space);
-                        options.Add(new Choice("place:"+die.id+":"+space.id,Catalog.ColorNames[die.color]+" "+die.value+" → "+space.name+
-                            (diff==0?"":diff>0?" · 钱币 +"+diff:" · 支付 "+(-diff)+" 钱币")+(IsLow(die)?" · 灯笼":""),
-                            "Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,space.id));
+                        bool left=IsLow(die);
+                        foreach(var space in s.spaces) if(CanPlace(die,space))
+                        {
+                            int diff=Difference(die,space);
+                            options.Add(new Choice("place:"+die.id+":"+space.id,Catalog.ColorNames[die.color]+" "+die.value+" → "+space.name+
+                                (diff==0?"":diff>0?" · 钱币 +"+diff:" · 支付 "+(-diff)+" 钱币")+(left?" · 灯笼":""),
+                                "Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,space.id)
+                            { bridgeEndpoint=2*die.color+(left?0:1) });
+                        }
                     }
                 }
                 else options.Add(new Choice("confirm","确定本回合"));
@@ -213,8 +220,9 @@ namespace WhiteCastle
                 options.Add(new Choice("trade:"+i,"2 大名印 → 1 "+Catalog.ResourceName((Resource)i)));
         }
 
-        void AddTaskChoices(List<Choice> options,Effect task)
+        internal void FillTaskChoices(List<Choice> options,Effect task)
         {
+            options.Clear();
             var p=Current;var s=State;
             Action<string,string,string,int> add=(id,label,asset,target)=>options.Add(new Choice(id,label,asset,target));
             switch(task.kind)

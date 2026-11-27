@@ -258,6 +258,7 @@ namespace WhiteCastle
     {
         public string id, label, asset;
         public int target = -1;
+        internal int bridgeEndpoint = -1;
         public Choice(string id, string label, string asset = null, int target = -1)
         { this.id = id; this.label = label; this.asset = asset; this.target = target; }
     }

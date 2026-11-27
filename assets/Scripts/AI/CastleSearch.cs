@@ -7,9 +7,15 @@ namespace WhiteCastle
 {
     public readonly struct CastleMove : IEquatable<CastleMove>
     {
+        const int PlacementSlots = 11;
+        public const int PlacementActionCount = 6 * PlacementSlots;
+        public const int IndexedActionCount = PlacementActionCount + 4;
+
         public readonly string Id;
         readonly int first, second, third, length;
-        public CastleMove(string id)
+        readonly int indexPlusOne;
+
+        public CastleMove(string id) : this()
         {
             Id = id;
             length = id.IndexOf(':');
@@ -18,7 +24,18 @@ namespace WhiteCastle
             first = Read(id, ref next);
             second = Read(id, ref next);
             third = Read(id, ref next);
+            indexPlusOne = Is("trade") ? PlacementActionCount + (first == (int)Resource.Coin ? 1 : first + 2) : 0;
         }
+
+        internal CastleMove(Choice choice) : this(choice.id)
+        {
+            if (choice.bridgeEndpoint < 0) return;
+            int slot = choice.target < 8 ? choice.target : 8 + (choice.target - 8) % 3;
+            indexPlusOne = choice.bridgeEndpoint * PlacementSlots + slot + 1;
+        }
+
+        // Follow-up choices other than trades use their rule command IDs.
+        public int ActionIndex => indexPlusOne - 1;
         static int Read(string id, ref int index)
         {
             if (index == id.Length) return -1;
@@ -73,6 +90,21 @@ namespace WhiteCastle
         }
 
         public int CompletedIterations { get; private set; }
+
+        // Call on the owner thread after Capture, outside a running search.
+        public void WriteActionMask(Span<bool> mask)
+        {
+            if (mask.Length != CastleMove.IndexedActionCount)
+                throw new ArgumentException("The action mask must have 70 entries.", nameof(mask));
+            mask.Clear();
+            if (snapshot.IsTerminal || snapshot.IsChance) return;
+            int count = snapshot.WriteMoves(forcedMoves);
+            for (int i = 0; i < count; i++)
+            {
+                int index = forcedMoves[i].ActionIndex;
+                if (index >= 0) mask[index] = true;
+            }
+        }
 
         public void PlanTurn(int seed, List<CastleMove> plan, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null)
@@ -149,7 +181,7 @@ namespace WhiteCastle
         {
             rules.FillChoices(choices);
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
-            for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i].id);
+            for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);
             return choices.Count;
         }
         public void Apply(CastleMove move) => rules.ApplySimulation(move.Id, !preset.Omniscient);
