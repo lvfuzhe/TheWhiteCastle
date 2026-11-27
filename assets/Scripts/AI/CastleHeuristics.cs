@@ -10,7 +10,6 @@ namespace WhiteCastle
         static readonly Effect[] Gardens = Enumerable.Range(1,10).Select(Catalog.Garden).ToArray();
         static readonly Effect[] Yards = Enumerable.Range(0,16).Select(Catalog.Yard).ToArray();
         static readonly Effect[][] Favors = Enumerable.Range(1,9).Select(Catalog.Favors).ToArray();
-        static readonly Resource[] Well = { Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron };
         readonly Rules rules;
         readonly AiPreset preset;
         readonly Score scratch = new Score();
@@ -157,8 +156,9 @@ namespace WhiteCastle
 
         double PlacementGain(Player player, Die die, Space space, int coins)
         {
-            double gain = coins*Unit(player,Resource.Coin) + Destination(player,die.color,space.id);
-            if (rules.IsLow(die)) gain += Lantern(player);
+            bool left = rules.IsLow(die);
+            double gain = coins*Unit(player,Resource.Coin) + Destination(player,die.color,space.id,coins,left);
+            if (left) gain += Lantern(player);
             return gain;
         }
 
@@ -192,13 +192,15 @@ namespace WhiteCastle
             double lantern = Lantern(player);
             foreach (var die in rules.Ends())
             {
-                double lanternValue = rules.IsLow(die) ? lantern : 0;
+                bool left = rules.IsLow(die);
+                double lanternValue = left ? lantern : 0;
                 foreach (var space in S.spaces)
                 {
                     int difference = rules.Difference(die, space);
                     int needed = Math.Max(0, -difference - coins);
                     if (needed > seals || !rules.CanPlace(die, space, coins + needed)) continue;
-                    double value = difference * coinValue + Destination(player, die.color, space.id) + lanternValue;
+                    double value = difference * coinValue + lanternValue +
+                        Destination(player, die.color, space.id, needed + difference, left, needed);
                     best[needed] = Math.Max(best[needed], value);
                 }
             }
@@ -396,7 +398,7 @@ namespace WhiteCastle
             return best*.3;
         }
 
-        double Destination(Player p, int color, int space)
+        double Destination(Player p, int color, int space, int coins = 0, bool left = false, int sealsSpent = 0)
         {
             if (space < 5)
             {
@@ -409,7 +411,7 @@ namespace WhiteCastle
                 return sum;
             }
             if (space < 7) return Math.Max(Principal("courtier",p), Principal(space == 5 ? "gardener" : "warrior",p));
-            if (space == 7) return WellValue(p);
+            if (space == 7) return WellValue(p, coins, left, sealsSpent);
             int[] members = color == 0 ? p.courtiers : color == 1 ? p.gardeners : p.warriors;
             double result = (1 + Math.Min(2,Count(members)))*Unit(p,(Resource)color);
             if (p.actionCard != 0)
@@ -430,8 +432,7 @@ namespace WhiteCastle
                     var resource = (Resource)effect.arg;
                     if (resource == Resource.Influence) return Influence(p.Get(resource),effect.amount);
                     if (resource == Resource.Any) return effect.amount*.72;
-                    int cap = resource <= Resource.Pearl ? 7 : resource == Resource.Seal ? 5 : int.MaxValue;
-                    return Math.Min(effect.amount,cap-p.Get(resource))*Unit(p,resource);
+                    return Math.Min(effect.amount,Rules.ResourceLimit(resource)-p.Get(resource))*Unit(p,resource);
                 case "pay":
                     return p.resources[effect.arg] < effect.amount ? 0 :
                         Math.Max(0,Reward(effect.children[0],p)-effect.amount*Unit(p,(Resource)effect.arg));
@@ -482,12 +483,52 @@ namespace WhiteCastle
             foreach (var effect in p.lantern) value += Reward(effect,p);
             return value;
         }
-        double WellValue(Player p) => Unit(p,Resource.Seal) + Unit(p,Well[S.well[0]]) + Unit(p,Well[S.well[1]]);
-        static double Unit(Player p, Resource r)
+        double WellValue(Player player, int coins = 0, bool left = false, int sealsSpent = 0)
+        {
+            Span<int> stock = stackalloc int[(int)Resource.Seal + 1];
+            player.resources.AsSpan(0, stock.Length).CopyTo(stock);
+            stock[(int)Resource.Coin] += coins;
+            stock[(int)Resource.Seal] -= sealsSpent;
+            if (left)
+                foreach (var effect in player.lantern)
+                    if (effect.kind == "gain" && effect.arg <= (int)Resource.Seal)
+                        stock[effect.arg] = Math.Min(Rules.ResourceLimit((Resource)effect.arg), stock[effect.arg] + effect.amount);
+
+            // The well's fixed rewards settle before any choice of food, iron or pearl.
+            double value = CreditWellUnit(stock, Resource.Seal);
+            int choices = 0;
+            for (int slot = 0; slot < S.well.Length; slot++)
+            {
+                Resource resource = rules.WellTileResource(slot);
+                if (resource == Resource.Any) choices++;
+                else value += CreditWellUnit(stock, resource);
+            }
+            for (int choice = 0; choice < choices; choice++)
+            {
+                int best = -1;
+                for (int index = (int)Resource.Food; index <= (int)Resource.Pearl; index++)
+                    if (stock[index] < Rules.ResourceLimit((Resource)index) && (best < 0 || stock[index] < stock[best]))
+                        best = index;
+                if (best < 0) break;
+                value += CreditWellUnit(stock, (Resource)best);
+            }
+            return value;
+        }
+
+        static double CreditWellUnit(Span<int> stock, Resource resource)
+        {
+            int index = (int)resource;
+            int amount = stock[index];
+            if (amount >= Rules.ResourceLimit(resource)) return 0;
+            stock[index] = amount + 1;
+            return Unit(resource, amount);
+        }
+
+        static double Unit(Player p, Resource r) => Unit(r, r == Resource.Any ? 0 : p.Get(r));
+        static double Unit(Resource r, int amount)
         {
             if (r == Resource.Point) return 1;
             if (r == Resource.Any) return .75;
-            int amount = p.Get(r);
             if (r == Resource.Coin) return amount < 4 ? .67 : amount < 8 ? .38 : .18;
             if (r == Resource.Seal) return amount < 3 ? .73 : .44;
             return amount < 3 ? .85 : amount < 6 ? .64 : .36;

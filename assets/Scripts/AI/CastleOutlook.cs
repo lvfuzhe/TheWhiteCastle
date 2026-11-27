@@ -202,7 +202,7 @@ namespace WhiteCastle
             {
                 if (!rules.CanPlaceFor(die,space,seat,coins)) continue;
                 int net = rules.Difference(die,space);
-                choices.Include(space.id, net*unit + (left ? lantern : 0) + Destination(player,die.color,space.id),
+                choices.Include(space.id, net*unit + (left ? lantern : 0) + Destination(player,die.color,space.id,net,left),
                     Math.Max(0,-net));
             }
         }

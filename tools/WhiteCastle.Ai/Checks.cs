@@ -29,6 +29,7 @@ static class Checks
         CheckActionMaskAndTrades();
         CheckExchangeDeferral();
         CheckSealRetention();
+        CheckWellRewards();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
@@ -471,6 +472,55 @@ static class Checks
         table.Evaluate(tableUtilities);
         Require(tableUtilities.SequenceEqual(new[]{-.25,-.25,.25,-.25}),
             "Only the champion should earn a win reward when the whole table ties on points.");
+    }
+
+    static void CheckWellRewards()
+    {
+        var initial = Rules.NewGame(2,75).State;
+        initial.phase = Phase.Playing;
+        foreach (var seatPlayer in initial.players) seatPlayer.actionCard = 301;
+        var rules = Rules.ForSimulation(2);
+        rules.State.CopyFrom(initial);
+        var state = rules.State;
+        var player = rules.Current;
+        var scoring = new CastleHeuristics(rules, Program.Current("strong-2p"), 2);
+        var right = rules.Ends().Where(die => !rules.IsLow(die)).OrderByDescending(die => die.value).First();
+        var left = rules.Ends().First(rules.IsLow);
+        var rightWell = new CastleMove($"place:{right.id}:7");
+        var leftWell = new CastleMove($"place:{left.id}:7");
+
+        player.resources[(int)Resource.Food] = 7;
+        player.resources[(int)Resource.Iron] = 7;
+        player.resources[(int)Resource.Pearl] = 7;
+        player.resources[(int)Resource.Coin] = 8;
+        player.resources[(int)Resource.Seal] = Rules.SealLimit;
+        state.well = new[]{4,4};
+        scoring.MoveValue(rightWell, out double full);
+        Require(full > 0 && Math.Abs(full - (right.value - 1)*.18) < 1e-9,
+            "Overflow must not earn well value, and placement coins must retain their value.");
+
+        player.resources[(int)Resource.Iron] = 6;
+        scoring.MoveValue(rightWell, out double oneIron);
+        Require(Math.Abs(oneIron - full - .36) < 1e-9,
+            "Two iron tiles cannot both use the last space in stock.");
+        state.well = new[]{1,4};
+        scoring.MoveValue(rightWell, out double optional);
+        Require(optional == oneIron, "A flexible tile cannot use space filled by a fixed reward.");
+
+        int seat = state.active;
+        player.lantern.Add(Catalog.Gain(Resource.Iron));
+        scoring.MoveValue(leftWell, out double withLantern);
+        Require(Math.Abs(withLantern - (left.value - 1)*.18 - .36) < 1e-9,
+            "The well cannot earn iron already granted by the lantern.");
+        int coins = player.Get(Resource.Coin);
+        rules.ApplySimulation(leftWell.Id, stopAtChance:true);
+        Require(state.players[seat].Get(Resource.Iron) == 7 && state.tasks[0].arg == (int)Resource.Seal,
+            "The rules must still settle the lantern and offer the seal reward.");
+        rules.ApplySimulation("trade:3", stopAtChance:true);
+        Require(state.players[seat].Get(Resource.Seal) == Rules.SealLimit &&
+            state.players[seat].Get(Resource.Coin) == coins + left.value,
+            "The search must still be able to recover a seal through an exchange.");
+        Console.WriteLine("PASS well rewards: caps, shared inventory space, lantern order and legal seal exchange.");
     }
 
     static void CheckEvaluationFeatures()

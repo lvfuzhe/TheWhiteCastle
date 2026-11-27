@@ -13,6 +13,7 @@ namespace WhiteCastle
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
         public const int LastInfluenceSpace = 20;
         internal const int SealLimit = 5;
+        static readonly Resource[] WellTileResources = { Resource.Coin, Resource.Any, Resource.Food, Resource.Pearl, Resource.Iron };
         List<(int player, Resource resource, int amount)> resourceChanges;
 
         public Rules(State state, bool resume = false)
@@ -613,10 +614,8 @@ namespace WhiteCastle
         public static string RoomName(int room) { return room==0?"城门":room==6?"大名房间":room<=3?"一层房间 "+room:"二层房间 "+(room-3); }
         public static int YardCost(int yard) { return yard==0?1:yard==1?3:5; }
         public static int InfluenceCrossingCost(int position) { return position==5?1:position==10?2:position==14?3:0; }
-        Effect WellTile(int i)
-        {
-            return Catalog.Gain(new[]{Resource.Coin,Resource.Any,Resource.Food,Resource.Pearl,Resource.Iron}[State.well[i]]);
-        }
+        internal Resource WellTileResource(int slot) => WellTileResources[State.well[slot]];
+        Effect WellTile(int slot) => Catalog.Gain(WellTileResource(slot));
         Effect DomainReward(int color)
         {
             var player = Current;
@@ -636,11 +635,14 @@ namespace WhiteCastle
         void Gain(Resource resource, int amount) => ChangeResource(resource, amount);
         void Spend(Resource resource, int amount) => ChangeResource(resource, -amount);
 
+        internal static int ResourceLimit(Resource resource) =>
+            resource <= Resource.Pearl ? 7 : resource == Resource.Seal ? SealLimit :
+            resource == Resource.Influence ? LastInfluenceSpace : int.MaxValue;
+
         void ChangeResource(Resource r,int amount)
         {
-            int cap=r<=Resource.Pearl?7:r==Resource.Seal?SealLimit:r==Resource.Influence?LastInfluenceSpace:int.MaxValue;
             int previous = Current.Get(r);
-            int value = Math.Min(cap, previous + amount);
+            int value = Math.Min(ResourceLimit(r), previous + amount);
             Current.resources[(int)r] = value;
             if (r <= Resource.Point && value != previous)
                 resourceChanges?.Add((State.active, r, value - previous));
