@@ -83,8 +83,14 @@ namespace WhiteCastle
                 gain = Rules.CourtierPoints(b) - Rules.CourtierPoints(p.courtiers[a]) -
                     (levels == 1 ? 2 : 5)*Unit(p,Resource.Pearl);
                 if (p.courtiers[a] == 0) gain += (1+weights.warrior*(1-weights.warriorPotential))*WarriorMultiplier(p);
-                opportunity = b == 6 ? Lantern(p) + (move.Third < 0 ? 0 : Reward(Favors[S.daimyo-1][move.Third],p))
-                    : .9 + .4*Reward(Catalog.Cards[S.rooms[b-1]].rows[0], p);
+                if (b == 6) opportunity = Lantern(p) + (move.Third < 0 ? 0 : Reward(Favors[S.daimyo-1][move.Third],p));
+                else
+                {
+                    var card = Catalog.Cards[S.rooms[b-1]];
+                    double original = .9 + .4*Reward(card.rows[0],p);
+                    opportunity = weights.deployment == 0 ? original :
+                        original + weights.deployment*(BestLightRow(card,p) - original);
+                }
                 if (preset.Omniscient && b != 6) forecast = RefillValue(p,b-1);
                 if (weights.warriorPotential > 0)
                     strategic = weights.warriorPotential*WarriorOutlookChange(p, courtier:a, room:b);
@@ -108,7 +114,8 @@ namespace WhiteCastle
             else if (move.Is("yard"))
             {
                 int yard = Math.Min(a,2);
-                gain = Reward(Yards[S.yards[a]],p);
+                double reward = Reward(Yards[S.yards[a]],p);
+                gain = reward;
                 if (task.kind == "warrior")
                 {
                     int castle = Count(p.courtiers,1);
@@ -117,7 +124,9 @@ namespace WhiteCastle
                     opportunity = (1-weights.warriorPotential)*.4*(3-S.round)*(yard+1);
                     if (weights.warriorPotential > 0)
                         strategic = weights.warriorPotential*WarriorOutlookChange(p, yard:yard);
-                    if (yard != 2) gain -= Reward(Yards[S.yards[a]],p);
+                    if (yard != 2) gain -= (1-weights.deployment)*reward;
+                    else if (weights.deployment > 0)
+                        gain += weights.deployment*Reward(Yards[S.yards[a == 2 ? 3 : 2]],p,false);
                 }
             }
             else if (move.Is("resource")) gain = Unit(p,(Resource)a) + (p.resources[a] == 1 ? .25*(1-weights.actionChain) : 0);
@@ -157,9 +166,22 @@ namespace WhiteCastle
         double PlacementGain(Player player, Die die, Space space, int coins)
         {
             bool left = rules.IsLow(die);
-            double gain = coins*Unit(player,Resource.Coin) + Destination(player,die.color,space.id,coins,left);
+            double deployment = preset.ForRound(S.round).deployment;
+            double gain = coins*Unit(player,Resource.Coin) + PlacementDestination(player,die,space,coins,left,deployment);
             if (left) gain += Lantern(player);
             return gain;
+        }
+
+        double PlacementDestination(Player player, Die die, Space space, int coins, bool left, double deployment)
+        {
+            if (space.id == 7 || deployment == 0 || coins == 0)
+                return Destination(player,die.color,space.id,coins,left);
+
+            double original = deployment < 1 ? Destination(player,die.color,space.id) : 0;
+            int cash = player.Get(Resource.Coin);
+            player.resources[(int)Resource.Coin] = Math.Max(0,cash+coins);
+            try { return (1-deployment)*original + deployment*Destination(player,die.color,space.id); }
+            finally { player.resources[(int)Resource.Coin] = cash; }
         }
 
         internal bool HasContinuation(bool rollout)
@@ -424,7 +446,7 @@ namespace WhiteCastle
             return result;
         }
 
-        double Reward(Effect effect, Player p)
+        double Reward(Effect effect, Player p, bool deployment = true)
         {
             switch (effect.kind)
             {
@@ -435,25 +457,35 @@ namespace WhiteCastle
                     return Math.Min(effect.amount,Rules.ResourceLimit(resource)-p.Get(resource))*Unit(p,resource);
                 case "pay":
                     return p.resources[effect.arg] < effect.amount ? 0 :
-                        Math.Max(0,Reward(effect.children[0],p)-effect.amount*Unit(p,(Resource)effect.arg));
+                        Math.Max(0,Reward(effect.children[0],p,deployment)-effect.amount*Unit(p,(Resource)effect.arg));
                 case "all": case "sequence": case "order": case "card-actions": case "card-row":
                     double sum = 0;
-                    foreach (var child in effect.children) sum += Reward(child,p);
+                    foreach (var child in effect.children) sum += Reward(child,p,deployment);
                     return sum;
                 case "influence": return Influence(p.Get(Resource.Influence),effect.amount);
-                case "lantern": return Lantern(p);
+                case "lantern": return Lantern(p,deployment);
                 case "well": return WellValue(p);
-                case "garden-repeat": return Reward(Gardens[S.gardens[effect.arg]-1],p);
+                case "garden-repeat": return Reward(Gardens[S.gardens[effect.arg]-1],p,deployment);
                 case "courtier": case "audience": case "climb": case "gardener": case "warrior":
-                    return Principal(effect.kind,p);
+                    return Principal(effect.kind,p,deployment);
                 case "domain": case "tile-color": return S.domainBonusMask == State.AllDomainBonusColumns ? 0 : 2.1;
                 case "tile-red": case "tile-black": case "tile-white": case "tile-any": case "tile-light": return 1.8;
-                case "principal-choice": return Math.Max(Principal("courtier",p),Principal(effect.amount == 0 ? "gardener" : "warrior",p));
+                case "principal-choice": return Math.Max(Principal("courtier",p,deployment),
+                    Principal(effect.amount == 0 ? "gardener" : "warrior",p,deployment));
                 default: return 0;
             }
         }
 
-        double Principal(string kind, Player p)
+        double Principal(string kind, Player p, bool deployment = true)
+        {
+            var weights = preset.ForRound(S.round);
+            if (deployment && weights.deployment == 1) return DeploymentValue(kind,p,weights);
+            double original = OriginalPrincipal(kind,p);
+            if (!deployment || weights.deployment == 0) return original;
+            return original + weights.deployment*(DeploymentValue(kind,p,weights)-original);
+        }
+
+        double OriginalPrincipal(string kind, Player p)
         {
             if (kind == "gardener")
             {
@@ -477,10 +509,87 @@ namespace WhiteCastle
             return kind == "audience" ? audience : kind == "climb" ? climb : audience + climb;
         }
 
-        double Lantern(Player p)
+        double BestLightRow(Card card, Player player)
+        {
+            double best = 0;
+            for (int row = 0; row < card.rows.Length; row++)
+                if (row != card.darkRow) best = Math.Max(best,Reward(card.rows[row],player,false));
+            return best;
+        }
+
+        // Use the shallow reward estimates for actions granted by a deployment.
+        // A training tile or room can otherwise lead back to another deployment.
+        double DeploymentValue(string kind, Player player, AiRoundWeights weights)
+        {
+            if (kind == "gardener")
+            {
+                if (Array.IndexOf(player.gardeners,-1) < 0) return 0;
+                double best = 0;
+                int food = player.Get(Resource.Food);
+                for (int garden = 0; garden < S.gardens.Length; garden++)
+                {
+                    int card = S.gardens[garden]-1;
+                    int cost = Catalog.GardenCost[card];
+                    if (food < cost || Array.IndexOf(player.gardeners,garden) >= 0) continue;
+                    double reward = Reward(Gardens[card],player,false);
+                    best = Math.Max(best,Catalog.GardenPoints[card]-cost*Unit(player,Resource.Food) +
+                        reward*(1+.4*(State.RoundCount-S.round)));
+                }
+                return best;
+            }
+            if (kind == "warrior")
+            {
+                if (Array.IndexOf(player.warriors,-1) < 0) return 0;
+                double best = 0;
+                int iron = player.Get(Resource.Iron);
+                double promotions = (1+weights.warrior*(1-weights.warriorPotential))*Count(player.courtiers,1);
+                for (int tile = 0; tile < S.yards.Length; tile++)
+                {
+                    int yard = Math.Min(tile,2);
+                    int cost = Rules.YardCost(yard);
+                    if (iron < cost) break;
+                    double reward = Reward(Yards[S.yards[tile]],player,false);
+                    if (yard == 2) reward += Reward(Yards[S.yards[tile == 2 ? 3 : 2]],player,false);
+                    best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-cost*Unit(player,Resource.Iron));
+                }
+                return best;
+            }
+
+            int pearl = player.Get(Resource.Pearl);
+            bool recruit = kind != "climb" && Array.IndexOf(player.courtiers,-1) >= 0 && player.Get(Resource.Coin) >= 2;
+            double audience = recruit ? Math.Max(0,1-2*Unit(player,Resource.Coin) +
+                .3*(State.RoundCount-S.round)*Math.Min(2,pearl)) : 0;
+            if (kind == "audience" || pearl < 2) return audience;
+            int floors = kind == "courtier" && recruit ? 1 : 0;
+            foreach (int room in player.courtiers)
+                if (room >= 0 && room < 6) floors |= 1 << Rules.Floor(room);
+            if (floors == 0) return audience;
+
+            double multiplier = (1+weights.warrior*(1-weights.warriorPotential))*WarriorMultiplier(player);
+            double bestClimb = 0;
+            for (int room = 1; room <= 6; room++)
+            {
+                if (room < 6 && S.rooms[room-1] == 0) continue;
+                int floor = Rules.Floor(room);
+                for (int levels = 1; levels <= 2 && levels <= floor; levels++)
+                {
+                    int from = floor-levels;
+                    int cost = levels == 1 ? 2 : 5;
+                    if ((floors & (1 << from)) == 0 || pearl < cost) continue;
+                    int oldRoom = from == 0 ? 0 : from == 1 ? 1 : 4;
+                    double gain = Rules.CourtierPoints(room)-Rules.CourtierPoints(oldRoom) -
+                        cost*Unit(player,Resource.Pearl)+(from == 0 ? multiplier : 0);
+                    double reward = room == 6 ? Lantern(player,false) : BestLightRow(Catalog.Cards[S.rooms[room-1]],player);
+                    bestClimb = Math.Max(bestClimb,gain+.55*reward);
+                }
+            }
+            return audience+bestClimb;
+        }
+
+        double Lantern(Player p, bool deployment = true)
         {
             double value = 0;
-            foreach (var effect in p.lantern) value += Reward(effect,p);
+            foreach (var effect in p.lantern) value += Reward(effect,p,deployment);
             return value;
         }
         double WellValue(Player player, int coins = 0, bool left = false, int sealsSpent = 0)

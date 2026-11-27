@@ -30,6 +30,7 @@ static class Checks
         CheckExchangeDeferral();
         CheckSealRetention();
         CheckWellRewards();
+        CheckDeploymentRewards();
         CheckTurnReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -524,6 +525,52 @@ static class Checks
         Console.WriteLine("PASS well rewards: caps, shared inventory space, lantern order and legal seal exchange.");
     }
 
+    static void CheckDeploymentRewards()
+    {
+        var initial = Rules.NewGame(2,75).State;
+        initial.phase = Phase.Playing;
+        initial.placed = true;
+        initial.tasks.Add(Catalog.Do("warrior"));
+        initial.yards[1] = 3;  // Color action on the 3-iron field.
+        initial.yards[2] = 4;
+        initial.yards[3] = 15; // Two points on the other tile of the 5-iron field.
+        var rules = Rules.ForSimulation(2);
+        rules.State.CopyFrom(initial);
+        rules.Current.resources[(int)Resource.Iron] = 5;
+        var baseline = Program.Current("strong-2p");
+        baseline.ForRound(1).deployment = 0;
+        var candidate = baseline.Copy();
+        candidate.ForRound(1).deployment = 1;
+        var original = new CastleHeuristics(rules,baseline,2);
+        var scoring = new CastleHeuristics(rules,candidate,2);
+        var yard = new CastleMove("yard:1");
+        original.MoveValue(yard,out double oldThree);
+        scoring.MoveValue(yard,out double newThree);
+        Require(Math.Abs(newThree-oldThree-1.8)<1e-9,
+            "The deployment estimate lost the 3-iron field's action reward.");
+        yard = new CastleMove("yard:2");
+        original.MoveValue(yard,out double oldFive);
+        scoring.MoveValue(yard,out double newFive);
+        Require(Math.Abs(newFive-oldFive-2)<1e-9,
+            "The deployment estimate lost the other 5-iron tile's reward.");
+
+        var warrior = new CastleMove("principal:warrior");
+        rules.Current.resources[(int)Resource.Iron] = 0;
+        Require(scoring.MoveValue(warrior) == 0,"An unaffordable warrior had positive deployment value.");
+
+        rules.State.placed = false;
+        rules.State.tasks.Clear();
+        rules.Current.resources[(int)Resource.Coin] = 1;
+        rules.Current.resources[(int)Resource.Pearl] = 5;
+        var die = rules.Ends().First(die => !rules.IsLow(die));
+        die.value = 6;
+        var placement = new CastleMove($"place:{die.id}:6");
+        scoring.MoveValue(placement,out double afterPlacement);
+        Require(afterPlacement>2 && rules.Current.Get(Resource.Coin)==1,
+            "Placement income did not unlock the courtier action or changed the input position.");
+        Console.WriteLine("PASS deployment rewards: both training prices, affordability and placement income.");
+    }
+
     static void CheckTurnReview()
     {
         var original = Rules.NewGame(2,75).State;
@@ -660,7 +707,7 @@ static class Checks
 
         var weak = Program.Current("weak-2p");
         foreach (var weights in weak.rounds)
-            weights.actionChain = weights.gardenIncome = weights.warriorPotential = weights.opponentPlacement = 1;
+            weights.actionChain = weights.gardenIncome = weights.warriorPotential = weights.opponentPlacement = weights.deployment = 1;
         var publicRoot = Rules.NewGame(2,1987).State;
         var differentHidden = publicRoot.Copy();
         differentHidden.stewardDeck.Reverse();
@@ -711,9 +758,13 @@ static class Checks
         }
 
         var flat = JsonNode.Parse(File.ReadAllText(Program.PresetPath(baseline.id))).AsObject();
-        foreach (var entry in flat["rounds"].AsArray()) entry.AsObject().Remove(nameof(AiRoundWeights.sealRetention));
-        Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0),
-            "Older round presets should default the new retention weight to zero.");
+        foreach (var entry in flat["rounds"].AsArray())
+        {
+            entry.AsObject().Remove(nameof(AiRoundWeights.sealRetention));
+            entry.AsObject().Remove(nameof(AiRoundWeights.deployment));
+        }
+        Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 && weights.deployment==0),
+            "Older round presets should default new evaluation weights to zero.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)
             if (entry.Key != nameof(AiRoundWeights.score) && entry.Key != nameof(AiRoundWeights.warrior))
