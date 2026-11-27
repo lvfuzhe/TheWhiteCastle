@@ -32,6 +32,7 @@ static class Checks
         CheckWellRewards();
         CheckDeploymentRewards();
         CheckEconomyOutlook();
+        CheckOpeningDevelopment();
         CheckTurnReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -618,6 +619,55 @@ static class Checks
         Console.WriteLine("PASS economy outlook: deployable inventory, surplus stock and reachable lantern growth.");
     }
 
+    static void CheckOpeningDevelopment()
+    {
+        var baseline = Program.Current("strong-2p");
+        var starting = baseline.ForRound(1);
+        starting.deployment = 1;
+        starting.openingGarden = starting.openingCheapWarriorCost = 0;
+        var candidate = baseline.Copy();
+        var weights = candidate.ForRound(1);
+        weights.openingGarden = weights.openingCheapWarriorCost = 1;
+        var rules = Rules.ForSimulation(2);
+        rules.State.CopyFrom(Rules.NewGame(2,75).State);
+        var state = rules.State;
+        var p = rules.Current;
+        state.phase = Phase.Playing;
+        state.placed = true;
+        p.actionCard = 301;
+        var original = new CastleHeuristics(rules,baseline,2);
+        var tuned = new CastleHeuristics(rules,candidate,2);
+        state.gardens[1] = 7;
+        var food = new CastleMove("resource:0");
+        p.resources[(int)Resource.Food] = 0;
+        Require(tuned.MoveValue(food) == original.MoveValue(food),
+            "Opening development discounted the first garden's food payment.");
+        p.resources[(int)Resource.Food] = 6;
+        Require(tuned.MoveValue(food) < original.MoveValue(food) &&
+            tuned.MoveValue(new CastleMove("garden:1")) > original.MoveValue(new CastleMove("garden:1")),
+            "Opening development did not favor spending surplus food on a renewable garden.");
+
+        state.tasks.Add(Catalog.Do("warrior"));
+        state.yards[0] = 15;
+        p.resources[(int)Resource.Iron] = 5;
+        var cheap = new CastleMove("yard:0");
+        var threeIron = new CastleMove("yard:1");
+        double first = original.MoveValue(cheap) - tuned.MoveValue(cheap);
+        p.warriors[0] = 0;
+        Require(first > 0 && original.MoveValue(cheap)-tuned.MoveValue(cheap)>first &&
+            original.MoveValue(threeIron)==tuned.MoveValue(threeIron),
+            "Opening development did not price repeated cheap warriors separately.");
+
+        state.yards[0] = 14;
+        Array.Fill(state.rooms,105);
+        p.resources[(int)Resource.Food] = p.resources[(int)Resource.Iron] = p.resources[(int)Resource.Pearl] = 7;
+        tuned.MoveValue(cheap,out double full);
+        p.resources[(int)Resource.Pearl] = 0;
+        tuned.MoveValue(cheap,out double useful);
+        Require(useful>full,"The white-scroll estimate ignored whether its resources could be stored.");
+        Console.WriteLine("PASS opening development: affordable food, renewable gardens, cheap warriors and white-scroll inventory.");
+    }
+
     static void CheckTurnReview()
     {
         var original = Rules.NewGame(2,75).State;
@@ -811,9 +861,12 @@ static class Checks
             entry.AsObject().Remove(nameof(AiRoundWeights.deployment));
             entry.AsObject().Remove(nameof(AiRoundWeights.inventoryUse));
             entry.AsObject().Remove(nameof(AiRoundWeights.lanternGrowth));
+            entry.AsObject().Remove(nameof(AiRoundWeights.openingGarden));
+            entry.AsObject().Remove(nameof(AiRoundWeights.openingCheapWarriorCost));
         }
         Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 &&
-                weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0),
+                weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0 &&
+                weights.openingGarden==0 && weights.openingCheapWarriorCost==0),
             "Older round presets should default new evaluation weights to zero.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)

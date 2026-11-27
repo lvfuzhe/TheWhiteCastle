@@ -115,6 +115,8 @@ namespace WhiteCastle
                     value += weights.inventoryUse*weights.gardenIncome*scoring.GardenOutlook(player,seat);
                 if (weights.lanternGrowth > 0)
                     value += weights.lanternGrowth*.45*scoring.RemainingPlacements(seat)*scoring.Lantern(player);
+                if (weights.openingGarden > 0 || weights.openingCheapWarriorCost > 0)
+                    value += scoring.OpeningPosition(player,seat,weights);
                 return value;
             }
         }

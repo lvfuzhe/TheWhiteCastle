@@ -103,15 +103,92 @@ namespace WhiteCastle
             int gained = Math.Min(amount,Rules.ResourceLimit(resource)-stock);
             double unit = Unit(resource,stock);
             if (resource > Resource.Pearl || gained <= 0) return gained*unit;
-            double weight = preset.ForRound(S.round).inventoryUse;
-            if (weight == 0) return gained*unit;
+            var weights = preset.ForRound(S.round);
+            double openingFood = resource == Resource.Food ? weights.openingGarden : 0;
+            if (weights.inventoryUse == 0 && openingFood == 0) return gained*unit;
 
             // Keep the first deployable payment valuable and taper speculative stock.
             int turns = 3*(State.RoundCount+1-S.round) - S.turn/S.players.Length;
             int budget = SpendableStock(player,resource,turns);
             int speculative = Math.Min(gained,Math.Max(0,stock+gained-Math.Min(5,budget)));
             int surplus = Math.Min(speculative,Math.Max(0,stock+gained-budget));
-            return unit*(gained-weight*(.35*speculative+.45*surplus));
+            double value = unit*(gained-weights.inventoryUse*(.35*speculative+.45*surplus));
+            if (openingFood > 0)
+            {
+                int needed = OpeningFoodBudget(player);
+                int extra = Math.Min(gained,Math.Max(0,stock+gained-needed));
+                value *= 1-openingFood*.85*extra/gained;
+            }
+            return value;
+        }
+
+        int OpeningFoodBudget(Player player)
+        {
+            if (Array.IndexOf(player.gardeners,-1) < 0) return 0;
+            int cheapest = int.MaxValue;
+            for (int garden = 1; garden < S.gardens.Length; garden += 2)
+                if (Array.IndexOf(player.gardeners,garden) < 0)
+                    cheapest = Math.Min(cheapest,Catalog.GardenCost[S.gardens[garden]-1]);
+            // Beyond the next free garden, keep a small reserve for later access.
+            return cheapest == int.MaxValue ? 3 : cheapest+1;
+        }
+
+        double FlexibleResourceValue(Player player, int amount)
+        {
+            Span<int> stock = stackalloc int[3];
+            player.resources.AsSpan(0,stock.Length).CopyTo(stock);
+            double value = 0;
+            for (int unit = 0; unit < amount; unit++)
+            {
+                int best = -1;
+                double marginal = 0;
+                for (int index = 0; index < stock.Length; index++)
+                {
+                    double reward = InventoryReward(player,(Resource)index,1,stock[index]);
+                    if (reward <= marginal) continue;
+                    marginal = reward;
+                    best = index;
+                }
+                if (best < 0) break;
+                value += marginal;
+                stock[best]++;
+            }
+            return value;
+        }
+
+        double OpeningGardenBonus(Player player, int garden, int seat)
+        {
+            if (garden%2 == 0) return 0;
+            double reward = Reward(Gardens[S.gardens[garden]-1],player,false);
+            return (1.0+.85*GardenActivations(garden,seat,CountBridge(garden/2)))*reward;
+        }
+
+        static int CheapWarriors(Player player)
+        {
+            int count = 0;
+            foreach (int yard in player.warriors) if (yard == 0) count++;
+            return count;
+        }
+
+        static double CheapWarriorCost(int alreadyPlaced) => 1.1 + .8*alreadyPlaced;
+
+        double OpeningPosition(Player player, int seat, AiRoundWeights weights)
+        {
+            double value = 0;
+            if (weights.openingGarden > 0)
+            {
+                int extra = Math.Max(0,player.Get(Resource.Food)-OpeningFoodBudget(player));
+                value -= weights.openingGarden*.32*extra;
+                foreach (int garden in player.gardeners)
+                    if (garden >= 0)
+                        value += weights.openingGarden*OpeningGardenBonus(player,garden,seat);
+            }
+            if (weights.openingCheapWarriorCost > 0)
+            {
+                int cheap = CheapWarriors(player);
+                value -= weights.openingCheapWarriorCost*cheap*(.7+.4*cheap);
+            }
+            return value;
         }
 
         int PendingGardenActivation(int seat, int garden)

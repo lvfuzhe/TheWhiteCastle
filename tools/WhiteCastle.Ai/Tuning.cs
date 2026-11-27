@@ -135,6 +135,11 @@ static class Tuning
                 Around(nameof(w.lanternGrowth),w.lanternGrowth,.35,0,1,round)
             };
             if (preset.Duel) features.Add(Around(nameof(w.opponentPlacement),w.opponentPlacement,.35,0,1,round));
+            if (round == 1)
+            {
+                features.Add(new(nameof(w.openingGarden),0,1,round));
+                features.Add(new(nameof(w.openingCheapWarriorCost),0,1,round));
+            }
             groups.Add($"round-{round}/features",features.ToArray());
         }
         foreach (int round in rounds)

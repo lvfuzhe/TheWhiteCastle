@@ -49,6 +49,8 @@
 | `deployment` | 按可负担的园丁、武士和家臣部署预估收益，计入训练场的奖励和晋升后的亮色行动，并用放骰后的钱币估算落点。 | 全部 | `round-N/features` |
 | `inventoryUse` | 根据剩余放骰和可部署棋子估计粮食、铁、珍珠的可用量，压低多余库存的估值。与园丁收益和行动链联用时，也评估留骰与部署的收益。 | 全部 | `round-N/features` |
 | `lanternGrowth` | 根据剩余个人放骰次数估计灯笼的后续收益，给能换牌的晋升和有望接续晋升的首次觐见估值。 | 全部 | `round-N/features` |
+| `openingGarden` | 第 1 轮优先兑现可支付的左侧园丁，按留骰机会计入重复收益，并降低超出开局用量的粮食估值。 | 全部 | `round-1/features` |
+| `openingCheapWarriorCost` | 第 1 轮给 1 铁武士计入占用名额的成本，已放的 1 铁武士越多，成本越高。白底行动按可选奖励和手头库存估值。 | 全部 | `round-1/features` |
 
 这些权重取值为 0 到 1，0 使用原估值。旧预设缺少字段时也按 0 读取。四套正式预设使用 0。此前的特征实验在各轮使用 `actionChain = 0.60`、`gardenIncome = 0.65`、`warriorPotential = 0.55`、`opponentPlacement = 1.00`，多人档的 `opponentPlacement` 为 0。行动链最多细评 4 个候选，每个候选最多再试走 2 步，遇到随机揭示时暂停。Rollout 仅细评后续仍有待结算效果的任选资源。
 
@@ -57,7 +59,7 @@
 | `--group` / `-Group` | 适用档位 | 本周期可变字段 |
 | --- | --- | --- |
 | `round-1/evaluation`、`round-2/evaluation`、`round-3/evaluation` | 全部 | 所选轮的 `score`、`immediate`、`opportunity`、`warrior`、`sealRetention` |
-| `round-1/features`、`round-2/features`、`round-3/features` | 全部 | 所选轮的 `actionChain`、`gardenIncome`、`warriorPotential`、`deployment`、`inventoryUse`、`lanternGrowth`，双人档还包括 `opponentPlacement` |
+| `round-1/features`、`round-2/features`、`round-3/features` | 全部 | 所选轮的 `actionChain`、`gardenIncome`、`warriorPotential`、`deployment`、`inventoryUse`、`lanternGrowth`。第 1 轮还包括 `openingGarden` 和 `openingCheapWarriorCost`，双人档还包括 `opponentPlacement` |
 | `round-1/risk`、`round-2/risk` | 全部 | 所选轮的 `nextMoveRisk`、`nextRoundRisk` |
 | `round-3/risk` | 全部 | 第 3 轮的 `nextMoveRisk` |
 | `round-1/forecast`、`round-2/forecast`、`round-3/forecast` | 强档 | 所选轮的 `forecast` |
@@ -193,6 +195,21 @@ dotnet run --project $aiProject -c Release -- autotune arena --preset current --
 ```
 
 固定预算下，库存与灯笼候选对正式版赢 43/64 局，均分高 3.31。第 1 轮平均余粮从 3.63 降至 2.52，左侧园丁从 0.44 增至 0.63，新灯笼卡从 0.44 增至 0.53。第 2 轮平均余粮从 3.03 升至 3.56，获得轮末奖励机会的园丁数从 1.14 降至 0.88。对上一部署候选赢 35/64 局，均分差的配对区间跨过零。另用种子 `100826211` 做了 12 局实战预算试跑。候选对正式版赢 9 局，均分高 3.50，平均搜索迭代从 3163 降至 2718，前两轮的园丁轮末奖励机会也更少。该配置作为实验候选保留。
+
+### 强双人第 1 轮园丁与武士实验
+
+开局候选沿用库存与灯笼实验，在第 1 轮加用 `openingGarden = 0.80` 和 `openingCheapWarriorCost = 0.85`。左侧园丁按自身奖励和重复触发机会估值。指定资源、任选资源和个人领地收入都受开局粮食用量影响。1 铁训练场继续估算实际白底奖励，再扣除占用武士名额的成本。3 铁和 5 铁训练场、付费园丁和个人行动板块的后续部署按合法行动链估值。家臣晋升的白底即时奖励与换牌后新增灯笼的长期收益分开计入。[开局候选](../tools/WhiteCastle.Ai/Presets/strong-2p-opening.json)
+
+```powershell
+$openingPreset = 'tools/WhiteCastle.Ai/Presets/strong-2p-opening.json'
+dotnet run --project $aiProject -c Release -- autotune arena --preset $economyPreset --preset $openingPreset --pairs 40 --iterations 256 --milliseconds 0 --seed 262974319 --jobs 6
+```
+
+80 局独立换座中，与库存和灯笼实验相比，开局候选第 1 轮左侧园丁从 0.26 增至 0.60，结算的第 1 轮园丁奖励从 0.25 增至 0.46，轮末余粮从 2.88 降至 2.83，1 铁武士从 0.30 降至 0.25。第 1 轮新增灯笼卡从 0.65 降至 0.43。候选赢 37 局，均分低 1.94，配对分差区间跨过零。
+
+用候选复跑同一个放骰前局面时，种子 `1744325113` 换座第 1 轮第 13 步从 1 铁武士改为左侧园丁。种子 `1533514820` 原座第 1 轮第 28 步从 1 铁武士改为 3 铁武士，后续通过个人领地行动放左侧园丁。
+
+更强的第 1 轮权重在独立的 48 局固定预算中把 1 铁武士从 0.27 降至 0.17，余粮从 2.54 增至 3.25。基本候选在 12 局实战预算中对正式版赢 5 局，均分高 0.67，第 1 轮余粮从 2.42 降至 1.33，1 铁武士从 0 增至 0.33。该配置保留为实验候选。
 
 ### 人工分歧诊断与特征验证
 

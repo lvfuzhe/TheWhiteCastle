@@ -116,6 +116,8 @@ namespace WhiteCastle
                 opportunity = (1-weights.gardenIncome)*(3-S.round)*.55*Reward(Gardens[card],p);
                 if (weights.gardenIncome > 0)
                     strategic = weights.gardenIncome*ProjectedGarden(p, a, S.active, CountBridge(a/2));
+                if (weights.openingGarden > 0)
+                    strategic += weights.openingGarden*OpeningGardenBonus(p,a,S.active);
             }
             else if (move.Is("yard"))
             {
@@ -133,6 +135,8 @@ namespace WhiteCastle
                     if (yard != 2) gain -= (1-weights.deployment)*reward;
                     else if (weights.deployment > 0)
                         gain += weights.deployment*Reward(Yards[S.yards[a == 2 ? 3 : 2]],p,false);
+                    if (yard == 0 && weights.openingCheapWarriorCost > 0)
+                        strategic -= weights.openingCheapWarriorCost*CheapWarriorCost(CheapWarriors(p));
                 }
             }
             else if (move.Is("resource"))
@@ -315,6 +319,8 @@ namespace WhiteCastle
                 if (weights.lanternGrowth > 0)
                     position[seat] += weights.opportunity*weights.lanternGrowth*(ownTurns*.45-turns*.20)*lantern;
                 if (weights.gardenIncome > 0) position[seat] += weights.gardenIncome*GardenOutlook(p,seat);
+                if (weights.openingGarden > 0 || weights.openingCheapWarriorCost > 0)
+                    position[seat] += OpeningPosition(p,seat,weights);
                 if (weights.warriorPotential > 0)
                     position[seat] += weights.warriorPotential*WarriorOutlook(p, RemainingPlacements(seat));
                 if (preset.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
@@ -454,7 +460,11 @@ namespace WhiteCastle
             if (space < 7) return Math.Max(Principal("courtier",p), Principal(space == 5 ? "gardener" : "warrior",p));
             if (space == 7) return WellValue(p, coins, left, sealsSpent);
             int[] members = color == 0 ? p.courtiers : color == 1 ? p.gardeners : p.warriors;
-            double result = (1 + Math.Min(2,Count(members)))*Unit(p,(Resource)color);
+            int amount = 1 + Math.Min(2,Count(members));
+            var resource = (Resource)color;
+            double result = preset.ForRound(S.round).openingGarden > 0
+                ? InventoryReward(p,resource,amount,p.Get(resource))
+                : amount*Unit(p,resource);
             if (p.actionCard != 0)
             {
                 var card = Catalog.Cards[p.actionCard];
@@ -472,7 +482,9 @@ namespace WhiteCastle
                 case "gain":
                     var resource = (Resource)effect.arg;
                     if (resource == Resource.Influence) return Influence(p.Get(resource),effect.amount);
-                    if (resource == Resource.Any) return effect.amount*.72;
+                    if (resource == Resource.Any)
+                        return preset.ForRound(S.round).openingGarden > 0
+                            ? FlexibleResourceValue(p,effect.amount) : effect.amount*.72;
                     return InventoryReward(p,resource,effect.amount,p.Get(resource));
                 case "pay":
                     return p.resources[effect.arg] < effect.amount ? 0 :
@@ -488,7 +500,9 @@ namespace WhiteCastle
                 case "courtier": case "audience": case "climb": case "gardener": case "warrior":
                     return Principal(effect.kind,p,deployment);
                 case "domain": case "tile-color": return S.domainBonusMask == State.AllDomainBonusColumns ? 0 : 2.1;
-                case "tile-red": case "tile-black": case "tile-white": case "tile-any": case "tile-light": return 1.8;
+                case "tile-light":
+                    return preset.ForRound(S.round).openingCheapWarriorCost > 0 ? BestCastleLight(p) : 1.8;
+                case "tile-red": case "tile-black": case "tile-white": case "tile-any": return 1.8;
                 case "principal-choice": return Math.Max(Principal("courtier",p,deployment),
                     Principal(effect.amount == 0 ? "gardener" : "warrior",p,deployment));
                 default: return 0;
@@ -536,6 +550,15 @@ namespace WhiteCastle
             return best;
         }
 
+        double BestCastleLight(Player player)
+        {
+            double best = 0;
+            foreach (int card in S.rooms)
+                if (card != 0)
+                    best = Math.Max(best,BestLightRow(Catalog.Cards[card],player));
+            return best;
+        }
+
         // Use the shallow reward estimates for actions granted by a deployment.
         // A training tile or room can otherwise lead back to another deployment.
         double DeploymentValue(string kind, Player player, AiRoundWeights weights)
@@ -554,8 +577,11 @@ namespace WhiteCastle
                     double extra = weights.inventoryUse > 0 && weights.gardenIncome > 0
                         ? weights.inventoryUse*weights.gardenIncome*GardenActivations(garden,S.active,CountBridge(garden/2))
                         : 0;
-                    best = Math.Max(best,Catalog.GardenPoints[card]-cost*Unit(player,Resource.Food) + reward*
-                        (1+(1-weights.inventoryUse*weights.gardenIncome)*.4*(State.RoundCount-S.round)+extra));
+                    double value = Catalog.GardenPoints[card]-cost*Unit(player,Resource.Food) + reward*
+                        (1+(1-weights.inventoryUse*weights.gardenIncome)*.4*(State.RoundCount-S.round)+extra);
+                    if (weights.openingGarden > 0)
+                        value += weights.openingGarden*OpeningGardenBonus(player,garden,S.active);
+                    best = Math.Max(best,value);
                 }
                 return best;
             }
@@ -572,6 +598,8 @@ namespace WhiteCastle
                     if (iron < cost) break;
                     double reward = Reward(Yards[S.yards[tile]],player,false);
                     if (yard == 2) reward += Reward(Yards[S.yards[tile == 2 ? 3 : 2]],player,false);
+                    if (yard == 0 && weights.openingCheapWarriorCost > 0)
+                        reward -= weights.openingCheapWarriorCost*CheapWarriorCost(CheapWarriors(player));
                     best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-cost*Unit(player,Resource.Iron));
                 }
                 return best;
@@ -639,7 +667,8 @@ namespace WhiteCastle
                 if (resource == Resource.Any) choices++;
                 else value += CreditWellUnit(player,stock,resource);
             }
-            bool useInventory = preset.ForRound(S.round).inventoryUse > 0;
+            var weights = preset.ForRound(S.round);
+            bool useInventory = weights.inventoryUse > 0 || weights.openingGarden > 0;
             for (int choice = 0; choice < choices; choice++)
             {
                 int best = -1;
