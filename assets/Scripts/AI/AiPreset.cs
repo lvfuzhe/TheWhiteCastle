@@ -6,7 +6,7 @@ namespace WhiteCastle
     public sealed class AiRoundWeights
     {
         public double score, immediate, opportunity, warrior, nextMoveRisk, nextRoundRisk;
-        public double opponentSupply, opponentCost, forecast;
+        public double opponentSupply, opponentCost, forecast, sealRetention;
 
         internal AiRoundWeights Copy() => (AiRoundWeights)MemberwiseClone();
 
@@ -14,7 +14,7 @@ namespace WhiteCastle
         {
             return AiPreset.Between(score, .1, 4) && AiPreset.Between(immediate, .1, 4) &&
                 AiPreset.Between(opportunity, 0, 4) && AiPreset.Between(warrior, 0, 4) &&
-                AiPreset.Between(nextMoveRisk, 0, 4) &&
+                AiPreset.Between(nextMoveRisk, 0, 4) && AiPreset.Between(sealRetention, 0, 4) &&
                 AiPreset.Between(nextRoundRisk, 0, 4) && AiPreset.Between(opponentSupply, 0, duel ? 4 : 0) &&
                 AiPreset.Between(opponentCost, 0, duel ? 4 : 0) && AiPreset.Between(forecast, 0, omniscient ? 4 : 0);
         }

@@ -58,16 +58,13 @@ namespace WhiteCastle
             {
                 var resource = (Resource)a;
                 int sealCost = resource == Resource.Coin ? 1 : 2;
-                gain = Unit(p,resource) - sealCost*Unit(p,Resource.Seal);
+                int overflow = PendingSealOverflow(p, task);
+                int sealsLost = Math.Max(0, sealCost - overflow);
+                gain = Unit(p,resource) - sealsLost * (Unit(p,Resource.Seal) + weights.sealRetention);
                 if (resource == Resource.Coin && p.Get(Resource.Coin) == 0) opportunity = .55;
                 if (resource == Resource.Pearl && p.Get(Resource.Pearl) == 1 && Count(p.courtiers) > 0) opportunity = .75;
                 if (task == null && resource == Resource.Coin && S.phase == Phase.Playing && !S.placed)
                     opportunity = Math.Max(opportunity, PlacementTradeOpportunity(p));
-                else if (task?.kind == "gain" && task.arg == (int)Resource.Seal)
-                {
-                    int overflow = Math.Max(0, p.Get(Resource.Seal) + task.amount - Rules.SealLimit);
-                    gain += Math.Min(sealCost, overflow) * Unit(p,Resource.Seal);
-                }
                 else if (task != null && task.kind != "gain" && task.kind != "influence")
                     opportunity = Math.Max(opportunity, TaskTradeOpportunity(p, task, resource, sealCost));
                 risk = p.Get(Resource.Influence) >= 5 && p.Get(Resource.Influence) < Rules.LastInfluenceSpace ? .4 : .1;
@@ -138,6 +135,11 @@ namespace WhiteCastle
             return weights.immediate*gain + weights.opportunity*opportunity -
                 weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast + opponent;
         }
+
+        static int PendingSealOverflow(Player player, Effect task) =>
+            task?.kind == "gain" && task.arg == (int)Resource.Seal
+                ? Math.Max(0, player.Get(Resource.Seal) + task.amount - Rules.SealLimit)
+                : 0;
 
         double PlacementTradeOpportunity(Player player)
         {
@@ -217,6 +219,9 @@ namespace WhiteCastle
                 double resources = 0;
                 for (int i = 0; i <= (int)Resource.Seal; i++)
                     resources += Math.Min(p.resources[i], i == 3 ? 9 : 6)*Unit(p,(Resource)i);
+                var pending = seat == S.active && S.tasks.Count > 0 ? S.tasks[0] : null;
+                int reserve = Math.Max(0, p.Get(Resource.Seal) - PendingSealOverflow(p, pending));
+                resources += weights.sealRetention * reserve;
                 int multiplier = WarriorMultiplier(p);
                 position[seat] = weights.score*scratch.total + weights.warrior*(scratch.warrior + .5*multiplier) +
                     weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
@@ -227,8 +232,8 @@ namespace WhiteCastle
                 if (preset.Duel)
                     position[seat] += weights.opponentSupply*.2*PublicSupply(p, -1, -1) -
                         weights.opponentCost*.25*Risk(p,coins,false);
-                if (seat == S.active && S.tasks.Count > 0)
-                    position[seat] += .28*Math.Max(0,Reward(S.tasks[0],p));
+                if (pending != null)
+                    position[seat] += .28*Math.Max(0,Reward(pending,p));
             }
             int winner = -1;
             if (finished)

@@ -27,6 +27,7 @@ static class Checks
         CheckMixedRewardTuning();
         CheckTurnPlans();
         CheckActionMaskAndTrades();
+        CheckSealRetention();
         VerifyRoundWeights();
         VerifyWarriorWeights();
         int movesChecked=0, rolls=0, draws=0;
@@ -222,6 +223,63 @@ static class Checks
         Console.WriteLine("PASS action mask and trades: equal dice, lone endpoint, consecutive exchanges, deployment and seal overflow.");
     }
 
+    static void CheckSealRetention()
+    {
+        var coin = new CastleMove("trade:3");
+        var pearl = new CastleMove("trade:2");
+        var confirm = new CastleMove("confirm");
+        foreach (string id in new[]{ "weak-2p", "weak-multi", "strong-2p", "strong-multi" })
+        {
+            var preset = Program.Current(id);
+            var baseline = preset.Copy();
+            foreach (var weights in baseline.rounds) weights.sealRetention = 0;
+            int count = preset.Duel ? 2 : 3;
+            var state = Rules.NewGame(count,75).State;
+            state.phase = Phase.Playing;
+            state.placed = true;
+            var player = state.players[state.active];
+            player.resources[(int)Resource.Seal] = 4;
+            player.resources[(int)Resource.Pearl] = 1;
+            player.courtiers[0] = 0;
+            var tuned = new CastleSimulation(count,preset);
+            var original = new CastleSimulation(count,baseline);
+            var tunedValue = new double[count];
+            var originalValue = new double[count];
+            for (int round = 1; round <= State.RoundCount; round++)
+            {
+                state.round = round;
+                Rules.PrepareDice(state, State.RoundCount-round);
+                var weights = preset.ForRound(round);
+                tuned.State.CopyFrom(state);
+                original.State.CopyFrom(state);
+                Require(tuned.MoveValue(confirm) > tuned.MoveValue(coin) &&
+                    tuned.MoveValue(confirm) > tuned.MoveValue(pearl),
+                    id+" exchanged reserves before confirmation without a pending reward.");
+                tuned.Evaluate(tunedValue);
+                original.Evaluate(originalValue);
+                Require(tunedValue[state.active] > originalValue[state.active],
+                    id+" did not value the retained seals at a rollout cutoff.");
+
+                // Two incoming seals overflow by one. Exchanging for coin costs no net seals.
+                state.tasks.Add(Catalog.Gain(Resource.Seal,2));
+                tuned.State.CopyFrom(state);
+                original.State.CopyFrom(state);
+                Require(tuned.MoveValue(coin) == original.MoveValue(coin) &&
+                    Math.Abs(original.MoveValue(pearl)-tuned.MoveValue(pearl)-
+                        weights.sealRetention*weights.immediate) < 1e-9,
+                    id+" charged the retention premium for a seal that would have overflowed.");
+                state.tasks.Clear();
+            }
+            state.phase = Phase.Finished;
+            tuned.State.CopyFrom(state);
+            original.State.CopyFrom(state);
+            tuned.Evaluate(tunedValue);
+            original.Evaluate(originalValue);
+            Require(tunedValue.SequenceEqual(originalValue), id+" changed terminal scoring.");
+        }
+        Console.WriteLine("PASS seal retention: dry trades, partial overflow, rollout values and terminal scoring in all presets.");
+    }
+
     static void VerifyLegacyDice()
     {
         var legacy=Rules.NewGame(2,37).State.Copy();
@@ -333,6 +391,9 @@ static class Checks
         }
 
         var flat = JsonNode.Parse(File.ReadAllText(Program.PresetPath(baseline.id))).AsObject();
+        foreach (var entry in flat["rounds"].AsArray()) entry.AsObject().Remove(nameof(AiRoundWeights.sealRetention));
+        Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0),
+            "Older round presets should default the new retention weight to zero.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)
             if (entry.Key != nameof(AiRoundWeights.score) && entry.Key != nameof(AiRoundWeights.warrior))
@@ -340,7 +401,8 @@ static class Checks
         flat.Remove("rounds");
         flat["version"]=1;
         var restored = Program.ReadPreset(flat.ToJsonString());
-        Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity) &&
+        Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity &&
+                    weights.sealRetention==0) &&
                 restored.rounds.Select((weights,index)=>weights.warrior==AiPreset.DefaultWarriorWeight(index+1)).All(value=>value)
             && !ReferenceEquals(restored.rounds[0],restored.rounds[1]),
             "Legacy weights should preserve the legacy fields and receive independent round defaults.");

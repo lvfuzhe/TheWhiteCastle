@@ -114,7 +114,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.
-            RequireFields<AiRoundWeights>(record,name=>name==nameof(AiRoundWeights.score) || name==nameof(AiRoundWeights.warrior));
+            RequireFields<AiRoundWeights>(record,name=>name==nameof(AiRoundWeights.score) ||
+                name==nameof(AiRoundWeights.warrior) || name==nameof(AiRoundWeights.sealRetention));
             var round=record.Deserialize<AiRoundWeights>(Fields);
             round.score=1;
             preset.rounds=Enumerable.Range(0,State.RoundCount).Select(index =>
@@ -132,7 +133,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             int roundIndex=0;
             foreach (var roundRecord in rounds.EnumerateArray())
             {
-                RequireFields<AiRoundWeights>(roundRecord,name=>name==nameof(AiRoundWeights.warrior));
+                RequireFields<AiRoundWeights>(roundRecord,name=>name==nameof(AiRoundWeights.warrior) ||
+                    name==nameof(AiRoundWeights.sealRetention));
                 if (!roundRecord.TryGetProperty(nameof(AiRoundWeights.warrior),out _))
                     preset.rounds[roundIndex].warrior=AiPreset.DefaultWarriorWeight(roundIndex+1);
                 roundIndex++;

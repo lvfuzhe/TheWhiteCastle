@@ -32,6 +32,7 @@
 | `immediate` | 在选招评分中加权本手的得分、资源收支和效果收益。 | 全部 | `round-N/evaluation` |
 | `opportunity` | 衡量后续行动和资源用途，包括园丁后续触发、灯笼、廷臣及影响力的潜在收益。 | 全部 | `round-N/evaluation` |
 | `warrior` | 衡量武士得分与乘数，也影响廷臣入城、觐见和部署武士的走法评分。 | 全部 | `round-N/evaluation` |
+| `sealRetention` | 每枚净消耗的大名印给兑换增加的机会成本，也提高未终局可保留印章的价值。四套预设第 1、2、3 轮分别为 0.85、0.65、0.40。 | 全部 | `round-N/evaluation` |
 | `nextMoveRisk` | 衡量下一手手头金币不足、印章不足及资源接近上限造成的机会损失。 | 全部 | `round-N/risk` |
 | `nextRoundRisk` | 用下一轮的留币需求和资源占用估计后续风险。 | 全部，第 1、2 轮 | `round-1/risk`、`round-2/risk` |
 | `forecast` | 用已知补牌评估城内行动机会，第 1、2 轮也用下轮已知骰子估计供给。 | 强档 | `round-N/forecast` |
@@ -42,7 +43,7 @@
 
 | `--group` / `-Group` | 适用档位 | 本周期可变字段 |
 | --- | --- | --- |
-| `round-1/evaluation`、`round-2/evaluation`、`round-3/evaluation` | 全部 | 所选轮的 `score`、`immediate`、`opportunity`、`warrior` |
+| `round-1/evaluation`、`round-2/evaluation`、`round-3/evaluation` | 全部 | 所选轮的 `score`、`immediate`、`opportunity`、`warrior`、`sealRetention` |
 | `round-1/risk`、`round-2/risk` | 全部 | 所选轮的 `nextMoveRisk`、`nextRoundRisk` |
 | `round-3/risk` | 全部 | 第 3 轮的 `nextMoveRisk` |
 | `round-1/forecast`、`round-2/forecast`、`round-3/forecast` | 强档 | 所选轮的 `forecast` |

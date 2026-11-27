@@ -123,7 +123,8 @@ static class Tuning
                 Around(nameof(w.score),w.score,.35,.10,round:round),
                 Around(nameof(w.immediate),w.immediate,.45,.10,round:round),
                 Around(nameof(w.opportunity),w.opportunity,.55,round:round),
-                Around(nameof(w.warrior),w.warrior,.35,Math.Min(minWarrior,w.warrior),Math.Max(maxWarrior,w.warrior),round) });
+                Around(nameof(w.warrior),w.warrior,.35,Math.Min(minWarrior,w.warrior),Math.Max(maxWarrior,w.warrior),round),
+                Around(nameof(w.sealRetention),w.sealRetention,.35,0,round:round) });
         }
         foreach (int round in rounds)
         {

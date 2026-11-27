@@ -18,7 +18,8 @@
       "opponentSupply": 0.26,
       "opponentCost": 0.34,
       "forecast": 0.5,
-      "warrior": 0.24
+      "warrior": 0.24,
+      "sealRetention": 0.85
     },
     {
       "score": 1,
@@ -29,7 +30,8 @@
       "opponentSupply": 0.34,
       "opponentCost": 0.38,
       "forecast": 0.45,
-      "warrior": 0.48
+      "warrior": 0.48,
+      "sealRetention": 0.65
     },
     {
       "score": 1.25,
@@ -40,7 +42,8 @@
       "opponentSupply": 0.42,
       "opponentCost": 0.32,
       "forecast": 0.24,
-      "warrior": 0.8
+      "warrior": 0.8,
+      "sealRetention": 0.40
     }
   ]
 }
