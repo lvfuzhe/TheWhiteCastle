@@ -144,7 +144,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
 
     static bool OptionalRoundField(string name) => name is nameof(AiRoundWeights.warrior) or nameof(AiRoundWeights.sealRetention) or
         nameof(AiRoundWeights.actionChain) or nameof(AiRoundWeights.gardenIncome) or
-        nameof(AiRoundWeights.warriorPotential) or nameof(AiRoundWeights.opponentPlacement);
+        nameof(AiRoundWeights.warriorPotential) or nameof(AiRoundWeights.opponentPlacement) or
+        nameof(AiRoundWeights.turnReviewMinGain) or nameof(AiRoundWeights.reviewNextTurn);
 
     static void RequireFields<T>(JsonElement record,Func<string,bool> omit = null)
     {

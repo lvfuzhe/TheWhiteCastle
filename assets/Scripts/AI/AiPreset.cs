@@ -8,16 +8,20 @@ namespace WhiteCastle
         public double score, immediate, opportunity, warrior, nextMoveRisk, nextRoundRisk;
         public double opponentSupply, opponentCost, forecast, sealRetention;
         public double actionChain, gardenIncome, warriorPotential, opponentPlacement;
+        public double turnReviewMinGain;
+        public bool reviewNextTurn;
 
         internal AiRoundWeights Copy() => (AiRoundWeights)MemberwiseClone();
 
-        internal bool IsValid(bool duel, bool omniscient)
+        internal bool IsValid(bool duel, bool omniscient, int round)
         {
             return AiPreset.Between(score, .1, 4) && AiPreset.Between(immediate, .1, 4) &&
                 AiPreset.Between(opportunity, 0, 4) && AiPreset.Between(warrior, 0, 4) &&
                 AiPreset.Between(nextMoveRisk, 0, 4) && AiPreset.Between(sealRetention, 0, 4) &&
                 AiPreset.Between(actionChain, 0, 1) && AiPreset.Between(gardenIncome, 0, 1) &&
                 AiPreset.Between(warriorPotential, 0, 1) && AiPreset.Between(opponentPlacement, 0, duel ? 1 : 0) &&
+                AiPreset.Between(turnReviewMinGain, 0, duel && omniscient ? 12 : 0) &&
+                (!reviewNextTurn || round < State.RoundCount && turnReviewMinGain > 0) &&
                 AiPreset.Between(nextRoundRisk, 0, 4) && AiPreset.Between(opponentSupply, 0, duel ? 4 : 0) &&
                 AiPreset.Between(opponentCost, 0, duel ? 4 : 0) && AiPreset.Between(forecast, 0, omniscient ? 4 : 0);
         }
@@ -67,7 +71,7 @@ namespace WhiteCastle
                 rounds == null || rounds.Length != State.RoundCount)
                 throw new ArgumentException("Invalid AI preset: " + expected);
             for (int i = 0; i < rounds.Length; i++)
-                if (rounds[i] == null || !rounds[i].IsValid(Duel, Omniscient))
+                if (rounds[i] == null || !rounds[i].IsValid(Duel, Omniscient, i+1))
                     throw new ArgumentException($"Invalid AI weights for game round {i+1}: {expected}");
         }
     }

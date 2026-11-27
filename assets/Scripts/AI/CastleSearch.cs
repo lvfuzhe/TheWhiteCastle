@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using PortableBoardAi;
 
@@ -60,6 +61,7 @@ namespace WhiteCastle
         readonly MctsSearch<CastleSimulation, CastleMove> search;
         readonly CastleSimulation snapshot, planningRoot;
         readonly CastleTurnPlan turnPlan;
+        readonly CastleTurnReview turnReview;
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
@@ -73,6 +75,8 @@ namespace WhiteCastle
             snapshot = new CastleSimulation(players, this.preset);
             planningRoot = new CastleSimulation(players, this.preset);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
+            if (Array.Exists(this.preset.rounds, weights => weights.turnReviewMinGain > 0))
+                turnReview = new CastleTurnReview(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
                 preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude,
@@ -122,6 +126,14 @@ namespace WhiteCastle
             int? iterations = null, int? milliseconds = null)
         {
             cancellation.ThrowIfCancellationRequested();
+            int time = milliseconds ?? preset.milliseconds;
+            int visits = iterations ?? preset.iterations;
+            var weights = preset.ForRound(snapshot.State.round);
+            bool canReview = turnReview != null && weights.turnReviewMinGain > 0 && visits > 0 &&
+                snapshot.State.phase == Phase.Playing && !snapshot.State.placed && snapshot.State.tasks.Count == 0;
+            int reviewTime = canReview ? Math.Min(100, time/10) : 0;
+            long deadline = canReview && time > 0
+                ? Stopwatch.GetTimestamp() + (long)(time * (Stopwatch.Frequency/1000.0)) : long.MaxValue;
             CompletedIterations = 0;
             plan.Clear();
             planningRoot.CopyFrom(snapshot);
@@ -131,11 +143,17 @@ namespace WhiteCastle
                 cancellation.ThrowIfCancellationRequested();
                 if (planningRoot.WriteMoves(forcedMoves) != 1)
                 {
-                    if (search.TryFindMove(planningRoot, iterations ?? preset.iterations, seed, out var first,
-                        !preset.Omniscient, milliseconds ?? preset.milliseconds, cancellation))
+                    if (search.TryFindMove(planningRoot, visits, seed, out var first,
+                        !preset.Omniscient, time - reviewTime, cancellation))
                     {
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
+                        if (canReview && (reviewTime > 0 || time == 0))
+                        {
+                            long reviewDeadline = time == 0 ? deadline : Math.Min(deadline,
+                                Stopwatch.GetTimestamp() + (long)(reviewTime * (Stopwatch.Frequency/1000.0)));
+                            turnReview.Review(snapshot, plan, weights, seed, reviewDeadline, cancellation);
+                        }
                     }
                     CompletedIterations = search.CompletedIterations;
                     return;
@@ -223,6 +241,7 @@ namespace WhiteCastle
             return false;
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
+        internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
         internal double ContinuationAdjustment(CastleMove move) => estimates.ContinuationAdjustment(move);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);

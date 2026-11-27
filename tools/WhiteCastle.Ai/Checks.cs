@@ -30,6 +30,7 @@ static class Checks
         CheckExchangeDeferral();
         CheckSealRetention();
         CheckWellRewards();
+        CheckTurnReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
@@ -521,6 +522,49 @@ static class Checks
             state.players[seat].Get(Resource.Coin) == coins + left.value,
             "The search must still be able to recover a seal through an exchange.");
         Console.WriteLine("PASS well rewards: caps, shared inventory space, lantern order and legal seal exchange.");
+    }
+
+    static void CheckTurnReview()
+    {
+        var original = Rules.NewGame(2,75).State;
+        original.phase = Phase.Playing;
+        original.round = State.RoundCount;
+        original.turn = 5;
+        original.active = original.order[1];
+        original.upcomingDice.Clear();
+        original.well = new[]{4,4};
+        foreach (var pieceOwner in original.players) pieceOwner.actionCard = 301;
+        var player = original.players[original.active];
+        player.resources[(int)Resource.Food] = 7;
+        player.resources[(int)Resource.Iron] = 7;
+        player.resources[(int)Resource.Coin] = 7;
+
+        var rules = new Rules(original);
+        var right = rules.Ends().First(die=>!rules.IsLow(die));
+        var well = new CastleMove($"place:{right.id}:7");
+        var confirm = new CastleMove("confirm");
+        rules.Apply(well.Id);
+        rules.Apply(confirm.Id);
+        int wellScore = rules.Scores().Single(score=>score.player == original.active).total;
+
+        var preset = Program.Current("strong-2p");
+        var weights = preset.ForRound(State.RoundCount);
+        weights.turnReviewMinGain = 3;
+        var root = new CastleSimulation(2,preset);
+        root.State.CopyFrom(original);
+        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
+        var plan = new List<CastleMove> { well, confirm };
+        review.Review(root,plan,weights,75,0,default);
+        Require(plan.SequenceEqual(new[]{well,confirm}),"Expired turn review replaced the plan.");
+        review.Review(root,plan,weights,75,long.MaxValue,default);
+        Require(plan[0].Is("place") && plan[0].Second != 7 && plan[^1].Equals(confirm) &&
+            Encode(root.State) == Encode(original),"Turn review failed to produce a separate complete plan.");
+        rules = new Rules(original);
+        foreach (var move in plan) rules.Apply(move.Id);
+        Require(rules.State.phase == Phase.Finished &&
+            rules.Scores().Single(score=>score.player == original.active).total >= wellScore+3,
+            "Turn review replaced the well without earning the required points.");
+        Console.WriteLine("PASS turn review: legal complete plan, score margin, immutable snapshot and deadline.");
     }
 
     static void CheckEvaluationFeatures()

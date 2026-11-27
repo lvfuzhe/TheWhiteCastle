@@ -58,7 +58,7 @@ namespace WhiteCastle
             return 0;
         }
 
-        double GardenOutlook(Player player, int seat)
+        internal double GardenOutlook(Player player, int seat)
         {
             if (S.round == State.RoundCount) return 0;
             double value = 0;
