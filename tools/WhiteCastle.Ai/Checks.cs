@@ -27,6 +27,7 @@ static class Checks
         CheckMixedRewardTuning();
         CheckTurnPlans();
         CheckActionMaskAndTrades();
+        CheckExchangeDeferral();
         CheckSealRetention();
         VerifyRoundWeights();
         VerifyWarriorWeights();
@@ -221,6 +222,118 @@ static class Checks
             rules.Choices().Any(choice => choice.id == "confirm") && rules.Choices().Any(choice => choice.id == coin.Id),
             "Making room did not settle the seals automatically or preserve exchanges before confirmation.");
         Console.WriteLine("PASS action mask and trades: equal dice, lone endpoint, consecutive exchanges, deployment and seal overflow.");
+    }
+
+    static void CheckExchangeDeferral()
+    {
+        var strong = Program.Current("strong-2p");
+        var keys = new CastlePositionKeys();
+        var simulation = new CastleSimulation(2,strong);
+        var planner = new CastleTurnPlan(2,strong,keys);
+        var plan = new List<CastleMove>();
+        var exchange = new CastleMove("trade:3");
+        var confirm = new CastleMove("confirm");
+
+        void Check(State state, string[] original, params string[] expected)
+        {
+            simulation.State.CopyFrom(state);
+            plan.Clear();
+            plan.AddRange(original.Select(id=>new CastleMove(id)));
+            planner.DeferExchanges(simulation,plan,default);
+            Require(plan.Select(move=>move.Id).SequenceEqual(expected),
+                "Unexpected deferred plan: "+string.Join(", ",plan.Select(move=>move.Id)));
+            var rules = new Rules(state);
+            foreach (var move in plan) rules.Apply(move.Id);
+        }
+
+        var draft = Rules.NewGame(2,1637934341);
+        draft.Apply("draft:0");
+        // Use an explicit pair of choices from the same freely interchangeable resource task.
+        var state = draft.State.Copy();
+        var player = state.players[state.active];
+        player.resources[(int)Resource.Seal] = 2;
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Gain(Resource.Any,2));
+        Check(state,new[]{"trade:3","resource:2","resource:1"},"resource:2","resource:1","trade:3");
+
+        var before = new Rules(state);
+        before.Apply("trade:3");
+        before.Apply("resource:2");
+        var after = new Rules(state);
+        after.Apply("resource:2");
+        after.Apply("trade:3");
+        Require(keys.Read(before.State,true).Equals(keys.Read(after.State,true)),
+            "Equal rule positions have different keys.");
+        after.State.tasks[0].amount++;
+        Require(!keys.Read(before.State,true).Equals(keys.Read(after.State,true)),
+            "Position key omitted the pending task.");
+
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Do("warrior"));
+        player.resources[(int)Resource.Iron] = 2;
+        Check(state,new[]{"trade:1","yard:1"},"trade:1","yard:1");
+        state.tasks[0] = Catalog.Gain(Resource.Seal,2);
+        player.resources[(int)Resource.Seal] = Rules.SealLimit;
+        Check(state,new[]{"trade:3","claim-seals"},"trade:3","claim-seals");
+
+        state.tasks.Clear();
+        state.phase = Phase.Playing;
+        state.round = 2;
+        state.turn = 5;
+        state.placed = true;
+        state.players[state.active].resources[(int)Resource.Influence] = 3;
+        Rules.PrepareDice(state,1);
+        Check(state,new[]{"trade:3","confirm"},"confirm");
+        var paid = new Rules(state);
+        paid.Apply(exchange.Id);
+        paid.Apply(confirm.Id);
+        var saved = new Rules(state);
+        int actor = state.active;
+        saved.Apply(confirm.Id);
+        Require(saved.State.round == 3 && saved.State.active == actor &&
+            saved.Current.Get(Resource.Seal) == Rules.SealLimit,
+            "Round confirmation did not leave the seal available to the next decision.");
+        saved.Apply(exchange.Id);
+        EqualPosition(paid.State,saved.State);
+        var weak = Program.Current("weak-2p");
+        var weakRoot = new CastleSimulation(2,weak);
+        weakRoot.State.CopyFrom(state);
+        weakRoot.ForgetHiddenOrder();
+        var weakPlanner = new CastleTurnPlan(2,weak,keys);
+        plan.Clear();
+        plan.AddRange(new[]{exchange,confirm});
+        weakPlanner.DeferExchanges(weakRoot,plan,default);
+        Require(plan.SequenceEqual(new[]{confirm}),"Weak AI stopped deferral at the dice reveal.");
+
+        state.roundGardeners.Clear();
+        state.phase = Phase.Playing;
+        state.round = 3;
+        Rules.PrepareDice(state,0);
+        player.resources[(int)Resource.Seal] = 2;
+        player.resources[(int)Resource.Food] = 2;
+        player.resources[(int)Resource.Coin] = 0;
+        Check(state,new[]{"trade:3","confirm"},"confirm");
+        Check(state,new[]{"trade:0","confirm"},"trade:0","confirm");
+
+        state.phase = Phase.Draft;
+        state.round = 1;
+        state.turn = 0;
+        Rules.PrepareDice(state,2);
+        state.tasks.Add(Catalog.Gain(Resource.Any,3));
+        var merged = new CastleSearch(strong,2);
+        var tree = new CastleSearch(strong,2,mergePositions:false);
+        foreach (var search in new[]{merged,tree})
+        {
+            search.Capture(state);
+            search.PlanTurn(72317,plan,iterations:256,milliseconds:0);
+            Require(search.CompletedIterations == 256,"The comparison used different search budgets.");
+            var rules = new Rules(state);
+            foreach (var move in plan) rules.Apply(move.Id);
+        }
+        Require(merged.TranspositionHits > 0 && tree.TranspositionHits == 0,
+            "Same-turn resource orders did not share any search positions.");
+        Console.WriteLine($"PASS exchange deferral and transpositions: {merged.TranspositionHits} shared positions at 256 iterations, " +
+            $"maximum depth {merged.MaximumDepth} vs {tree.MaximumDepth}.");
     }
 
     static void CheckSealRetention()

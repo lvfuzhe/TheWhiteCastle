@@ -25,24 +25,39 @@ namespace PortableBoardAi
     {
         private struct Node
         {
+            public int Scope, FirstEdge, EdgeCount, Visits;
+        }
+
+        private struct Edge
+        {
             public TMove Move;
-            public int FirstChild, NextSibling, ChildCount, Visits;
+            public int Target, Next, Visits;
         }
 
         private readonly TState simulation;
         private readonly TMove[] moves;
         private readonly int[] path;
+        private readonly Func<TState, object> positionKey;
+        private readonly Func<TMove, bool> endsTurn;
+        private readonly Func<TState, TMove, TMove, bool> preferWhenClose;
+        private readonly Dictionary<(int Scope, int Depth, object Position), int> transpositions =
+            new Dictionary<(int Scope, int Depth, object Position), int>();
         private readonly double[] utilities;
         private readonly int playerCount, treeDepth, rolloutSteps;
         private readonly double exploration, noiseProbability, noiseAmplitude;
         private Node[] nodes = Array.Empty<Node>();
+        private Edge[] edges = Array.Empty<Edge>();
         private double[] totals = Array.Empty<double>();
-        private int nodeCount;
+        private int nodeCount, edgeCount;
         public int CompletedIterations { get; private set; }
+        internal int TranspositionHits { get; private set; }
+        internal int MaximumDepth { get; private set; }
 
         public MctsSearch(Func<TState> createBuffer, int playerCount, int maxMoves,
             int treeDepth = 16, int rolloutSteps = 22, double exploration = 0.75,
-            double noiseProbability = 0.10, double noiseAmplitude = 0.5)
+            double noiseProbability = 0.10, double noiseAmplitude = 0.5,
+            Func<TState, object> positionKey = null, Func<TMove, bool> endsTurn = null,
+            Func<TState, TMove, TMove, bool> preferWhenClose = null)
         {
             if (createBuffer == null) throw new ArgumentNullException(nameof(createBuffer));
             if (playerCount < 2) throw new ArgumentOutOfRangeException(nameof(playerCount));
@@ -63,6 +78,9 @@ namespace PortableBoardAi
             this.exploration = exploration;
             this.noiseProbability = noiseProbability;
             this.noiseAmplitude = noiseAmplitude;
+            this.positionKey = positionKey;
+            this.endsTurn = endsTurn;
+            this.preferWhenClose = preferWhenClose;
             moves = new TMove[maxMoves];
             path = new int[checked(treeDepth + 1)];
             utilities = new double[playerCount];
@@ -77,7 +95,8 @@ namespace PortableBoardAi
             if (milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
             cancellation.ThrowIfCancellationRequested();
             CompletedIterations = 0;
-            nodeCount = 0;
+            TranspositionHits = MaximumDepth = nodeCount = edgeCount = 0;
+            transpositions.Clear();
             move = default;
             if (snapshot.IsTerminal || snapshot.IsChance) return false;
 
@@ -95,12 +114,11 @@ namespace PortableBoardAi
             if (nodes.Length < requiredNodes)
             {
                 nodes = new Node[requiredNodes];
+                edges = new Edge[requiredNodes];
                 totals = new double[checked(requiredNodes * playerCount)];
             }
             nodeCount = 1;
             nodes[0] = default;
-            Array.Clear(totals, 0, playerCount);
-            path[0] = 0;
             for (var iteration = 0; iteration < iterations; iteration++)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -116,13 +134,16 @@ namespace PortableBoardAi
                     cancellation.ThrowIfCancellationRequested();
                     if (Stopwatch.GetTimestamp() >= deadline) break;
                     var wideningLimit = 3 + (int)(1.6 * Math.Sqrt(nodes[node].Visits));
-                    var child = nodes[node].ChildCount < wideningLimit ? Expand(node) : 0;
-                    var expanded = child != 0;
-                    if (!expanded) child = BestChild(node, simulation.PlayerToMove);
-                    simulation.Apply(nodes[child].Move);
-                    path[++depth] = child;
-                    node = child;
-                    if (expanded) break;
+                    var edge = nodes[node].EdgeCount < wideningLimit ? Expand(node, depth + 1) : 0;
+                    if (edge != 0)
+                    {
+                        path[depth++] = edge;
+                        break;
+                    }
+                    edge = BestEdge(node, simulation.PlayerToMove);
+                    simulation.Apply(edges[edge].Move);
+                    path[depth++] = edge;
+                    node = edges[edge].Target;
                 }
 
                 for (var step = 0; step < rolloutSteps && !simulation.IsTerminal; step++)
@@ -135,17 +156,21 @@ namespace PortableBoardAi
                 if (Stopwatch.GetTimestamp() >= deadline) break;
                 simulation.Evaluate(utilities);
                 CompletedIterations++;
-                for (var index = 0; index <= depth; index++)
+                MaximumDepth = Math.Max(MaximumDepth, depth);
+                nodes[0].Visits++;
+                for (var index = 0; index < depth; index++)
                 {
                     var visited = path[index];
-                    nodes[visited].Visits++;
+                    edges[visited].Visits++;
+                    nodes[edges[visited].Target].Visits++;
                     for (var seat = 0; seat < playerCount; seat++)
                         totals[visited * playerCount + seat] += utilities[seat];
                 }
             }
 
-            var best = MostVisitedChild(0, rootPlayer);
-            if (best != 0) move = nodes[best].Move;
+            simulation.CopyFrom(snapshot);
+            var best = PlanEdge(0, rootPlayer);
+            if (best != 0) move = edges[best].Move;
             return true;
         }
 
@@ -154,7 +179,8 @@ namespace PortableBoardAi
         {
             simulation.CopyFrom(snapshot);
             int player = simulation.PlayerToMove;
-            int node = nodeCount == 0 ? -1 : FindChild(0, first);
+            int edge = nodeCount == 0 ? 0 : FindEdge(0, first);
+            int node = edge == 0 ? -1 : edges[edge].Target;
             TMove move = first;
             while (true)
             {
@@ -164,13 +190,13 @@ namespace PortableBoardAi
                 simulation.Apply(move);
                 if (simulation.IsTerminal || simulation.IsChance || simulation.PlayerToMove != player) return;
                 int count = ReadMoves();
-                int child = node < 0 ? 0 : MostVisitedChild(node, player);
+                int child = node < 0 ? 0 : PlanEdge(node, player);
                 // The plan is built from the observed position. Only use a
                 // cached branch when its action is still available here.
-                if (child != 0 && Array.IndexOf(moves, nodes[child].Move, 0, count) >= 0)
+                if (child != 0 && Array.IndexOf(moves, edges[child].Move, 0, count) >= 0)
                 {
-                    move = nodes[child].Move;
-                    node = child;
+                    move = edges[child].Move;
+                    node = edges[child].Target;
                 }
                 else
                 {
@@ -180,20 +206,25 @@ namespace PortableBoardAi
             }
         }
 
-        private int FindChild(int parent, TMove move)
+        private int FindEdge(int parent, TMove move)
         {
-            for (int child = nodes[parent].FirstChild; child != 0; child = nodes[child].NextSibling)
-                if (nodes[child].Move.Equals(move)) return child;
-            return -1;
+            for (int edge = nodes[parent].FirstEdge; edge != 0; edge = edges[edge].Next)
+                if (edges[edge].Move.Equals(move)) return edge;
+            return 0;
         }
 
-        private int MostVisitedChild(int parent, int player)
+        private int PlanEdge(int parent, int player)
         {
             int best = 0;
-            for (int child = nodes[parent].FirstChild; child != 0; child = nodes[child].NextSibling)
-                if (nodes[child].Visits != 0 && (best == 0 || nodes[child].Visits > nodes[best].Visits ||
-                    (nodes[child].Visits == nodes[best].Visits && Mean(child, player) > Mean(best, player))))
-                    best = child;
+            for (int edge = nodes[parent].FirstEdge; edge != 0; edge = edges[edge].Next)
+                if (edges[edge].Visits != 0 && (best == 0 || edges[edge].Visits > edges[best].Visits ||
+                    (edges[edge].Visits == edges[best].Visits && Mean(edge, player) > Mean(best, player))))
+                    best = edge;
+            if (preferWhenClose == null || best == 0 || edges[best].Visits < 8) return best;
+            for (int edge = nodes[parent].FirstEdge; edge != 0; edge = edges[edge].Next)
+                if (edges[edge].Visits >= 8 && Math.Abs(Mean(edge, player) - Mean(best, player)) <= .015 &&
+                    preferWhenClose(simulation, edges[edge].Move, edges[best].Move))
+                    return edge;
             return best;
         }
 
@@ -221,16 +252,16 @@ namespace PortableBoardAi
             return moves[bestIndex];
         }
 
-        private int Expand(int parent)
+        private int Expand(int parent, int depth)
         {
             var count = ReadMoves();
-            if (nodes[parent].ChildCount >= count) return 0;
+            if (nodes[parent].EdgeCount >= count) return 0;
             var bestIndex = -1;
             var bestValue = double.NegativeInfinity;
             for (var index = 0; index < count; index++)
             {
                 var move = moves[index];
-                if (FindChild(parent, move) >= 0) continue;
+                if (FindEdge(parent, move) != 0) continue;
                 var value = simulation.MoveValue(move);
                 if (value <= bestValue) continue;
                 bestValue = value;
@@ -238,30 +269,48 @@ namespace PortableBoardAi
             }
             if (bestIndex < 0) return 0;
 
-            var created = nodeCount++;
-            nodes[created] = new Node { Move = moves[bestIndex], NextSibling = nodes[parent].FirstChild };
+            var selected = moves[bestIndex];
+            simulation.Apply(selected);
+            int scope = nodes[parent].Scope;
+            int target = nodeCount;
+            if (endsTurn?.Invoke(selected) == true) scope = target;
+            else if (positionKey != null && !simulation.IsTerminal && !simulation.IsChance)
+            {
+                // Equal-depth keys keep the graph acyclic and give shared
+                // decisions the same remaining search horizon.
+                var key = (scope, depth, positionKey(simulation));
+                if (transpositions.TryGetValue(key, out target)) TranspositionHits++;
+                else
+                {
+                    target = nodeCount;
+                    transpositions.Add(key, target);
+                }
+            }
+            if (target == nodeCount) nodes[nodeCount++] = new Node { Scope = scope };
+            var created = ++edgeCount;
+            edges[created] = new Edge { Move = selected, Target = target, Next = nodes[parent].FirstEdge };
             Array.Clear(totals, created * playerCount, playerCount);
-            nodes[parent].FirstChild = created;
-            nodes[parent].ChildCount++;
+            nodes[parent].FirstEdge = created;
+            nodes[parent].EdgeCount++;
             return created;
         }
 
-        private int BestChild(int parent, int player)
+        private int BestEdge(int parent, int player)
         {
             var best = 0;
             var bestValue = double.NegativeInfinity;
             var parentLog = Math.Log(nodes[parent].Visits);
-            for (var child = nodes[parent].FirstChild; child != 0; child = nodes[child].NextSibling)
+            for (var edge = nodes[parent].FirstEdge; edge != 0; edge = edges[edge].Next)
             {
-                var value = Mean(child, player) + exploration * Math.Sqrt(parentLog / nodes[child].Visits);
+                var value = Mean(edge, player) + exploration * Math.Sqrt(parentLog / edges[edge].Visits);
                 if (value <= bestValue) continue;
                 bestValue = value;
-                best = child;
+                best = edge;
             }
             if (best == 0) throw new InvalidOperationException("A visited decision node has no selectable child.");
             return best;
         }
 
-        private double Mean(int node, int player) => totals[node * playerCount + player] / nodes[node].Visits;
+        private double Mean(int edge, int player) => totals[edge * playerCount + player] / edges[edge].Visits;
     }
 }

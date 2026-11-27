@@ -59,18 +59,26 @@ namespace WhiteCastle
         readonly AiPreset preset;
         readonly MctsSearch<CastleSimulation, CastleMove> search;
         readonly CastleSimulation snapshot, planningRoot;
+        readonly CastleTurnPlan turnPlan;
+        readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
 
-        public CastleSearch(AiPreset preset, int players)
+        public CastleSearch(AiPreset preset, int players) : this(preset, players, true) { }
+
+        internal CastleSearch(AiPreset preset, int players, bool mergePositions)
         {
             preset.Validate(AiPreset.Key(preset.Omniscient ? SeatControl.Strong : SeatControl.Weak, players));
             this.preset = preset.Copy();
             snapshot = new CastleSimulation(players, this.preset);
             planningRoot = new CastleSimulation(players, this.preset);
+            turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
-                preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude);
+                preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude,
+                mergePositions ? simulation => positionKeys.Read(simulation.State, this.preset.Omniscient) : null,
+                EndsTurn, (simulation, choice, alternative) => choice.Is("confirm") && alternative.Is("trade") &&
+                    turnPlan.CanDeferAtConfirmation(simulation, alternative, choice));
         }
 
         // Call on the owner thread. Search only touches its private copy thereafter.
@@ -90,6 +98,8 @@ namespace WhiteCastle
         }
 
         public int CompletedIterations { get; private set; }
+        internal int TranspositionHits => search.TranspositionHits;
+        internal int MaximumDepth => search.MaximumDepth;
 
         // Call on the owner thread after Capture, outside a running search.
         public void WriteActionMask(Span<bool> mask)
@@ -121,7 +131,10 @@ namespace WhiteCastle
                 {
                     if (search.TryFindMove(planningRoot, iterations ?? preset.iterations, seed, out var first,
                         !preset.Omniscient, milliseconds ?? preset.milliseconds, cancellation))
+                    {
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
+                        turnPlan.DeferExchanges(snapshot, plan, cancellation);
+                    }
                     CompletedIterations = search.CompletedIterations;
                     return;
                 }
@@ -185,6 +198,20 @@ namespace WhiteCastle
             return choices.Count;
         }
         public void Apply(CastleMove move) => rules.ApplySimulation(move.Id, !preset.Omniscient);
+        internal bool TryApply(CastleMove move, out CastleMove legalMove)
+        {
+            rules.FillChoices(choices);
+            foreach (var choice in choices)
+            {
+                if (choice.id != move.Id) continue;
+                legalMove = new CastleMove(choice);
+                Apply(legalMove);
+                return true;
+            }
+            legalMove = default;
+            return false;
+        }
+        internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
     }

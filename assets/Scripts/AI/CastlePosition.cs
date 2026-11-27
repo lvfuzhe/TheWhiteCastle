@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+
+namespace WhiteCastle
+{
+    // An exact key for rules and evaluation, independent of presentation labels.
+    internal sealed class CastlePosition : IEquatable<CastlePosition>
+    {
+        readonly int[] fields;
+        readonly int hash;
+
+        internal CastlePosition(List<int> fields)
+        {
+            this.fields = fields.ToArray();
+            int value = 17;
+            foreach (int field in this.fields) value = unchecked(value * 31 + field);
+            hash = value;
+        }
+
+        public bool Equals(CastlePosition other) => other != null && hash == other.hash &&
+            fields.AsSpan().SequenceEqual(other.fields);
+        public override bool Equals(object other) => other is CastlePosition position && Equals(position);
+        public override int GetHashCode() => hash;
+    }
+
+    internal sealed class CastlePositionKeys
+    {
+        readonly List<int> fields = new List<int>(320);
+        readonly Dictionary<string, int> effectKinds = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        internal CastlePosition Read(State state, bool includeHidden)
+        {
+            fields.Clear();
+            fields.Add(state.version);
+            fields.Add((int)state.phase);
+            fields.Add(state.round);
+            fields.Add(state.turn);
+            fields.Add(state.active);
+            fields.Add(state.draftIndex);
+            fields.Add(state.placed ? 1 : 0);
+            fields.Add(state.stamp);
+            fields.Add(state.nextDie);
+            fields.Add(state.domainBonusMask);
+            fields.Add(state.rightBridgeMask);
+            fields.Add(state.daimyo);
+            Add(state.order);
+            Add(state.rooms);
+            Add(state.roomColors);
+            Add(state.well);
+            Add(state.gardens);
+            Add(state.yards);
+            Add(state.favorOwners);
+            Add(state.favorPieces);
+            Add(state.daimyoArrivals);
+            Add(state.draftResources);
+            Add(state.draftActions);
+            Add(state.roundGardeners);
+            AddDice(state.bridge);
+            fields.Add(state.spaces.Count);
+            foreach (var space in state.spaces)
+            {
+                fields.Add(space.id);
+                fields.Add(space.owner);
+                fields.Add(space.value);
+                AddDice(space.dice);
+            }
+            fields.Add(state.players.Length);
+            foreach (var player in state.players)
+            {
+                Add(player.resources);
+                Add(player.courtiers);
+                Add(player.gardeners);
+                Add(player.warriors);
+                fields.Add(player.actionCard);
+                fields.Add(player.startingResource);
+                fields.Add(player.influenceStamp);
+                Add(player.lanternCards);
+                AddEffects(player.lantern);
+            }
+            AddEffects(state.tasks);
+            if (includeHidden)
+            {
+                fields.Add(unchecked((int)state.random));
+                Add(state.upcomingDice);
+                Add(state.stewardDeck);
+                Add(state.diplomatDeck);
+            }
+            // Weak search stops tree traversal before a reveal. All samples
+            // in that tree therefore share the original unseen card multiset.
+            return new CastlePosition(fields);
+        }
+
+        void Add(IReadOnlyList<int> values)
+        {
+            fields.Add(values.Count);
+            for (int index = 0; index < values.Count; index++) fields.Add(values[index]);
+        }
+
+        void AddDice(List<Die> dice)
+        {
+            fields.Add(dice.Count);
+            foreach (var die in dice)
+            {
+                fields.Add(die.id);
+                fields.Add(die.color);
+                fields.Add(die.value);
+            }
+        }
+
+        void AddEffects(List<Effect> effects)
+        {
+            fields.Add(effects.Count);
+            foreach (var effect in effects)
+            {
+                if (!effectKinds.TryGetValue(effect.kind, out int kind))
+                {
+                    kind = effectKinds.Count;
+                    effectKinds.Add(effect.kind, kind);
+                }
+                fields.Add(kind);
+                fields.Add(effect.amount);
+                fields.Add(effect.arg);
+                AddEffects(effect.children);
+            }
+        }
+    }
+}
