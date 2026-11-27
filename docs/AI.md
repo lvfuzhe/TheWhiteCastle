@@ -104,16 +104,31 @@ dotnet run --project $aiProject -c Release -- apply $weightReport
 
 ### 没有终测候选时继续擂台
 
-`CandidateChanged=False` 时，从 `Logs/ai-diagnostics/candidate-list-*.html` 查看候选。对应 JSON 中的 `Id` 从 0 编号，与 `Candidates` 数组下标一致。根据阶段表现选定候选后，用原报告继续步骤 4 和 5。省略 `-Seed` 时沿用原报告的起始种子，显式设置 `-Seed` 可使用新擂台样本。如果列表为空，本轮没有可供挑选的候选。
+`CandidateChanged=False` 时，从 `Logs/ai-diagnostics/candidate-list-*.html` 查看候选，再把同名的 `candidate-list-*.json` 路径和表中的 `Id` 填入下方脚本。调优报告和周期清单没有 `Candidates` 数组。候选列表的 `Report` 字段指向原调优报告，用于继续步骤 4 和 5。省略 `-Seed` 时沿用原报告的起始种子，显式设置 `-Seed` 可使用新擂台样本。
 
 ```powershell
-$listPath = Read-Host '输入候选列表 JSON 路径'
-$list = Get-Content -LiteralPath $listPath -Raw -Encoding UTF8 | ConvertFrom-Json
-$id = [int](Read-Host '输入候选 Id')
-if ($id -lt 0 -or $id -ge $list.Candidates.Count) { throw '候选 Id 超出范围' }
+$listPath = (Resolve-Path -LiteralPath (Read-Host '输入 candidate-list-*.json 的路径') -ErrorAction Stop).Path
+$list = Get-Content -LiteralPath $listPath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+$property = $list.PSObject.Properties['Candidates']
+if ($null -eq $property -or $property.Value -isnot [array]) {
+    throw "文件缺少 Candidates 数组。请选择 candidate-list-*.json。当前文件为 $listPath"
+}
+$candidates = $property.Value
+if ($candidates.Count -eq 0) { throw "候选列表为空。当前文件为 $listPath" }
+$id = 0
+if (-not [int]::TryParse((Read-Host '输入表中的候选 Id'), [ref]$id)) { throw '请输入整数候选 Id' }
+$selected = @($candidates | Where-Object { $_.Id -eq $id })
+if ($selected.Count -ne 1) {
+    throw "候选 Id $id 未唯一匹配。当前列表的 Id 为 $($candidates.Id -join ', ')"
+}
+$report = [string]$list.Report
+if ($null -eq $selected[0].Preset -or [string]::IsNullOrWhiteSpace($report)) {
+    throw "候选列表缺少 Preset 或 Report。当前文件为 $listPath"
+}
+$report = (Resolve-Path -LiteralPath $report -ErrorAction Stop).Path
 $candidate = Join-Path (Split-Path -Parent $listPath) "candidate-$id.json"
-$list.Candidates[$id].Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidate -Encoding UTF8
-& $cycle -SelectedReport $list.Report -CandidatePreset $candidate -Pairs 96 -Iterations 3200 -Milliseconds 5000
+$selected[0].Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidate -Encoding UTF8 -ErrorAction Stop
+& $cycle -SelectedReport $report -CandidatePreset $candidate -Pairs 96 -Iterations 3200 -Milliseconds 5000
 ```
 
 ### 查看分歧局面
