@@ -3,7 +3,7 @@
   "id": "strong-2p",
   "iterations": 3200,
   "milliseconds": 5000,
-  "finalRoundSearch": "exact",
+  "finalRoundSearch": "placement",
   "treeDepth": 26,
   "rolloutSteps": 32,
   "exploration": 0.82,

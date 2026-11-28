@@ -43,6 +43,7 @@ static class Checks
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
         CheckEndgameSearch();
+        CheckPromotionEndgame();
         CheckResourcePreparation();
         CheckDevelopmentPreparation();
         CheckTrainingReview();
@@ -1216,7 +1217,7 @@ static class Checks
         normal.PlanTurn(42,plan,iterations:0,milliseconds:1);
         var fifthResult = new Rules(fifth.Copy());
         foreach (var move in plan) fifthResult.Apply(move.Id);
-        Require(normal.EndgameAlgorithm == "alpha-beta" && normal.EndgameNodes > 0 && fifthResult.State.turn == 5 &&
+        Require(normal.EndgameAlgorithm == "placement-minimax" && normal.EndgameNodes > 0 && fifthResult.State.turn == 5 &&
             fifthResult.State.active != fifth.active && !fifthResult.State.placed,
             "The fifth hand did not search through the opponent's last hand.");
         Require(BestOutcome(fifth,fifth.active) == BestOutcome(fifthResult.State,fifth.active),
@@ -1238,11 +1239,23 @@ static class Checks
             "Minimax and hybrid disagreed on the solved last-hand plan.");
         normal.Capture(rules.State);
         normal.PlanTurn(42,plan);
-        Require(normal.EndgameAlgorithm=="alpha-beta" && plan.SequenceEqual(finalPlan),
-            "The standard strong preset did not play the exact last-hand plan.");
+        Require(normal.EndgameAlgorithm=="placement-minimax" && plan[^1].Is("confirm"),
+            "The standard strong preset did not play a complete last-hand plan.");
         Require(normal.TryFindMove(42,out var first) && first.Equals(plan[0]),
             "The single-move entry point skipped exact settlement.");
         int best = BestOutcome(rules.State,seat);
+        var tied = rules.State.Copy();
+        tied.placed = true;
+        tied.tasks.Add(new Effect("light",1,108));
+        tied.well = new[]{0,0};
+        Array.Clear(tied.players[seat].resources,0,tied.players[seat].resources.Length);
+        normal.Capture(tied);
+        normal.PlanTurn(42,finalPlan);
+        Require(finalPlan[0].Id == "light:2","Equal-scoring settlements did not favor the farther heron.");
+        tied.players[seat].resources[(int)Resource.Coin] = 1;
+        normal.Capture(tied);
+        normal.PlanTurn(42,finalPlan);
+        Require(finalPlan[0].Id == "light:0","Heron distance took priority over a higher rule score.");
         foreach (var move in plan) rules.Apply(move.Id);
         Require(rules.State.phase==Phase.Finished && BestOutcome(rules.State,seat)==best,
             "The exact continuation disagreed with exhaustive scoring.");
@@ -1270,6 +1283,53 @@ static class Checks
             }
             return bestValue;
         }
+    }
+
+    static void CheckPromotionEndgame()
+    {
+        var game = Rules.NewGame(2,1821385628);
+        string[] hands = {
+            "draft:1 confirm",
+            "draft:2 resource:0 resource:0 resource:1 confirm",
+            "place:4:9 garden:1 trade:3 confirm",
+            "place:8:13 yard:0 confirm",
+            "place:6:4 card-row:0 yard:1 domain:0 garden:5 confirm",
+            "place:0:0 card-row:1 audience climb:0:2 light:1 confirm",
+            "place:5:7 trade:1 confirm",
+            "place:3:5 principal:gardener garden:0 pay domain:1 confirm",
+            "round-garden:1 round-garden:5 confirm",
+            "pay-effect:0 domain:0 pay yard:1 domain:1 confirm",
+            "place:10:3 card-row:0 yard:1 trade:0 domain:0 garden:3 confirm",
+            "place:16:4 trade:1 card-row:0 yard:1 domain:1 confirm",
+            "place:11:2 card-row:1 confirm",
+            "place:17:13 confirm",
+            "place:13:6 trade:1 principal:warrior yard:1 domain:0 garden:0 skip confirm",
+            "place:9:5 principal:gardener garden:4 trade:3 pay garden:3 confirm",
+            "round-garden:3 trade:3 pay-effect:0 garden:5 confirm",
+            "round-garden:3 round-garden:5 confirm",
+            "place:24:13 confirm",
+            "place:26:10 skip confirm",
+            "place:21:5 principal:gardener garden:1 confirm",
+            "place:22:1 card-row:1 audience climb:0:1 light:0 confirm"
+        };
+        foreach (string hand in hands)
+            foreach (string move in hand.Split(' ')) game.Apply(move);
+
+        Require(game.State.round == 3 && game.State.turn == 4,"The promotion replay did not reach the fifth hand.");
+        var preset = Program.Current("strong-2p");
+        var search = new CastleSearch(preset,2);
+        var plan = new List<CastleMove>();
+        int seat = game.State.active;
+        search.Capture(game.State);
+        search.PlanTurn(42,plan);
+        foreach (var move in plan) game.Apply(move.Id);
+        var exact = new CastleEndgameSearch(preset);
+        Require(exact.TryPlan(game.State,plan,true,int.MaxValue,long.MaxValue,default),"Could not solve the promotion reply.");
+        foreach (var move in plan) game.Apply(move.Id);
+        var scores = game.Scores();
+        // Grouping this fifth hand by dice placement alone gives only a ten-point lead.
+        Require(game.State.phase == Phase.Finished && scores[0].player == seat && scores[0].total-scores[1].total == 12,
+            "Fifth-hand grouping discarded a promotion that limited the opponent's reply.");
     }
 
     static void CheckResourcePreparation()

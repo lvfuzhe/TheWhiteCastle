@@ -28,7 +28,23 @@ namespace WhiteCastle
         readonly List<int> fields = new List<int>(320);
         readonly Dictionary<string, int> effectKinds = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        internal CastlePosition Read(State state, bool includeHidden)
+        internal CastlePosition Read(State state, bool includeHidden) => Read(state,includeHidden,-1);
+
+        internal CastlePosition ReadPromotionBoard(State state)
+        {
+            fields.Clear();
+            Add(state.rooms);
+            Add(state.stewardDeck);
+            Add(state.diplomatDeck);
+            Add(state.favorOwners);
+            Add(state.favorPieces);
+            Add(state.daimyoArrivals);
+            return new CastlePosition(fields);
+        }
+
+        internal CastlePosition ReadLastHand(State state) => Read(state,includeHidden:true,state.active);
+
+        CastlePosition Read(State state, bool includeHidden, int lastActor)
         {
             fields.Clear();
             fields.Add(state.version);
@@ -38,7 +54,10 @@ namespace WhiteCastle
             fields.Add(state.active);
             fields.Add(state.draftIndex);
             fields.Add(state.placed ? 1 : 0);
-            fields.Add(state.stamp);
+            // Only the remaining player's turn is evaluated. Their scoring and legal choices
+            // need no opponent inventory, and a new heron stamp always moves ahead.
+            fields.Add(lastActor < 0 ? state.stamp :
+                state.players[lastActor].influenceStamp.CompareTo(state.players[1-lastActor].influenceStamp));
             fields.Add(state.nextDie);
             fields.Add(state.domainBonusMask);
             fields.Add(state.rightBridgeMask);
@@ -65,15 +84,17 @@ namespace WhiteCastle
                 AddDice(space.dice);
             }
             fields.Add(state.players.Length);
-            foreach (var player in state.players)
+            for (int index = 0; index < state.players.Length; index++)
             {
+                if (lastActor >= 0 && index != lastActor) continue;
+                var player = state.players[index];
                 Add(player.resources);
                 Add(player.courtiers);
                 Add(player.gardeners);
                 Add(player.warriors);
                 fields.Add(player.actionCard);
                 fields.Add(player.startingResource);
-                fields.Add(player.influenceStamp);
+                if (lastActor < 0) fields.Add(player.influenceStamp);
                 Add(player.lanternCards);
                 AddEffects(player.lantern);
             }

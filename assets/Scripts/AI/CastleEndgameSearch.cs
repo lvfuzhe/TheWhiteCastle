@@ -5,7 +5,7 @@ using System.Threading;
 
 namespace WhiteCastle
 {
-    internal sealed class CastleEndgameSearch
+    internal sealed partial class CastleEndgameSearch
     {
         const int Exact = -1, MaxActions = 128, MaxDepth = 24;
         const int RootChoices = 12, ReplyChoices = 5;

@@ -235,6 +235,13 @@ namespace WhiteCastle
         bool TryPlanEndgame(List<CastleMove> plan, int visits, ref int time, CancellationToken cancellation)
         {
             var state = snapshot.State;
+            if (preset.finalRoundSearch == "placement")
+            {
+                endgame.PlanByPlacement(state,plan,cancellation);
+                EndgameNodes = endgame.Nodes;
+                EndgameAlgorithm = "placement-minimax";
+                return true;
+            }
             if (preset.finalRoundSearch == "exact")
             {
                 if (!endgame.TryPlan(state,plan,true,int.MaxValue,long.MaxValue,cancellation))
