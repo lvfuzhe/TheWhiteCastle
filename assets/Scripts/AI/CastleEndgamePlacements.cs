@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 
 namespace WhiteCastle
@@ -25,6 +26,7 @@ namespace WhiteCastle
         internal void PlanByPlacement(State state, List<CastleMove> plan, CancellationToken token)
         {
             cancellation = token;
+            deadline = long.MaxValue;
             Nodes = CompletedDepth = 0;
             exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
             plan.Clear();
@@ -42,28 +44,18 @@ namespace WhiteCastle
                     return;
                 }
 
-                var replies = new Dictionary<CastlePosition, PlacementLine>();
-                CollectReplyBoards(0,actor,new HashSet<CastlePosition>(),new List<CastleMove>(),replies);
-                var candidates = new List<PlacementLine>(replies.Values);
-                candidates.Sort((left,right) => right.Score.CompareTo(left.Score));
+                var candidates = CollectReplyBoards(0,actor);
                 int best = int.MinValue;
                 int bestMargin = 0;
                 int bestInfluence = -1;
                 foreach (var line in candidates)
                 {
-                    int opponent = line.After.active;
                     int points = line.Score/RulePointWeight;
                     // Once a reply makes this placement lose by a larger margin, further replies cannot restore it.
                     int cutoff = best == int.MinValue ? int.MaxValue : (points-bestMargin+1)*RulePointWeight;
-                    At(0).Load(line.After);
-                    int reply = SettleTurn(0,opponent,cutoff);
-                    if (reply >= cutoff) continue;
-                    int margin = points-reply/RulePointWeight;
-                    int influence = line.After.players[actor].Get(Resource.Influence);
-                    int opponentInfluence = reply%RulePointWeight/2;
-                    bool wonTiebreak = influence == opponentInfluence ? reply%2 == 0 : influence > opponentInfluence;
-                    int outcome = margin == 0 ? (wonTiebreak ? 1 : -1) : Math.Sign(margin);
-                    int value = 2*margin + outcome;
+                    At(0).Rules.State.CopyFrom(line.After);
+                    int value = AgainstFinalReply(0,line.Score,cutoff,out int margin);
+                    int influence = line.Score%RulePointWeight/2;
                     if (value < best || value == best && influence <= bestInfluence) continue;
                     best = value;
                     bestMargin = margin;
@@ -76,46 +68,79 @@ namespace WhiteCastle
             finally { Array.Clear(exactTable,0,exactTable.Length); }
         }
 
-        void CollectReplyBoards(int index, int actor, HashSet<CastlePosition> seen, List<CastleMove> prefix,
-            Dictionary<CastlePosition, PlacementLine> replies)
+        // With a cutoff, the result can overestimate the penultimate player's value.
+        int AgainstFinalReply(int index, int score, int cutoff, out int margin)
+        {
+            int reply = SettleTurn(index,At(index).Rules.State.active,cutoff);
+            margin = score/RulePointWeight-reply/RulePointWeight;
+            int influence = score%RulePointWeight/2;
+            int opponentInfluence = reply%RulePointWeight/2;
+            bool wonTiebreak = influence == opponentInfluence ? reply%2 == 0 : influence > opponentInfluence;
+            return 2*margin + (margin == 0 ? (wonTiebreak ? 1 : -1) : Math.Sign(margin));
+        }
+
+        void CheckSettlementBudget()
         {
             cancellation.ThrowIfCancellationRequested();
+            if (deadline != long.MaxValue && Stopwatch.GetTimestamp() >= deadline) throw new SearchLimit();
+        }
+
+        List<PlacementLine> CollectReplyBoards(int index, int actor)
+        {
+            var replies = new Dictionary<CastlePosition, PlacementLine>();
+            var prefix = new List<CastleMove>();
+            VisitSettlements(index,new HashSet<CastlePosition>(),prefix,settledIndex =>
+            {
+                var rules = At(settledIndex).Rules;
+                var key = keys.ReadFinalReplyBoard(rules.State,1-actor);
+                int score = SettledScore(rules,actor);
+                if (!replies.TryGetValue(key,out var previous) || score > previous.Score)
+                    replies[key] = new PlacementLine(score,ConfirmSettlement(settledIndex).Copy(),new List<CastleMove>(prefix));
+                return true;
+            });
+            var candidates = new List<PlacementLine>(replies.Values);
+            candidates.Sort((left,right)=>right.Score.CompareTo(left.Score));
+            return candidates;
+        }
+
+        State ConfirmSettlement(int index)
+        {
+            var next = At(index+1).Rules;
+            next.State.CopyFrom(At(index).Rules.State);
+            next.ApplySimulation("confirm",stopAtChance:false);
+            return next.State;
+        }
+
+        bool VisitSettlements(int index, HashSet<CastlePosition> seen, List<CastleMove> prefix, Func<int,bool> visit)
+        {
+            CheckSettlementBudget();
             Nodes++;
             var level = At(index);
             var state = level.Rules.State;
-            if (!seen.Add(keys.Read(state,includeHidden:true))) return;
+            if (!seen.Add(keys.Read(state,includeHidden:true))) return true;
             level.Rules.FillChoices(level.Choices);
             var next = At(index+1);
             foreach (var choice in level.Choices)
             {
-                var move = new CastleMove(choice);
-                prefix.Add(move);
-                if (move.Is("confirm"))
+                prefix?.Add(new CastleMove(choice));
+                if (choice.id == "confirm")
                 {
-                    // Confirmation hands off the board and resets the personal domain bonus mask.
-                    // Among identical reply boards, only the actor's points and heron improve the result.
-                    var key = keys.ReadFinalReplyBoard(state,1-actor);
-                    int score = SettledScore(level.Rules,actor);
-                    if (!replies.TryGetValue(key,out var previous) || score > previous.Score)
-                    {
-                        next.Rules.State.CopyFrom(state);
-                        next.Rules.ApplySimulation(move.Id,stopAtChance:false);
-                        replies[key] = new PlacementLine(score,next.Rules.State.Copy(),new List<CastleMove>(prefix));
-                    }
+                    if (!visit(index)) return false;
                 }
                 else
                 {
                     next.Rules.State.CopyFrom(state);
-                    next.Rules.ApplySimulation(move.Id,stopAtChance:false);
-                    CollectReplyBoards(index+1,actor,seen,prefix,replies);
+                    next.Rules.ApplySimulation(choice.id,stopAtChance:false);
+                    if (!VisitSettlements(index+1,seen,prefix,visit)) return false;
                 }
-                prefix.RemoveAt(prefix.Count-1);
+                prefix?.RemoveAt(prefix.Count-1);
             }
+            return true;
         }
 
         int SettleTurn(int index, int actor, int cutoff = int.MaxValue)
         {
-            cancellation.ThrowIfCancellationRequested();
+            CheckSettlementBudget();
             Nodes++;
             var level = At(index);
             var rules = level.Rules;

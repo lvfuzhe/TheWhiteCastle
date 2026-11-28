@@ -1,0 +1,145 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace WhiteCastle
+{
+    internal sealed partial class CastleEndgameSearch
+    {
+        internal bool TryProveFourthHand(State state, List<CastleMove> plan, long stop, CancellationToken token)
+        {
+            cancellation = token;
+            deadline = stop;
+            Nodes = CompletedDepth = 0;
+            try
+            {
+                CheckSettlementBudget();
+                exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
+                var firstReply = At(0).Rules;
+                firstReply.State.CopyFrom(state);
+                foreach (var move in plan)
+                {
+                    CheckSettlementBudget();
+                    firstReply.ApplySimulation(move.Id,stopAtChance:false);
+                }
+                if (firstReply.State.turn != state.turn+1 || firstReply.State.active == state.active)
+                    return false;
+
+                int best = FourthHandValue(0,int.MinValue);
+                At(0).Load(state);
+                var bestPlan = new List<CastleMove>();
+                ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,ref best);
+                CheckSettlementBudget();
+                if (bestPlan.Count > 0)
+                {
+                    plan.Clear();
+                    plan.AddRange(bestPlan);
+                }
+                CompletedDepth = 3;
+                return true;
+            }
+            catch (SearchLimit) { return false; }
+            finally
+            {
+                if (exactTable != null) Array.Clear(exactTable,0,exactTable.Length);
+            }
+        }
+
+        void ProveFourthActions(int index, List<CastleMove> hint, List<CastleMove> prefix, List<CastleMove> bestPlan, ref int best)
+        {
+            CheckSettlementBudget();
+            Nodes++;
+            var level = At(index);
+            var state = level.Rules.State;
+            var key = keys.Read(state,includeHidden:true);
+            if (TryRead(key,Exact,out _)) return;
+
+            level.Rules.FillChoices(level.Choices);
+            // Finish the hinted line first, then consider every other legal action.
+            if (hint != null && index < hint.Count)
+            {
+                int preferred = level.Choices.FindIndex(choice=>choice.id == hint[index].Id);
+                if (preferred > 0)
+                    (level.Choices[0],level.Choices[preferred]) = (level.Choices[preferred],level.Choices[0]);
+            }
+            var next = At(index+1);
+            foreach (var choice in level.Choices)
+            {
+                var move = new CastleMove(choice);
+                next.Rules.State.CopyFrom(state);
+                next.Rules.ApplySimulation(move.Id,stopAtChance:false);
+                prefix.Add(move);
+                if (move.Is("confirm"))
+                {
+                    int value = FourthHandValue(index+1,best);
+                    if (value > best)
+                    {
+                        best = value;
+                        bestPlan.Clear();
+                        bestPlan.AddRange(prefix);
+                    }
+                }
+                else ProveFourthActions(index+1,hint != null && index < hint.Count && move.Equals(hint[index]) ? hint : null,
+                    prefix,bestPlan,ref best);
+                prefix.RemoveAt(prefix.Count-1);
+            }
+            // Every visit uses the same root perspective and the incumbent only improves.
+            exactTable[CacheSlot(key)] = (key,default);
+        }
+
+        int FourthHandValue(int index, int incumbent)
+        {
+            CheckSettlementBudget();
+            var state = At(index).Rules.State;
+            var key = keys.Read(state,includeHidden:true);
+            if (TryRead(key,Exact,out var cached) && (cached.Bound == Bound.Exact ||
+                cached.Bound == Bound.Upper && cached.Value <= incumbent))
+                return (int)cached.Value;
+
+            int actor = state.active;
+            int defense = int.MinValue, defenseMargin = 0;
+            bool exact = true;
+            if (incumbent == int.MinValue)
+            {
+                foreach (var line in CollectReplyBoards(index,actor))
+                {
+                    At(index).Rules.State.CopyFrom(line.After);
+                    ScoreDefense(index,line.Score);
+                }
+            }
+            else
+            {
+                // An opponent only needs one reply to refute this fourth-hand plan.
+                // Keep the strongest settlement observed for each final reply board.
+                var replies = new Dictionary<CastlePosition, int>();
+                exact = VisitSettlements(index,new HashSet<CastlePosition>(),null,settledIndex =>
+                {
+                    var rules = At(settledIndex).Rules;
+                    var replyBoard = keys.ReadFinalReplyBoard(rules.State,1-actor);
+                    int score = SettledScore(rules,actor);
+                    if (!replies.TryGetValue(replyBoard,out int previous) || score > previous)
+                    {
+                        replies[replyBoard] = score;
+                        ConfirmSettlement(settledIndex);
+                        ScoreDefense(settledIndex+1,score);
+                    }
+                    return defense < -incumbent;
+                });
+            }
+
+            if (defense == int.MinValue) throw new InvalidOperationException("No legal fifth-hand reply.");
+            int result = -defense;
+            exactTable[CacheSlot(key)] = (key,new Entry(result,exact ? Bound.Exact : Bound.Upper,null));
+            return result;
+
+            void ScoreDefense(int replyIndex, int score)
+            {
+                int cutoff = defense == int.MinValue ? int.MaxValue : (score/RulePointWeight-defenseMargin+1)*RulePointWeight;
+                int value = AgainstFinalReply(replyIndex,score,cutoff,out int margin);
+                if (value <= defense) return;
+                defense = value;
+                defenseMargin = margin;
+            }
+        }
+    }
+}

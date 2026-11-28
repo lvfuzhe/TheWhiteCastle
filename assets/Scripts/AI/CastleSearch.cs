@@ -104,14 +104,15 @@ namespace WhiteCastle
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null)
         {
-            if (UsesEndgameSearch())
+            int round = snapshot.State.round;
+            if (UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
+                milliseconds ?? preset.MillisecondsFor(round)))
             {
                 var plan = new List<CastleMove>();
                 PlanTurn(seed,plan,cancellation,iterations,milliseconds);
                 move = plan.Count > 0 ? plan[0] : default;
                 return plan.Count > 0;
             }
-            int round = snapshot.State.round;
             bool found = search.TryFindMove(snapshot, iterations ?? preset.IterationsFor(round), seed, out move,
                 !preset.Omniscient, milliseconds ?? preset.MillisecondsFor(round), cancellation);
             if (found) move = snapshot.PreferOpeningWellIncome(move);
@@ -155,6 +156,21 @@ namespace WhiteCastle
             plan.Clear();
             if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation)) return;
 
+            bool proveFourth = UsesFourthHandReview(visits,time);
+            long fourthDeadline = proveFourth ? Stopwatch.GetTimestamp() + (long)(time*(Stopwatch.Frequency/1000.0)) : 0;
+            PlanMctsTurn(seed,plan,cancellation,visits,proveFourth ? time/2 : time);
+            if (proveFourth && plan.Count > 0 && EndsTurn(plan[^1]))
+            {
+                bool proved = endgame.TryProveFourthHand(state,plan,fourthDeadline,cancellation);
+                EndgameAlgorithm = proved ? "fourth-hand-exact" : "fourth-hand-mcts";
+                EndgameNodes = endgame.Nodes;
+                EndgameDepth = endgame.CompletedDepth;
+            }
+        }
+
+        void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)
+        {
+            var state = snapshot.State;
             var weights = preset.ForRound(state.round);
             bool reviewEndgame = preset.Duel && preset.Omniscient && weights.chainPaymentPenalty > 0;
             bool independent = snapshot.UseIndependentScore;
@@ -221,6 +237,13 @@ namespace WhiteCastle
                 if (EndsTurn(move) || plan.Count >= MaxPlanMoves) return;
                 planningRoot.Apply(move);
             }
+        }
+
+        bool UsesFourthHandReview(int visits, int milliseconds)
+        {
+            var state = snapshot.State;
+            return preset.finalRoundSearch == "placement" && visits > 0 && milliseconds > 1 &&
+                state.round == State.RoundCount && state.phase == Phase.Playing && state.turn == 3 && !snapshot.IsChance;
         }
 
         bool UsesEndgameSearch()

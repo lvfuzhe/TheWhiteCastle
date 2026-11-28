@@ -1204,7 +1204,27 @@ static class Checks
             rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
         normal.Capture(rules.State);
         normal.PlanTurn(42,plan,iterations:16,milliseconds:0);
-        Require(normal.EndgameAlgorithm == null && normal.CompletedIterations > 0,"The fourth hand did not use MCTS.");
+        Require(normal.EndgameAlgorithm == null && normal.CompletedIterations > 0,"The iteration-only fourth hand did not use MCTS.");
+        var fourth = rules.State.Copy();
+        fourth.placed = true;
+        fourth.tasks.Add(new Effect("light",1,108));
+        foreach (var player in fourth.players)
+        {
+            Array.Clear(player.resources,0,player.resources.Length);
+            player.lantern.Clear();
+        }
+        normal.Capture(fourth);
+        normal.PlanTurn(42,plan,iterations:16,milliseconds:5000);
+        var fourthResult = new Rules(fourth);
+        foreach (var move in plan) fourthResult.Apply(move.Id);
+        Require(normal.EndgameAlgorithm == "fourth-hand-exact" && normal.EndgameDepth == 3 && fourthResult.State.turn == 4,
+            "The timed fourth hand did not prove and settle a complete legal plan.");
+        var beforeTimeout = plan.ToArray();
+        var proof = new CastleEndgameSearch(preset);
+        Require(ExactScores(new Rules(fourth),proof) == ExactScores(fourthResult,proof),
+            "The fourth-hand plan disagreed with the full action-level Minimax search.");
+        Require(!proof.TryProveFourthHand(fourth,plan,0,default) && plan.SequenceEqual(beforeTimeout),
+            "An expired fourth-hand proof changed the fallback plan.");
         while (rules.State.turn < 4)
             rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
         var fifth = rules.State.Copy();
@@ -1276,6 +1296,18 @@ static class Checks
         Require(rules.State.phase==Phase.Finished && BestOutcome(rules.State,seat)==best,
             "The exact continuation disagreed with exhaustive scoring.");
         Console.WriteLine("PASS final round searches: per-round budgets, legal Minimax continuation and exact settlement.");
+
+        (int, int) ExactScores(Rules game, CastleEndgameSearch solver)
+        {
+            var moves = new List<CastleMove>();
+            while (game.State.phase != Phase.Finished)
+            {
+                Require(solver.TryPlan(game.State,moves,true,int.MaxValue,long.MaxValue,default),"Missing exact continuation.");
+                foreach (var move in moves) game.Apply(move.Id);
+            }
+            var scores = game.Scores();
+            return (scores[0].player,scores[0].total-scores[1].total);
+        }
 
         int BestOutcome(State state, int originalSeat)
         {
