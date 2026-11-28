@@ -30,10 +30,13 @@ namespace WhiteCastle
 
         internal CastlePosition Read(State state, bool includeHidden) => Read(state,includeHidden,-1);
 
-        internal CastlePosition ReadFinalReplyBoard(State state, int responder)
+        internal CastlePosition ReadFinalReplyBoard(State state, int responder) => ReadReplyBoard(state,responder,replay:false);
+
+        internal CastlePosition ReadFifthHandReplyBoard(State state) => ReadReplyBoard(state,state.active,replay:true);
+
+        CastlePosition ReadReplyBoard(State state, int responder, bool replay)
         {
-            // This key is scoped to one penultimate hand. The responder's inventory and the
-            // fixed parts of the board stay the same. The previous player's score is ranked separately.
+            // The responder and the fixed parts of the board are scoped to a single proof.
             fields.Clear();
             int blocked = 0;
             foreach (var space in state.spaces)
@@ -41,19 +44,28 @@ namespace WhiteCastle
                     blocked |= 1 << space.id;
             fields.Add(blocked);
 
-            for (int color = 0; color < 3; color++)
+            if (replay)
             {
-                int lowest = 7, highest = 0, count = 0;
-                foreach (var die in state.bridge)
+                // Cached placement commands contain the original die IDs.
+                fields.Add(state.rightBridgeMask);
+                AddDice(state.bridge);
+            }
+            else
+            {
+                for (int color = 0; color < 3; color++)
                 {
-                    if (die.color != color) continue;
-                    lowest = Math.Min(lowest,die.value);
-                    highest = Math.Max(highest,die.value);
-                    count++;
+                    int lowest = 7, highest = 0, count = 0;
+                    foreach (var die in state.bridge)
+                    {
+                        if (die.color != color) continue;
+                        lowest = Math.Min(lowest,die.value);
+                        highest = Math.Max(highest,die.value);
+                        count++;
+                    }
+                    bool right = count == 1 && state.SingleBridgeDieOnRight(color);
+                    fields.Add(count == 0 || right ? 0 : lowest);
+                    fields.Add(count >= 2 || right ? highest : 0);
                 }
-                bool right = count == 1 && state.SingleBridgeDieOnRight(color);
-                fields.Add(count == 0 || right ? 0 : lowest);
-                fields.Add(count >= 2 || right ? highest : 0);
             }
             Add(state.rooms);
             Add(state.stewardDeck);

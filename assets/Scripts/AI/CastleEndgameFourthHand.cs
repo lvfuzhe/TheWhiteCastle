@@ -25,10 +25,11 @@ namespace WhiteCastle
                 if (firstReply.State.turn != state.turn+1 || firstReply.State.active == state.active)
                     return false;
 
-                int best = FourthHandValue(0,int.MinValue);
+                var refutations = new Dictionary<CastlePosition, CastleMove[]>();
+                int best = FourthHandValue(0,int.MinValue,refutations);
                 At(0).Load(state);
                 var bestPlan = new List<CastleMove>();
-                ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,ref best);
+                ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,refutations,ref best);
                 CheckSettlementBudget();
                 if (bestPlan.Count > 0)
                 {
@@ -45,7 +46,8 @@ namespace WhiteCastle
             }
         }
 
-        void ProveFourthActions(int index, List<CastleMove> hint, List<CastleMove> prefix, List<CastleMove> bestPlan, ref int best)
+        void ProveFourthActions(int index, List<CastleMove> hint, List<CastleMove> prefix, List<CastleMove> bestPlan,
+            Dictionary<CastlePosition, CastleMove[]> refutations, ref int best)
         {
             CheckSettlementBudget();
             Nodes++;
@@ -71,7 +73,7 @@ namespace WhiteCastle
                 prefix.Add(move);
                 if (move.Is("confirm"))
                 {
-                    int value = FourthHandValue(index+1,best);
+                    int value = FourthHandValue(index+1,best,refutations);
                     if (value > best)
                     {
                         best = value;
@@ -80,14 +82,14 @@ namespace WhiteCastle
                     }
                 }
                 else ProveFourthActions(index+1,hint != null && index < hint.Count && move.Equals(hint[index]) ? hint : null,
-                    prefix,bestPlan,ref best);
+                    prefix,bestPlan,refutations,ref best);
                 prefix.RemoveAt(prefix.Count-1);
             }
             // Every visit uses the same root perspective and the incumbent only improves.
             exactTable[CacheSlot(key)] = (key,default);
         }
 
-        int FourthHandValue(int index, int incumbent)
+        int FourthHandValue(int index, int incumbent, Dictionary<CastlePosition, CastleMove[]> refutations)
         {
             CheckSettlementBudget();
             var state = At(index).Rules.State;
@@ -109,22 +111,33 @@ namespace WhiteCastle
             }
             else
             {
-                // An opponent only needs one reply to refute this fourth-hand plan.
-                // Keep the strongest settlement observed for each final reply board.
-                var replies = new Dictionary<CastlePosition, int>();
-                exact = VisitSettlements(index,new HashSet<CastlePosition>(),null,settledIndex =>
+                var board = keys.ReadFifthHandReplyBoard(state);
+                if (refutations.TryGetValue(board,out var reply) && TryReplayFifthHand(index+1,state,reply))
                 {
-                    var rules = At(settledIndex).Rules;
-                    var replyBoard = keys.ReadFinalReplyBoard(rules.State,1-actor);
-                    int score = SettledScore(rules,actor);
-                    if (!replies.TryGetValue(replyBoard,out int previous) || score > previous)
+                    // The fourth-hand player's resources can differ even on the same board.
+                    ScoreDefense(index+1,SettledScore(At(index+1).Rules,actor));
+                }
+                exact = defense < -incumbent;
+                if (exact)
+                {
+                    var replies = new Dictionary<CastlePosition, int>();
+                    var replyMoves = new List<CastleMove>();
+                    exact = VisitSettlements(index,new HashSet<CastlePosition>(),replyMoves,settledIndex =>
                     {
-                        replies[replyBoard] = score;
-                        ConfirmSettlement(settledIndex);
-                        ScoreDefense(settledIndex+1,score);
-                    }
-                    return defense < -incumbent;
-                });
+                        var rules = At(settledIndex).Rules;
+                        var replyBoard = keys.ReadFinalReplyBoard(rules.State,1-actor);
+                        int score = SettledScore(rules,actor);
+                        if (!replies.TryGetValue(replyBoard,out int previous) || score > previous)
+                        {
+                            replies[replyBoard] = score;
+                            ConfirmSettlement(settledIndex);
+                            ScoreDefense(settledIndex+1,score);
+                        }
+                        if (defense < -incumbent) return true;
+                        refutations[board] = replyMoves.ToArray();
+                        return false;
+                    });
+                }
             }
 
             if (defense == int.MinValue) throw new InvalidOperationException("No legal fifth-hand reply.");
@@ -140,6 +153,20 @@ namespace WhiteCastle
                 defense = value;
                 defenseMargin = margin;
             }
+        }
+
+        bool TryReplayFifthHand(int index, State state, CastleMove[] reply)
+        {
+            var level = At(index);
+            level.Rules.State.CopyFrom(state);
+            foreach (var move in reply)
+            {
+                CheckSettlementBudget();
+                level.Rules.FillChoices(level.Choices);
+                if (!level.Choices.Exists(choice=>choice.id == move.Id)) return false;
+                level.Rules.ApplySimulation(move.Id,stopAtChance:false);
+            }
+            return level.Rules.State.turn == state.turn+1;
         }
     }
 }
