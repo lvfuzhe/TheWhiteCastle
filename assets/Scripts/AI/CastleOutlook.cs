@@ -18,9 +18,6 @@ namespace WhiteCastle
 
         int RemainingPlacements(int seat) => RemainingInRound(seat) + 3*(State.RoundCount-S.round);
 
-        internal bool IsLastPlacement(int seat) => S.phase == Phase.Playing && S.round == State.RoundCount &&
-            S.active == seat && RemainingInRound(seat) == (S.placed ? 0 : 1);
-
         internal bool CanReviewWarriorDeployment() => S.phase == Phase.Playing && S.round == State.RoundCount &&
             RemainingInRound(S.active) == 2 && rules.Current.Get(Resource.Iron) >= 3 &&
             Count(rules.Current.warriors) < 5 && Count(rules.Current.courtiers,1) > 0;

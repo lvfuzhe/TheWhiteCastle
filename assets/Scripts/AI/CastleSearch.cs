@@ -157,17 +157,15 @@ namespace WhiteCastle
 
             var weights = preset.ForRound(state.round);
             bool reviewEndgame = preset.Duel && preset.Omniscient && weights.chainPaymentPenalty > 0;
-            bool finalPlacement = reviewEndgame && snapshot.IsLastPlacement;
             bool independent = snapshot.UseIndependentScore;
             bool reviewWarriors = reviewEndgame && !independent && snapshot.CanReviewWarriorDeployment;
             bool reviewTraining = preset.PlansResourceUse(weights) && !independent &&
                 Array.IndexOf(snapshot.State.players[snapshot.PlayerToMove].warriors,-1) >= 0;
-            bool reviewResources = preset.PlansResourceUse(weights) && !finalPlacement;
+            bool reviewResources = preset.PlansResourceUse(weights);
             bool reviewDevelopment = reviewResources && CastleTurnReview.CanReviewDevelopment(snapshot.State);
-            bool reviewPlacement = finalPlacement || reviewWarriors;
             bool reviewDraft = turnReview != null && reviewResources && weights.terminalTraining > 0 && visits > 0 &&
                 snapshot.State.phase == Phase.Draft && !snapshot.State.placed;
-            bool canReview = turnReview != null && (reviewPlacement || reviewResources) && visits > 0 &&
+            bool canReview = turnReview != null && (reviewWarriors || reviewResources) && visits > 0 &&
                 snapshot.State.phase == Phase.Playing && !snapshot.State.placed && snapshot.State.tasks.Count == 0;
             int reviewTime = reviewDraft ? Math.Min(650,time/6) : canReview ? (reviewTraining || reviewDevelopment ? Math.Min(500,time/6) :
                 Math.Min(160,time/10)) : 0;
@@ -211,11 +209,9 @@ namespace WhiteCastle
                             }
                             if (reviewResources && !changed)
                                 turnReview.ReviewResourceUse(snapshot,plan,weights,seed,reviewDeadline,cancellation);
-                            if (reviewPlacement && !changed)
-                                turnReview.ReviewEndgame(snapshot,plan,weights,seed,reviewDeadline,cancellation,reviewWarriors);
+                            if (reviewWarriors && !changed)
+                                turnReview.ReviewWarriorUpgrade(snapshot,plan,weights,seed,reviewDeadline,cancellation);
                         }
-                        if (finalPlacement && Stopwatch.GetTimestamp() < deadline)
-                            snapshot.ReviewFinalChain(plan);
                     }
                     CompletedIterations = search.CompletedIterations;
                     return;
@@ -239,6 +235,15 @@ namespace WhiteCastle
         bool TryPlanEndgame(List<CastleMove> plan, int visits, ref int time, CancellationToken cancellation)
         {
             var state = snapshot.State;
+            if (preset.finalRoundSearch == "exact")
+            {
+                if (!endgame.TryPlan(state,plan,true,int.MaxValue,long.MaxValue,cancellation))
+                    throw new InvalidOperationException("Could not complete the exact endgame plan.");
+                EndgameNodes = endgame.Nodes;
+                EndgameAlgorithm = "alpha-beta";
+                return true;
+            }
+
             long started = Stopwatch.GetTimestamp();
             int nodes = checked(visits*32);
             bool minimax = preset.finalRoundSearch == "minimax";
@@ -289,7 +294,6 @@ namespace WhiteCastle
         public int PlayerToMove => State.active;
         public bool IsTerminal => State.phase == Phase.Finished;
         public bool IsChance => rules.PendingChance;
-        internal bool IsLastPlacement => estimates.IsLastPlacement(PlayerToMove);
         internal bool CanReviewWarriorDeployment => estimates.CanReviewWarriorDeployment();
         internal bool UseIndependentScore => estimates.UseIndependentScore(PlayerToMove);
 
@@ -372,7 +376,6 @@ namespace WhiteCastle
         internal CastleMove PreferOpeningWellIncome(CastleMove move) => estimates.PreferOpeningWellIncome(move);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
-        internal void ReviewFinalChain(List<CastleMove> plan) => estimates.ReviewFinalChain(plan);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
     }

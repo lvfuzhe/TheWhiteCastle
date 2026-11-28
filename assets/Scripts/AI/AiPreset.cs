@@ -78,7 +78,7 @@ namespace WhiteCastle
                 (id != "weak-2p" && id != "weak-multi" && id != "strong-2p" && id != "strong-multi") ||
                 iterations < 0 || iterations > 20000 || milliseconds < 1 || milliseconds > 30000 ||
                 finalRoundIterations < 0 || finalRoundIterations > 20000 || finalRoundMilliseconds < 0 || finalRoundMilliseconds > 30000 ||
-                (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
+                (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "exact" && finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
                 (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||
                 treeDepth < 1 || treeDepth > 96 || rolloutSteps < 1 || rolloutSteps > 160 ||
                 !Between(exploration, .05, 4) || !Between(noiseProbability, 0, 1) || !Between(noiseAmplitude, 0, 4) ||

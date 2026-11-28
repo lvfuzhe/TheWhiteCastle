@@ -9,8 +9,10 @@ namespace WhiteCastle
     {
         const int Exact = -1, MaxActions = 128, MaxDepth = 24;
         const int RootChoices = 12, ReplyChoices = 5;
+        const int MaxCachedPositions = 262144;
         readonly List<Level> levels = new List<Level>();
         readonly Dictionary<(CastlePosition, int), Entry> table = new Dictionary<(CastlePosition, int), Entry>();
+        (CastlePosition Key, Entry Value)[] exactTable;
         readonly CastlePositionKeys keys = new CastlePositionKeys();
         readonly AiPreset preset;
         readonly Level planLevel;
@@ -82,9 +84,18 @@ namespace WhiteCastle
 
             if (exact)
             {
-                try { Search(0,Exact,double.NegativeInfinity,double.PositiveInfinity); }
-                catch (SearchLimit) { return false; }
-                return ReadPlan(Exact,plan);
+                exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
+                try
+                {
+                    Search(0,Exact,double.NegativeInfinity,double.PositiveInfinity);
+                    return ReadPlan(Exact,plan);
+                }
+                catch (SearchLimit)
+                {
+                    plan.Clear();
+                    return false;
+                }
+                finally { Array.Clear(exactTable,0,exactTable.Length); }
             }
 
             for (int depth = 1; depth <= MaxDepth; depth++)
@@ -103,7 +114,7 @@ namespace WhiteCastle
         double Search(int index, int depth, double alpha, double beta)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (Nodes >= nodeLimit || Stopwatch.GetTimestamp() >= deadline || index >= MaxActions) throw new SearchLimit();
+            if (Nodes >= nodeLimit || Stopwatch.GetTimestamp() >= deadline || depth != Exact && index >= MaxActions) throw new SearchLimit();
             Nodes++;
             var level = At(index);
             var rules = level.Rules;
@@ -114,10 +125,10 @@ namespace WhiteCastle
                 rules.ScorePlayer(1-seat,other);
                 int margin = own.total-other.total;
                 int outcome = margin == 0 ? (state.order[0] == seat ? 1 : -1) : Math.Sign(margin);
-                return CastleHeuristics.HybridUtility(outcome,margin);
+                return depth == Exact ? 2.0*margin+outcome : CastleHeuristics.HybridUtility(outcome,margin);
             }
-            var key = (keys.Read(state,includeHidden:true),depth);
-            if (table.TryGetValue(key,out var previous) && (previous.Bound == Bound.Exact ||
+            var key = keys.Read(state,includeHidden:true);
+            if (TryRead(key,depth,out var previous) && (previous.Bound == Bound.Exact ||
                 previous.Bound == Bound.Lower && previous.Value >= beta || previous.Bound == Bound.Upper && previous.Value <= alpha))
                 return previous.Value;
 
@@ -126,7 +137,7 @@ namespace WhiteCastle
                 reachedHorizon = true;
                 level.Heuristics.Evaluate(level.Utilities);
                 double estimate = level.Utilities[seat];
-                table[key] = new Entry(estimate,Bound.Exact,null);
+                table[(key,depth)] = new Entry(estimate,Bound.Exact,null);
                 return estimate;
             }
 
@@ -157,8 +168,24 @@ namespace WhiteCastle
                 else beta = Math.Min(beta,best);
                 if (alpha >= beta) break;
             }
-            table[key] = new Entry(best,best <= lower ? Bound.Upper : best >= upper ? Bound.Lower : Bound.Exact,bestMove);
+            var entry = new Entry(best,best <= lower ? Bound.Upper : best >= upper ? Bound.Lower : Bound.Exact,bestMove);
+            if (depth == Exact) exactTable[CacheSlot(key)] = (key,entry);
+            else table[(key,depth)] = entry;
             return best;
+        }
+
+        static int CacheSlot(CastlePosition key)
+        {
+            int hash = key.GetHashCode();
+            return (hash ^ (hash >> 16)) & (MaxCachedPositions-1);
+        }
+
+        bool TryRead(CastlePosition key, int depth, out Entry result)
+        {
+            if (depth != Exact) return table.TryGetValue((key,depth),out result);
+            var cached = exactTable[CacheSlot(key)];
+            result = cached.Value;
+            return key.Equals(cached.Key);
         }
 
         static void RankChoices(Level level)
@@ -180,18 +207,26 @@ namespace WhiteCastle
             var line = planLevel;
             line.Load(root.Rules.State);
             var rules = line.Rules;
-            while (plan.Count < MaxActions && rules.State.phase != Phase.Finished && rules.State.active == seat)
+            while ((depth == Exact || plan.Count < MaxActions) && rules.State.phase != Phase.Finished && rules.State.active == seat)
             {
                 cancellation.ThrowIfCancellationRequested();
                 string id = null;
-                if (depth != 0 && table.TryGetValue((keys.Read(rules.State,includeHidden:true),depth),out var found)) id = found.Move;
+                if (depth != 0)
+                {
+                    var key = keys.Read(rules.State,includeHidden:true);
+                    bool cached = TryRead(key,depth,out var found);
+                    if (depth == Exact && (!cached || found.Bound != Bound.Exact))
+                    {
+                        // The bounded cache may have skipped the next state on the winning line.
+                        At(0).Load(rules.State);
+                        Search(0,Exact,double.NegativeInfinity,double.PositiveInfinity);
+                        found = exactTable[CacheSlot(key)].Value;
+                        cached = true;
+                    }
+                    if (cached) id = found.Move;
+                }
                 if (id == null)
                 {
-                    if (depth == Exact)
-                    {
-                        plan.Clear();
-                        return false;
-                    }
                     rules.FillChoices(line.Choices);
                     RankChoices(line);
                     id = line.Ranked[0].Choice.id;

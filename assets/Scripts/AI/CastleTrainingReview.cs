@@ -154,7 +154,6 @@ namespace WhiteCastle
             bool cheap = CountWarriors(settled,0) > CountWarriors(start,0);
             bool alreadyTrained = TrainingValue(settled) > TrainingValue(start);
             bool heavyTraining = CountWarriors(settled,2) > CountWarriors(start,2);
-            bool last = root.IsLastPlacement;
             var chosen = original;
             if (!alreadyTrained || cheap || !heavyTraining && AvailableIron(start) >= 4)
             {
@@ -168,7 +167,7 @@ namespace WhiteCastle
                 CountWarriors(immediate,2) == CountWarriors(start,2) && AvailableIron(start) >= 4;
             bool saveForTraining = cheap && chosen.Value-original.Value < ClearTrainingGain ||
                 chosen == original && !alreadyTrained && AvailableIron(start) < 5;
-            if (!last && (nearHeavy || saveForTraining) && !Expired(deadline,cancellation))
+            if ((nearHeavy || saveForTraining) && !Expired(deadline,cancellation))
                 chosen = ComparePreparation(root.State,chosen,weights,seed,nearHeavy,deadline,cancellation);
             if (chosen == original) return false;
             plan.Clear();

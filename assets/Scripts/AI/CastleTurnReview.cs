@@ -39,8 +39,8 @@ namespace WhiteCastle
             utilities = new double[players];
         }
 
-        internal void ReviewEndgame(CastleSimulation root, List<CastleMove> plan, AiRoundWeights weights, int seed,
-            long deadline, CancellationToken cancellation, bool requireWarriorUpgrade = false)
+        internal void ReviewWarriorUpgrade(CastleSimulation root, List<CastleMove> plan, AiRoundWeights weights, int seed,
+            long deadline, CancellationToken cancellation)
         {
             if (!plan.Exists(move=>move.Is("place")) || Expired(deadline,cancellation)) return;
             int seat = root.PlayerToMove;
@@ -58,7 +58,7 @@ namespace WhiteCastle
                 }
             }
             if (original == null) return;
-            int trainingRequired = requireWarriorUpgrade ? TrainingValue(original.State.players[seat])+1 : 0;
+            int trainingRequired = TrainingValue(original.State.players[seat])+1;
             var candidates = FindTurns(root.State,true,AlternativeCount,weights.gardenIncome,
                 deadline,cancellation,trainingRequired);
             Line best = null;
@@ -322,16 +322,12 @@ namespace WhiteCastle
             bool priceDevelopment = false)
         {
             probe.Score(seat,score);
-            double stockPoints = 0;
-            if (!probe.IsLastPlacement)
+            double stockPoints = pricePreparation || priceTraining || priceDevelopment ? score.resources : 0;
+            if (priceTraining)
             {
-                if (pricePreparation || priceTraining || priceDevelopment) stockPoints = score.resources;
-                if (priceTraining)
-                {
-                    var player = probe.State.players[seat];
-                    int coins = player.Get(Resource.Coin);
-                    stockPoints -= .35*Math.Min(8,coins) + .15*Math.Max(0,coins-8) + .55*player.Get(Resource.Seal);
-                }
+                var player = probe.State.players[seat];
+                int coins = player.Get(Resource.Coin);
+                stockPoints -= .35*Math.Min(8,coins) + .15*Math.Max(0,coins-8) + .55*player.Get(Resource.Seal);
             }
             return score.total - stockPoints + (gardenWeight > 0 ? gardenWeight*probe.GardenIncome(seat) : 0) +
                 (priceTraining ? probe.TrainingOutlook(seat) : 0) +

@@ -19,14 +19,11 @@ namespace WhiteCastle
             readonly List<Choice> paymentOptions = new List<Choice>(32);
             Route[] frontier, next;
             State openingTrainingStart;
-            readonly CastleMove[] bestMoves = new CastleMove[SettlementDepth];
-            int bestMoveCount;
             bool settledDeploymentChain;
 
             sealed class Route
             {
                 internal readonly State State;
-                internal readonly CastleMove[] Moves = new CastleMove[SettlementDepth];
                 internal bool Blocked;
                 internal double Rank;
 
@@ -211,35 +208,11 @@ namespace WhiteCastle
                 return -weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
             }
 
-            internal void ReviewFinalChain(State state, List<CastleMove> plan, AiRoundWeights weights)
-            {
-                if (plan.Count < 3 || !plan[plan.Count-1].Is("confirm")) return;
-                int placement = plan.FindIndex(move => move.Is("place"));
-                if (placement < 0) return;
-
-                probe.State.CopyFrom(state);
-                for (int index = 0; index < plan.Count-1; index++)
-                    probe.ApplySimulation(plan[index].Id, stopAtChance:false);
-                double original = Material(state.active,weights);
-
-                probe.State.CopyFrom(state);
-                for (int index = 0; index < placement; index++)
-                    probe.ApplySimulation(plan[index].Id, stopAtChance:false);
-                if (!TrySettleBranches(plan[placement],weights,weights.chainPaymentPenalty,out double settled,
-                    out _, retainMoves:true) || settled <= original) return;
-
-                var confirm = plan[plan.Count-1];
-                plan.RemoveRange(placement+1,plan.Count-placement-1);
-                for (int index = 0; index < bestMoveCount; index++) plan.Add(bestMoves[index]);
-                plan.Add(confirm);
-            }
-
             bool TrySettleBranches(CastleMove move, AiRoundWeights weights, double penalty,
-                out double value, out bool blocked, bool retainMoves = false, Player openingPlayer = null)
+                out double value, out bool blocked, Player openingPlayer = null)
             {
                 int seat = probe.State.active;
                 int players = probe.State.players.Length;
-                bestMoveCount = 0;
                 settledDeploymentChain = false;
                 probe.ApplySimulation(move.Id, stopAtChance:false);
                 value = 0;
@@ -302,12 +275,6 @@ namespace WhiteCastle
                                             (openingPlayer.warriors.AsSpan().SequenceEqual(player.warriors) ? 0 : 1);
                                         settledDeploymentChain = deployments > 1;
                                     }
-                                    if (retainMoves)
-                                    {
-                                        Array.Copy(route.Moves,bestMoves,depth);
-                                        bestMoves[depth] = choice;
-                                        bestMoveCount = depth+1;
-                                    }
                                 }
                                 continue;
                             }
@@ -325,11 +292,6 @@ namespace WhiteCastle
                             next[slot].State.CopyFrom(probe.State);
                             next[slot].Blocked = routeBlocked;
                             next[slot].Rank = rank;
-                            if (retainMoves)
-                            {
-                                Array.Copy(route.Moves,next[slot].Moves,depth);
-                                next[slot].Moves[depth] = choice;
-                            }
                         }
                     }
                     (frontier,next) = (next,frontier);
@@ -474,8 +436,6 @@ namespace WhiteCastle
             double Material(int seat, AiRoundWeights weights)
             {
                 probe.ScorePlayer(seat, score);
-                if (weights.inventoryUse > 0 && weights.chainPaymentPenalty > 0 && scoring.IsLastPlacement(seat))
-                    return score.total;
                 var player = probe.State.players[seat];
                 double value = score.total - score.resources;
                 for (int index = 0; index <= (int)Resource.Seal; index++)

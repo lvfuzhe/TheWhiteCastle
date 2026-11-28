@@ -10,7 +10,7 @@ namespace WhiteCastle
             if (choices.Count < 2 || S.phase == Phase.Draft) return;
             if (S.tasks.Count == 0)
             {
-                if (S.placed && !IsLastPlacement(S.active))
+                if (S.placed)
                 {
                     int confirm = choices.FindIndex(choice => choice.id == "confirm");
                     if (confirm >= 0) KeepOnly(choices,confirm);
@@ -21,7 +21,7 @@ namespace WhiteCastle
             if (task.kind == "gain")
             {
                 if (task.arg == (int)Resource.Any) PruneFlexibleReward(choices,task.amount);
-                else if (task.arg == (int)Resource.Seal && S.tasks.Count == 1 && !IsLastPlacement(S.active))
+                else if (task.arg == (int)Resource.Seal && S.tasks.Count == 1)
                     KeepBest(choices);
                 return;
             }
@@ -34,7 +34,6 @@ namespace WhiteCastle
             double bestRank = double.NegativeInfinity;
             bool bestCollectFirst = false;
             bool ordered = task.kind is "card-actions" or "order" or "round-gardens";
-            bool last = IsLastPlacement(S.active);
             Span<int> pending = stackalloc int[3];
             pending.Clear();
             QueueCosts(S.tasks,1,pending,2);
@@ -61,8 +60,6 @@ namespace WhiteCastle
                     continue;
                 pure[index] = true;
                 double rank = MoveValue(move);
-                if (last && S.tasks.Count == 1 && task.kind != "pay" && (move.Is("light") || move.Is("tile")))
-                    rank = TerminalReward(reward) + .001*rank;
                 if (bestCollectFirst && !collectFirst || bestCollectFirst == collectFirst && rank <= bestRank) continue;
                 best = index;
                 bestRank = rank;
@@ -70,7 +67,7 @@ namespace WhiteCastle
             }
             if (best < 0) return;
             if (bestCollectFirst ||
-                !ordered && S.tasks.Count == 1 && task.kind != "pay" && !last && OnlyFreeRewards(choices,pure))
+                !ordered && S.tasks.Count == 1 && task.kind != "pay" && OnlyFreeRewards(choices,pure))
             {
                 KeepOnly(choices,best);
                 return;
@@ -81,7 +78,7 @@ namespace WhiteCastle
                 if (index == best) continue;
                 string id = choices[index].id;
                 if (pure[index] || mandatoryFreeReward && id == "skip" ||
-                    task.kind == "light" && S.tasks.Count == 1 && !last && id.StartsWith("trade:",StringComparison.Ordinal))
+                    task.kind == "light" && S.tasks.Count == 1 && id.StartsWith("trade:",StringComparison.Ordinal))
                     choices.RemoveAt(index);
             }
         }
@@ -198,20 +195,12 @@ namespace WhiteCastle
             Span<bool> funding = stackalloc bool[3];
             for (int resource = 0; resource < funding.Length; resource++)
                 funding[resource] = UnlocksCost(costs[resource],stock[resource],amount,stock[(int)Resource.Seal]/2);
-            bool last = IsLastPlacement(S.active);
-            Span<int> after = stackalloc int[3];
             for (int index = 0; index < choices.Count; index++)
             {
                 var move = new CastleMove(choices[index]);
                 if (!move.Is("resource")) continue;
                 if (funding[move.First]) useful++;
                 double rank = MoveValue(move);
-                if (last)
-                {
-                    stock.AsSpan(0,3).CopyTo(after);
-                    after[move.First]++;
-                    rank = TerminalInventory(after,amount-1) + .001*rank;
-                }
                 if (rank <= bestRank) continue;
                 best = index;
                 bestRank = rank;
@@ -338,36 +327,6 @@ namespace WhiteCastle
         static readonly Effect CourtierAction = Catalog.Do("courtier");
         static readonly Effect GardenerAction = Catalog.Do("gardener");
         static readonly Effect WarriorAction = Catalog.Do("warrior");
-
-        double TerminalReward(Effect reward)
-        {
-            Span<int> stock = stackalloc int[(int)Resource.Any];
-            rules.Current.resources.AsSpan().CopyTo(stock);
-            int flexible = 0;
-            CountReward(reward,stock,ref flexible);
-            int coins = stock[(int)Resource.Coin], seals = Math.Min(Rules.SealLimit,stock[(int)Resource.Seal]);
-            int influence = rules.Current.Get(Resource.Influence);
-            int finish = Math.Min(Rules.LastInfluenceSpace,stock[(int)Resource.Influence]);
-            int track = Rules.InfluencePoints(influence) + (coins+seals)/5;
-            while (influence < finish)
-            {
-                seals -= Rules.InfluenceCrossingCost(influence++);
-                if (seals < 0) break;
-                track = Math.Max(track,Rules.InfluencePoints(influence)+(coins+seals)/5);
-            }
-            return TerminalInventory(stock,flexible)+stock[(int)Resource.Point]+track;
-        }
-
-        static int TerminalInventory(ReadOnlySpan<int> stock, int amount)
-        {
-            int best = 0;
-            int holdingFood = Math.Min(7,stock[0]), holdingIron = Math.Min(7,stock[1]);
-            for (int food = 0; food <= Math.Min(amount,7-holdingFood); food++)
-                for (int iron = 0; iron <= Math.Min(amount-food,7-holdingIron); iron++)
-                    best = Math.Max(best,Rules.BasicResourcePoints(holdingFood+food)+Rules.BasicResourcePoints(holdingIron+iron)+
-                        Rules.BasicResourcePoints(Math.Min(7,stock[2]+amount-food-iron)));
-            return best;
-        }
 
         void KeepBest(List<Choice> choices)
         {

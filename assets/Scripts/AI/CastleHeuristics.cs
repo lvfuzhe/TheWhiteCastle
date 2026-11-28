@@ -131,7 +131,7 @@ namespace WhiteCastle
                     int castle = Count(p.courtiers,1);
                     bool independent = UseIndependentScore(p);
                     gain += (1+(independent ? 0 : weights.warrior*(1-weights.warriorPotential)))*castle*(yard == 2 ? 2 : 1) -
-                        WarriorIronCost(p,Rules.YardCost(yard),weights) + OpeningTrainingValue(p,yard,weights);
+                        WarriorIronCost(p,Rules.YardCost(yard)) + OpeningTrainingValue(p,yard,weights);
                     if (!independent) opportunity = (1-weights.warriorPotential)*.4*(3-S.round)*(yard+1);
                     if (weights.warriorPotential > 0)
                         strategic = weights.warriorPotential*WarriorOutlookChange(p, yard:yard);
@@ -257,14 +257,6 @@ namespace WhiteCastle
             continuation ??= new CastleContinuation(preset, S.players.Length);
             var weights = preset.ForRound(S.round);
             return continuation.Adjustment(this, move, weights, thorough);
-        }
-
-        internal void ReviewFinalChain(List<CastleMove> plan)
-        {
-            var weights = preset.ForRound(S.round);
-            if (weights.actionChain == 0 || weights.deployment == 0 || weights.inventoryUse == 0) return;
-            continuation ??= new CastleContinuation(preset, S.players.Length);
-            continuation.ReviewFinalChain(S,plan,weights);
         }
 
         static int PendingSealOverflow(Player player, Effect task) =>
@@ -667,7 +659,7 @@ namespace WhiteCastle
                     if (yard == 2) reward += Reward(Yards[S.yards[tile == 2 ? 3 : 2]],player,false);
                     if (yard == 0 && weights.openingCheapWarriorCost > 0)
                         reward -= weights.openingCheapWarriorCost*CheapWarriorCost(CheapWarriors(player));
-                    best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-WarriorIronCost(player,cost,weights) +
+                    best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-WarriorIronCost(player,cost) +
                         OpeningTrainingValue(player,yard,weights));
                 }
                 return best;
@@ -716,13 +708,7 @@ namespace WhiteCastle
             return value;
         }
 
-        double WarriorIronCost(Player player, int cost, AiRoundWeights weights)
-        {
-            int stock = player.Get(Resource.Iron);
-            if (weights.inventoryUse > 0 && ReferenceEquals(player,rules.Current) && IsLastPlacement(S.active))
-                return Rules.BasicResourcePoints(stock) - Rules.BasicResourcePoints(stock-cost);
-            return cost*Unit(Resource.Iron,stock);
-        }
+        double WarriorIronCost(Player player, int cost) => cost*Unit(Resource.Iron,player.Get(Resource.Iron));
         double WellValue(Player player, int coins = 0, bool left = false, int sealsSpent = 0)
         {
             Span<int> stock = stackalloc int[(int)Resource.Seal + 1];

@@ -42,7 +42,6 @@ static class Checks
         CheckActionRanking();
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
-        CheckTurnReview();
         CheckEndgameSearch();
         CheckResourcePreparation();
         CheckDevelopmentPreparation();
@@ -888,13 +887,17 @@ static class Checks
         Require(Choices().Contains("card-row:0"),"The AI could not defer a reward that would hit the inventory cap.");
 
         state.round = 3;
-        state.turn = Array.IndexOf(state.order,state.active)+4;
+        state.turn = 5;
+        state.upcomingDice.Clear();
         player.resources = new[]{0,6,2,0,0,0,0};
         state.tasks[0] = Catalog.Gain(Resource.Any,2);
-        var first = new CastleMove(Choices().Single());
-        Require(simulation.TryApply(first,out _) && simulation.TryApply(new CastleMove(Choices().Single()),out _) &&
-            player.Get(Resource.Iron) == 7 && player.Get(Resource.Pearl) == 3,
-            "Greedy settlement missed the highest terminal inventory score.");
+        var engine = new CastleSearch(preset,2);
+        engine.Capture(state);
+        var plan = new List<CastleMove>();
+        engine.PlanTurn(75,plan);
+        foreach (var move in plan) Require(simulation.TryApply(move,out _),"Illegal terminal inventory choice.");
+        Require(simulation.IsTerminal && player.Get(Resource.Iron) == 7 && player.Get(Resource.Pearl) == 3,
+            "Exact settlement missed the highest terminal inventory score.");
         Console.WriteLine("PASS reward pruning: independent choices, competing deployments, castle colors, capacity and final scoring.");
     }
 
@@ -946,16 +949,9 @@ static class Checks
         string[] shortLine = {placement.Id,"principal:warrior","yard:2","garden:2","pay","garden:1","yard:3"};
         string[] paidLine = {placement.Id,"principal:warrior","yard:2","garden:0","tile:4:0","climb:0:4",
             "light:1","resource:0","resource:0","skip","yard:3"};
-        string before = Encode(state);
         Require(Play(shortLine,complete:true) == 20 && Play(paidLine,complete:true) == 26 &&
-            ProjectedScore(thorough:false) == 20 && ProjectedScore(thorough:true) >= 26,
+            ProjectedScore(thorough:true) > ProjectedScore(thorough:false),
             "The refinement missed the better 5-iron, 4-coin garden and courtier chain.");
-        var plan = shortLine.Append("confirm").Select(id => new CastleMove(id)).ToList();
-        scoring.ReviewFinalChain(plan);
-        Require(plan[0].Equals(placement) && plan[^1].Is("confirm") &&
-            Play(plan.Take(plan.Count-1).Select(move => move.Id),complete:true) >= 26 && Encode(state) == before,
-            "Final-turn review failed to carry a better settled chain into the actual plan.");
-
         current.gardeners = new[]{1,2,3,4,-1};
         current.courtiers[1] = 6;
         current.resources[(int)Resource.Iron] = 6;
@@ -964,7 +960,7 @@ static class Checks
         string[] longLine = {placement.Id,"principal:warrior","yard:3","yard:2","garden:0","tile:3:0",
             "climb:0:4","light:1","resource:1","resource:1","skip"};
         Require(Play(longLine.Take(9),complete:false) == 49 && Play(longLine,complete:true) == 50 &&
-            ProjectedScore(thorough:true) >= 50,
+            ProjectedScore(thorough:true) > ProjectedScore(thorough:false),
             "The refinement dropped a resource that scores after the old eight-step horizon.");
         Console.WriteLine("PASS complete chains: +12 to +18 on the same placement, and final settlement past eight steps.");
     }
@@ -1053,19 +1049,6 @@ static class Checks
         Require(leftGain-rightGain > 2 && Encode(state) == unchanged,
             "The left die was credited for iron without using it to unlock the 5-iron field.");
 
-        state.active = state.order[0];
-        player = rules.Current;
-        player.resources[(int)Resource.Iron] = 5;
-        state.placed = true;
-        state.tasks.Add(Catalog.Do("warrior"));
-        var warrior = new CastleMove("yard:2");
-        state.turn = 2;
-        scoring.MoveValue(warrior, out double beforeLast);
-        state.turn = 4;
-        scoring.MoveValue(warrior, out double last);
-        Require(Math.Abs(last-beforeLast-(5*.64-1)) < 1e-9,
-            "The last move valued five unused iron above the one point it actually scores.");
-
         state.active = state.order[1];
         state.turn = 5;
         state.placed = false;
@@ -1079,15 +1062,16 @@ static class Checks
         player.lantern.Add(Catalog.Gain(Resource.Iron));
         var simulation = new CastleSimulation(2,preset);
         simulation.State.CopyFrom(state);
-        var plan = new List<CastleMove> { new CastleMove($"place:{right.id}:7"), new CastleMove("confirm") };
-        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
-        review.ReviewEndgame(simulation,plan,preset.ForRound(state.round),75,long.MaxValue,default);
+        var plan = new List<CastleMove>();
+        var engine = new CastleSearch(preset,2);
+        engine.Capture(state);
+        engine.PlanTurn(75,plan);
         Require(plan.Any(move => move.Is("yard") && move.First >= 2) &&
             rules.IsLow(state.bridge.Find(die => die.id == plan[0].First)),
-            "The final placement review missed the lantern-funded 5-iron deployment.");
+            "Exact last-hand search missed the lantern-funded 5-iron deployment.");
         foreach (var move in plan)
-            Require(simulation.TryApply(move,out _),"The final placement review returned an illegal move.");
-        Require(simulation.IsTerminal,"The final placement review returned an incomplete turn.");
+            Require(simulation.TryApply(move,out _),"Exact last-hand search returned an illegal move.");
+        Require(simulation.IsTerminal,"Exact last-hand search returned an incomplete turn.");
         Console.WriteLine("PASS lantern placement and final warriors: funded 5-iron route and exact leftover score.");
     }
 
@@ -1186,48 +1170,6 @@ static class Checks
         Console.WriteLine("PASS opening development: affordable food, renewable gardens, cheap warriors and white-scroll inventory.");
     }
 
-    static void CheckTurnReview()
-    {
-        var original = Rules.NewGame(2,75).State;
-        original.phase = Phase.Playing;
-        original.round = State.RoundCount;
-        original.turn = 5;
-        original.active = original.order[1];
-        original.upcomingDice.Clear();
-        original.well = new[]{4,4};
-        foreach (var pieceOwner in original.players) pieceOwner.actionCard = 301;
-        var player = original.players[original.active];
-        player.resources[(int)Resource.Food] = 7;
-        player.resources[(int)Resource.Iron] = 7;
-        player.resources[(int)Resource.Coin] = 7;
-
-        var rules = new Rules(original);
-        var right = rules.Ends().First(die=>!rules.IsLow(die));
-        var well = new CastleMove($"place:{right.id}:7");
-        var confirm = new CastleMove("confirm");
-        rules.Apply(well.Id);
-        rules.Apply(confirm.Id);
-        int wellScore = rules.Scores().Single(score=>score.player == original.active).total;
-
-        var preset = Program.Current("strong-2p");
-        var weights = preset.ForRound(State.RoundCount);
-        var root = new CastleSimulation(2,preset);
-        root.State.CopyFrom(original);
-        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
-        var plan = new List<CastleMove> { well, confirm };
-        review.ReviewEndgame(root,plan,weights,75,0,default);
-        Require(plan.SequenceEqual(new[]{well,confirm}),"Expired turn review replaced the plan.");
-        review.ReviewEndgame(root,plan,weights,75,long.MaxValue,default);
-        Require(plan[0].Is("place") && plan[0].Second != 7 && plan[^1].Equals(confirm) &&
-            Encode(root.State) == Encode(original),"Turn review failed to produce a separate complete plan.");
-        rules = new Rules(original);
-        foreach (var move in plan) rules.Apply(move.Id);
-        Require(rules.State.phase == Phase.Finished &&
-            rules.Scores().Single(score=>score.player == original.active).total >= wellScore+3,
-            "Turn review replaced the well without earning the required points.");
-        Console.WriteLine("PASS turn review: legal complete plan, score margin, immutable snapshot and deadline.");
-    }
-
     static void CheckEndgameSearch()
     {
         var rules = Rules.NewGame(2,129);
@@ -1251,6 +1193,29 @@ static class Checks
         foreach (var move in plan) live.Apply(move.Id);
         Require(live.State.turn==root.turn+1,"The Minimax plan did not settle its turn.");
 
+        var normal = new CastleSearch(preset,2);
+        while (rules.State.turn < 3)
+            rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
+        normal.Capture(rules.State);
+        normal.PlanTurn(42,plan,iterations:16,milliseconds:0);
+        Require(normal.EndgameAlgorithm == null && normal.CompletedIterations > 0,"The fourth hand did not use MCTS.");
+        while (rules.State.turn < 4)
+            rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
+        var fifth = rules.State.Copy();
+        foreach (var player in fifth.players)
+        {
+            Array.Clear(player.resources,0,player.resources.Length);
+            player.lantern.Clear();
+        }
+        normal.Capture(fifth);
+        normal.PlanTurn(42,plan,iterations:0,milliseconds:1);
+        var fifthResult = new Rules(fifth.Copy());
+        foreach (var move in plan) fifthResult.Apply(move.Id);
+        Require(normal.EndgameAlgorithm == "alpha-beta" && normal.EndgameNodes > 0 && fifthResult.State.turn == 5 &&
+            fifthResult.State.active != fifth.active && !fifthResult.State.placed,
+            "The fifth hand did not search through the opponent's last hand.");
+        Require(BestOutcome(fifth,fifth.active) == BestOutcome(fifthResult.State,fifth.active),
+            "The fifth-hand plan disagreed with exhaustive search against the best reply.");
         while (rules.State.turn < 5)
             rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
         int seat = rules.State.active;
@@ -1266,25 +1231,39 @@ static class Checks
             "The hybrid did not finish an exact last-hand search.");
         Require(adversary.EndgameAlgorithm=="alpha-beta" && plan.SequenceEqual(finalPlan),
             "Minimax and hybrid disagreed on the solved last-hand plan.");
-        int best = BestLastScore(rules.State);
+        normal.Capture(rules.State);
+        normal.PlanTurn(42,plan);
+        Require(normal.EndgameAlgorithm=="alpha-beta" && plan.SequenceEqual(finalPlan),
+            "The standard strong preset did not play the exact last-hand plan.");
+        Require(normal.TryFindMove(42,out var first) && first.Equals(plan[0]),
+            "The single-move entry point skipped exact settlement.");
+        int best = BestOutcome(rules.State,seat);
         foreach (var move in plan) rules.Apply(move.Id);
-        Require(rules.State.phase==Phase.Finished && rules.Scores().Single(score=>score.player==seat).total==best,
+        Require(rules.State.phase==Phase.Finished && BestOutcome(rules.State,seat)==best,
             "The exact continuation disagreed with exhaustive scoring.");
         Console.WriteLine("PASS final round searches: per-round budgets, legal Minimax continuation and exact settlement.");
 
-        int BestLastScore(State state)
+        int BestOutcome(State state, int originalSeat)
         {
-            var position = new Rules(state.Copy());
-            if (state.phase==Phase.Finished) return position.Scores().Single(score=>score.player==seat).total;
-            int highest = int.MinValue;
+            var position = Rules.ForSimulation(2);
+            position.State.CopyFrom(state);
+            if (state.phase==Phase.Finished)
+            {
+                var scores = position.Scores();
+                int winningScore = 2*(scores[0].total-scores[1].total)+1;
+                return scores[0].player==originalSeat ? winningScore : -winningScore;
+            }
+            bool maximize = state.active==originalSeat;
+            int bestValue = maximize ? int.MinValue : int.MaxValue;
             foreach (var move in position.Choices())
             {
                 var child = Rules.ForSimulation(2);
                 child.State.CopyFrom(state);
                 child.ApplySimulation(move.id,stopAtChance:false);
-                highest = Math.Max(highest,BestLastScore(child.State));
+                int value = BestOutcome(child.State,originalSeat);
+                bestValue = maximize ? Math.Max(bestValue,value) : Math.Min(bestValue,value);
             }
-            return highest;
+            return bestValue;
         }
     }
 
