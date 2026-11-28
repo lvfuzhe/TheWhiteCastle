@@ -39,6 +39,7 @@ static class Checks
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
         CheckTurnReview();
+        CheckResourcePreparation();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
@@ -547,18 +548,24 @@ static class Checks
         search.Capture(rules.State);
         var plan = new List<CastleMove>();
         search.PlanTurn(decisionSeed,plan,iterations:256,milliseconds:0);
-        Require(plan[0].Id == "place:8:7" && plan[0].ActionIndex >= 0 && plan[^1].Is("confirm"),
-            "The opening replay still took a 1 at the well with a better 6 available.");
-        Require(search.TryFindMove(decisionSeed,out var selected,iterations:256,milliseconds:0) && selected.Equals(plan[0]),
-            "The single move API and the turn plan disagreed on the preferred opening well die.");
         var position = rules.State.Copy();
-        int coins = rules.Current.Get(Resource.Coin);
-        foreach (var move in plan) rules.Apply(move.Id);
-        Require(rules.State.players[seat].Get(Resource.Coin) >= coins+5,
-            "The replacement well plan did not collect the placement coins.");
-
         var scoring = new CastleSimulation(2,preset);
         var one = new CastleMove("place:3:7");
+        scoring.State.CopyFrom(position);
+        var six = scoring.PreferOpeningWellIncome(one);
+        Require(six.Id == "place:8:7" && six.ActionIndex >= 0 &&
+            scoring.TryApply(six,out _), "The opening well review failed to replace a 1 with the better 6.");
+        var plannedWell = plan.Find(move => move.Is("place") && move.Second == 7);
+        Require(plannedWell.Id == null || plannedWell.Equals(six),"The turn plan took a different opening well die.");
+        Require(search.TryFindMove(decisionSeed,out var selected,iterations:256,milliseconds:0) &&
+            (!selected.Is("place") || selected.Second != 7 || selected.Equals(six)),
+            "The single move API chose a different opening well die.");
+        Require(plan[^1].Is("confirm"),"The opening plan did not finish the turn.");
+        int coins = rules.Current.Get(Resource.Coin);
+        Require(scoring.State.players[seat].Get(Resource.Coin) >= coins+5,
+            "The replacement well plan did not collect the placement coins.");
+        foreach (var move in plan) rules.Apply(move.Id);
+
         scoring.State.CopyFrom(position);
         scoring.State.players[seat].lantern.Add(Catalog.Gain(Resource.Point,5));
         Require(scoring.PreferOpeningWellIncome(one).Equals(one),
@@ -1051,6 +1058,66 @@ static class Checks
             rules.Scores().Single(score=>score.player == original.active).total >= wellScore+3,
             "Turn review replaced the well without earning the required points.");
         Console.WriteLine("PASS turn review: legal complete plan, score margin, immutable snapshot and deadline.");
+    }
+
+    static void CheckResourcePreparation()
+    {
+        const int seed = 1560813519;
+        var preset = Program.Current("strong-2p");
+        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
+        var root = new CastleSimulation(2,preset);
+        var rules = Rules.NewGame(2,seed);
+        string[] prefix = {"draft:1","confirm","draft:2","confirm","place:7:2","card-row:0","confirm",
+            "place:2:0","card-row:1","audience","skip","card-row:2","confirm","place:1:6",
+            "principal:warrior","yard:0","confirm","place:8:3","card-row:1","confirm","place:0:1","card-row:0","confirm"};
+        foreach (string id in prefix) rules.Apply(id);
+        root.State.CopyFrom(rules.State);
+        int seat = rules.State.active;
+        int decisionSeed = unchecked(seed*397+prefix.Length*7919+seat);
+        var well = new CastleMove("place:6:7");
+        var confirm = new CastleMove("confirm");
+        var plan = new List<CastleMove> {well,confirm};
+        review.ReviewResourceUse(root,plan,preset.ForRound(1),decisionSeed,0,default);
+        Require(plan.SequenceEqual(new[]{well,confirm}),"Expired preparation review changed the plan.");
+        review.ReviewResourceUse(root,plan,preset.ForRound(1),decisionSeed,long.MaxValue,default);
+        Require(plan[0].Is("place") && plan[0].Second != 7 && plan[^1].Is("confirm") &&
+            Encode(rules.State) == Encode(root.State),"The review missed the loaded first-round garden opportunity.");
+        foreach (var move in plan) rules.Apply(move.Id);
+        Require(rules.State.players[seat].gardeners.Any(garden => garden >= 0),
+            "The replacement did not legally deploy a gardener.");
+        var search = new CastleSearch(preset,2);
+        search.Capture(root.State);
+        search.PlanTurn(decisionSeed,plan,iterations:1024,milliseconds:0);
+        Require(plan.Any(move => move.Is("garden")) && plan[^1].Is("confirm"),
+            "The normal turn planner missed the garden deployment in the replay.");
+
+        rules = Rules.NewGame(2,75);
+        var ready = rules.State;
+        ready.phase = Phase.Playing;
+        ready.round = 3;
+        ready.turn = 3;
+        ready.upcomingDice.Clear();
+        ready.active = ready.order[1];
+        Array.Clear(ready.rooms,0,ready.rooms.Length);
+        ready.yards = new[]{8,13,15,15};
+        ready.well = new[]{4,2};
+        foreach (var player in ready.players) player.actionCard = 301;
+        rules.Current.courtiers[0] = 1;
+        rules.Current.courtiers[1] = 2;
+        rules.Current.resources[(int)Resource.Coin] = 5;
+        var die = rules.Ends().First(die => !rules.IsLow(die));
+        var preparation = new CastleMove($"place:{die.id}:7");
+        double? Gain(int iron)
+        {
+            root.State.CopyFrom(ready);
+            root.State.players[ready.active].resources[(int)Resource.Iron] = iron;
+            var start = root.State.Copy();
+            Require(root.TryApply(preparation,out _) && root.TryApply(confirm,out _),"Illegal iron preparation.");
+            return review.PreparationGain(start,root.State,long.MaxValue,default);
+        }
+        Require(Gain(4) >= 2 && Gain(5) == 0,
+            "Preparation value did not distinguish the iron that unlocks training from surplus iron.");
+        Console.WriteLine("PASS resource preparation: surplus well replaced, a binding iron payment rewarded, and surplus iron ignored.");
     }
 
     static void CheckEvaluationFeatures()

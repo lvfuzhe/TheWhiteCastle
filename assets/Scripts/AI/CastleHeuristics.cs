@@ -338,6 +338,7 @@ namespace WhiteCastle
             var weights = preset.ForRound(S.round);
             int count = S.players.Length;
             bool finished = S.phase == Phase.Finished;
+            bool planResources = preset.PlansResourceUse(weights);
             for (int seat = 0; seat < count; seat++)
             {
                 rules.ScorePlayer(seat,scratch);
@@ -355,7 +356,14 @@ namespace WhiteCastle
                     {
                         var resource = (Resource)i;
                         int useful = SpendableStock(p,resource,ownTurns);
-                        resources -= weights.inventoryUse*Math.Max(0,Math.Min(6,p.resources[i])-useful)*Unit(p,resource);
+                        int stock = Math.Min(6,p.resources[i]);
+                        resources -= weights.inventoryUse*Math.Max(0,stock-useful)*Unit(p,resource);
+                        if (planResources)
+                        {
+                            int basicPayment = resource == Resource.Iron ? 3 : 2;
+                            int speculative = Math.Max(0,Math.Min(useful,stock)-basicPayment);
+                            resources -= .5*weights.inventoryUse*speculative*Unit(p,resource);
+                        }
                     }
                 }
                 var pending = seat == S.active && S.tasks.Count > 0 ? S.tasks[0] : null;

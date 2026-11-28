@@ -8,6 +8,8 @@ namespace WhiteCastle
     internal sealed class CastleTurnReview
     {
         const int PathsPerPlacement = 4, FollowUpSteps = 6, FinalFollowUpSteps = 10, AlternativeCount = 2, ReplySamples = 8;
+        const int ResourceReviewPlacements = 8, ResourceReplySamples = 4;
+        const double MinDeploymentGain = 2, PreparationDiscount = .8;
         readonly CastleSimulation probe;
         readonly CastlePositionKeys keys;
         readonly AiPreset preset;
@@ -84,28 +86,123 @@ namespace WhiteCastle
             }
         }
 
+        internal void ReviewResourceUse(CastleSimulation root, List<CastleMove> plan, AiRoundWeights weights, int seed,
+            long deadline, CancellationToken cancellation)
+        {
+            int seat = root.PlayerToMove;
+            var startingPlayer = root.State.players[seat];
+            probe.CopyFrom(root);
+            foreach (var move in plan)
+            {
+                if (Expired(deadline,cancellation) || probe.PlayerToMove != seat) return;
+                if (!move.Is("confirm"))
+                {
+                    if (!probe.TryApply(move,out _)) return;
+                    continue;
+                }
+
+                var after = probe.State.players[seat];
+                if (Deployed(startingPlayer,after) || after.Get(Resource.Point) != startingPlayer.Get(Resource.Point) ||
+                    after.Get(Resource.Influence) != startingPlayer.Get(Resource.Influence) ||
+                    !GainedStock(startingPlayer,after)) return;
+                double originalValue = TurnValue(seat,weights.gardenIncome,pricePreparation:true);
+                if (!probe.TryApply(move,out _)) return;
+                var original = probe.State.Copy();
+                var alternatives = FindTurns(root.State,false,1,weights.gardenIncome,deadline,cancellation,
+                    endgame:true,pricePreparation:true,requireDeployment:true);
+                if (alternatives.Count == 0) return;
+                var deployment = alternatives[0];
+                double advantage = deployment.Value-originalValue;
+                if (advantage < MinDeploymentGain) return;
+                double? preparation = PreparationGain(root.State,original,deadline,cancellation);
+                if (!preparation.HasValue || advantage < MinDeploymentGain+PreparationDiscount*preparation.Value) return;
+                if (!TryCompareReplies(original,deployment.State,seat,seed,deadline,cancellation,out double reply,
+                    ResourceReplySamples) || reply <= 0) return;
+                plan.Clear();
+                plan.AddRange(deployment.Moves);
+                return;
+            }
+        }
+
+        static bool GainedStock(Player before, Player after)
+        {
+            for (int index = 0; index <= (int)Resource.Seal; index++)
+                if (after.resources[index] > before.resources[index]) return true;
+            return false;
+        }
+
+        static bool Deployed(Player before, Player after) =>
+            !before.gardeners.AsSpan().SequenceEqual(after.gardeners) ||
+            !before.warriors.AsSpan().SequenceEqual(after.warriors) ||
+            !before.courtiers.AsSpan().SequenceEqual(after.courtiers);
+
+        internal double? PreparationGain(State start, State settled, long deadline, CancellationToken cancellation)
+        {
+            int seat = start.active;
+            var next = NextPlacement(settled,seat,deadline,cancellation);
+            if (next == null) return null;
+            var without = (next.round == start.round ? next : settled).Copy();
+            var stock = without.players[seat].resources;
+            for (int index = 0; index <= (int)Resource.Seal; index++)
+                stock[index] = Math.Max(0,stock[index] - Math.Max(0,
+                    settled.players[seat].resources[index] - start.players[seat].resources[index]));
+            if (next.round != start.round)
+            {
+                // The extra stock can also fund a garden activation between turns.
+                without = NextPlacement(without,seat,deadline,cancellation);
+                if (without == null) return null;
+            }
+
+            double gardenWeight = preset.ForRound(next.round).gardenIncome;
+            var funded = FindTurns(next,true,1,gardenWeight,deadline,cancellation,endgame:true,pricePreparation:true);
+            if (Expired(deadline,cancellation) || funded.Count == 0) return null;
+            if (!Deployed(start.players[seat],funded[0].State.players[seat])) return 0;
+            if (next.round == start.round)
+            {
+                // Surplus stock earns no preparation credit when the same line can still be paid for.
+                probe.State.CopyFrom(without);
+                foreach (var move in funded[0].Moves)
+                {
+                    if (!probe.TryApply(move,out _)) break;
+                    if (move.Is("confirm")) return 0;
+                }
+            }
+            var unfunded = FindTurns(without,true,1,gardenWeight,deadline,cancellation,endgame:true,pricePreparation:true);
+            if (Expired(deadline,cancellation) || unfunded.Count == 0) return null;
+            return Math.Max(0,funded[0].Value-unfunded[0].Value);
+        }
+
         List<Line> FindTurns(State start, bool includeWell, int limit, double gardenWeight,
-            long deadline, CancellationToken cancellation, bool endgame = false, int trainingRequired = 0)
+            long deadline, CancellationToken cancellation, bool endgame = false, int trainingRequired = 0,
+            bool pricePreparation = false, bool requireDeployment = false)
         {
             probe.State.CopyFrom(start);
             int moveCount = probe.WriteMoves(hints);
-            var placements = new List<CastleMove>(moveCount);
+            var placements = new List<(CastleMove Move, double Rank)>(moveCount);
             for (int index = 0; index < moveCount; index++)
                 if (hints[index].Is("place") && (includeWell || hints[index].Second != 7))
-                    placements.Add(hints[index]);
+                    placements.Add((hints[index],pricePreparation ? probe.MoveValue(hints[index]) : 0));
+            if (pricePreparation)
+            {
+                placements.Sort((a,b) => b.Rank.CompareTo(a.Rank));
+                if (placements.Count > ResourceReviewPlacements)
+                    placements.RemoveRange(ResourceReviewPlacements,placements.Count-ResourceReviewPlacements);
+            }
 
             var best = new List<Line>(limit);
             foreach (var placement in placements)
             {
                 if (Expired(deadline,cancellation)) break;
-                var complete = FindTurn(start,placement,gardenWeight,deadline,cancellation,endgame,trainingRequired);
+                var complete = FindTurn(start,placement.Move,gardenWeight,deadline,cancellation,endgame,trainingRequired,
+                    pricePreparation,requireDeployment);
                 if (complete != null) KeepBest(best,complete,limit);
             }
             return best;
         }
 
         Line FindTurn(State start, CastleMove placement, double gardenWeight, long deadline,
-            CancellationToken cancellation, bool endgame, int trainingRequired)
+            CancellationToken cancellation, bool endgame, int trainingRequired,
+            bool pricePreparation = false, bool requireDeployment = false)
         {
             probe.State.CopyFrom(start);
             probe.Apply(placement);
@@ -128,9 +225,11 @@ namespace WhiteCastle
                         probe.State.CopyFrom(path.State);
                         if (move.Is("confirm"))
                         {
+                            if (requireDeployment && !Deployed(start.players[start.active],probe.State.players[start.active]))
+                                continue;
                             if (trainingRequired > 0 && TrainingValue(probe.State.players[start.active]) < trainingRequired)
                                 continue;
-                            double value = TurnValue(start.active,gardenWeight);
+                            double value = TurnValue(start.active,gardenWeight,pricePreparation);
                             if (complete != null && complete.Value >= value) continue;
                             probe.Apply(move);
                             complete = Extend(path,move,value);
@@ -139,7 +238,7 @@ namespace WhiteCastle
                         {
                             probe.Apply(move);
                             if (!seen.Add(keys.Read(probe.State,includeHidden:true))) continue;
-                            double value = TurnValue(start.active,gardenWeight) + Hint(endgame);
+                            double value = TurnValue(start.active,gardenWeight,pricePreparation) + Hint(endgame);
                             if (next.Count < PathsPerPlacement || value > next[next.Count-1].Value)
                                 KeepBest(next,Extend(path,move,value),PathsPerPlacement);
                         }
@@ -185,40 +284,46 @@ namespace WhiteCastle
             if (lines.Count > limit) lines.RemoveAt(limit);
         }
 
-        double TurnValue(int seat, double gardenWeight)
+        double TurnValue(int seat, double gardenWeight, bool pricePreparation = false)
         {
             probe.Score(seat,score);
-            return score.total + (gardenWeight > 0 ? gardenWeight*probe.GardenIncome(seat) : 0);
+            double stockPoints = pricePreparation && !probe.IsLastPlacement ? score.resources : 0;
+            return score.total - stockPoints + (gardenWeight > 0 ? gardenWeight*probe.GardenIncome(seat) : 0);
         }
 
         Line NextTurn(Line first, int seat, long deadline, CancellationToken cancellation)
         {
-            probe.State.CopyFrom(first.State);
+            var next = NextPlacement(first.State,seat,deadline,cancellation);
+            if (next == null) return null;
+            var choices = FindTurns(next,true,1,preset.ForRound(next.round).gardenIncome,deadline,cancellation);
+            return choices.Count == 1 ? choices[0] : null;
+        }
+
+        State NextPlacement(State start, int seat, long deadline, CancellationToken cancellation)
+        {
+            probe.State.CopyFrom(start);
             for (int step = 0; step <= preset.rolloutSteps; step++)
             {
                 if (Expired(deadline,cancellation) || probe.IsTerminal) return null;
                 var state = probe.State;
                 if (state.active == seat && state.phase == Phase.Playing && !state.placed && state.tasks.Count == 0)
-                {
-                    var choices = FindTurns(state.Copy(),true,1,preset.ForRound(state.round).gardenIncome,deadline,cancellation);
-                    return choices.Count == 1 ? choices[0] : null;
-                }
+                    return state.Copy();
                 if (step < preset.rolloutSteps) PlayReply(null);
             }
             return null;
         }
 
         bool TryCompareReplies(State original, State candidate, int seat, int seed, long deadline,
-            CancellationToken cancellation, out double advantage)
+            CancellationToken cancellation, out double advantage, int samples = ReplySamples)
         {
             advantage = 0;
-            for (int sample = 0; sample < ReplySamples; sample++)
+            for (int sample = 0; sample < samples; sample++)
             {
                 int replySeed = unchecked(seed + 104729*(sample+1));
                 if (!TryRollout(original,seat,replySeed,deadline,cancellation,out double first) ||
                     !TryRollout(candidate,seat,replySeed,deadline,cancellation,out double second))
                     return false;
-                advantage += (second-first)/ReplySamples;
+                advantage += (second-first)/samples;
             }
             return true;
         }

@@ -59,6 +59,8 @@ namespace WhiteCastle
         }
 
         internal AiRoundWeights ForRound(int round) => rounds[round-1];
+        internal bool PlansResourceUse(AiRoundWeights weights) => Duel && Omniscient &&
+            weights.inventoryUse > 0 && weights.deployment > 0 && weights.actionChain > 0 && weights.chainPaymentPenalty > 0;
         internal static double DefaultWarriorWeight(int round) => round switch
         {
             1 => .12,
