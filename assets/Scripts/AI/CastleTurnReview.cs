@@ -191,7 +191,7 @@ namespace WhiteCastle
             if (pricePreparation || training.Active || development.Active)
             {
                 placements.Sort((a,b) => b.Rank.CompareTo(a.Rank));
-                if (development.Goal == DevelopmentGoal.FreeGarden)
+                if (development.GardenOnly)
                 {
                     // Reserve a slot for the best direct gardener placement even if the rough score is low.
                     int direct = placements.FindIndex(entry => entry.Move.Second == 5);
@@ -371,31 +371,33 @@ namespace WhiteCastle
         }
 
         bool TryCompareReplies(State original, State candidate, int seat, int seed, long deadline,
-            CancellationToken cancellation, out double advantage, int samples = ReplySamples)
+            CancellationToken cancellation, out double advantage, int samples = ReplySamples, bool requireTerminal = false)
         {
             advantage = 0;
             for (int sample = 0; sample < samples; sample++)
             {
                 int replySeed = unchecked(seed + 104729*(sample+1));
-                if (!TryRollout(original,seat,replySeed,deadline,cancellation,out double first) ||
-                    !TryRollout(candidate,seat,replySeed,deadline,cancellation,out double second))
+                if (!TryRollout(original,seat,replySeed,deadline,cancellation,requireTerminal,out double first) ||
+                    !TryRollout(candidate,seat,replySeed,deadline,cancellation,requireTerminal,out double second))
                     return false;
                 advantage += (second-first)/samples;
             }
             return true;
         }
 
-        bool TryRollout(State start, int seat, int seed, long deadline, CancellationToken cancellation, out double value)
+        bool TryRollout(State start, int seat, int seed, long deadline, CancellationToken cancellation,
+            bool requireTerminal, out double value)
         {
             value = 0;
             probe.State.CopyFrom(start);
             var random = new Random(seed);
-            for (int step = 0; step < preset.rolloutSteps && !probe.IsTerminal; step++)
+            int steps = requireTerminal ? 2*preset.rolloutSteps : preset.rolloutSteps;
+            for (int step = 0; step < steps && !probe.IsTerminal; step++)
             {
                 if (Expired(deadline,cancellation)) return false;
                 PlayReply(random.NextDouble() < preset.noiseProbability ? random : null);
             }
-            if (Expired(deadline,cancellation)) return false;
+            if (Expired(deadline,cancellation) || requireTerminal && !probe.IsTerminal) return false;
             probe.Evaluate(utilities);
             value = utilities[seat];
             return true;

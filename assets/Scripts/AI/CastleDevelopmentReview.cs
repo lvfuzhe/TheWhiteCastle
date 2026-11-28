@@ -12,7 +12,7 @@ namespace WhiteCastle
         const int DevelopmentCandidates = 3;
         static readonly Resource[] DevelopmentResources = { Resource.Food,Resource.Pearl,Resource.Coin,Resource.Seal };
 
-        enum DevelopmentGoal { None, FreeGarden, Advance, Prepare, Compare }
+        enum DevelopmentGoal { None, FreeGarden, PaidGarden, Advance, Prepare, Compare }
 
         readonly struct DevelopmentSearch
         {
@@ -29,11 +29,17 @@ namespace WhiteCastle
 
             internal bool Active => Goal != DevelopmentGoal.None;
             internal bool Preparing => Goal == DevelopmentGoal.Prepare;
-            internal bool Targeted => Goal == DevelopmentGoal.FreeGarden || Goal == DevelopmentGoal.Advance;
+            internal bool GardenOnly => Goal == DevelopmentGoal.FreeGarden || Goal == DevelopmentGoal.PaidGarden;
+            internal bool Targeted => GardenOnly || Goal == DevelopmentGoal.Advance;
 
-            bool Reached(Player player) => CountGardens(player,true) > CountGardens(reference,true) ||
-                Goal == DevelopmentGoal.Advance && (CountGardens(player,false) > CountGardens(reference,false) ||
-                    CourtierAdvanced(reference,player));
+            bool Reached(Player player)
+            {
+                if (Goal == DevelopmentGoal.PaidGarden)
+                    return CountGardens(player,false) > CountGardens(reference,false);
+                return CountGardens(player,true) > CountGardens(reference,true) ||
+                    Goal == DevelopmentGoal.Advance && (CountGardens(player,false) > CountGardens(reference,false) ||
+                        CourtierAdvanced(reference,player));
+            }
 
             internal bool Accepts(Player player) =>
                 Targeted ? Reached(player) : !Preparing || FundingHint(player) > 0;
@@ -57,6 +63,50 @@ namespace WhiteCastle
             var player = state.players[state.active];
             return Array.IndexOf(player.gardeners,-1) >= 0 || Array.Exists(player.courtiers,room => room < 6) ||
                 HasPaidGarden(player);
+        }
+
+        internal static bool CanReviewPaidGarden(State state)
+        {
+            if (state.round != State.RoundCount || state.turn >= 2*state.players.Length ||
+                state.phase != Phase.Playing || state.placed || state.tasks.Count != 0) return false;
+            var player = state.players[state.active];
+            if (Array.IndexOf(player.gardeners,-1) < 0) return false;
+            int food = player.Get(Resource.Food) + player.Get(Resource.Seal)/2;
+            for (int plot = 0; plot < state.gardens.Length; plot += 2)
+                if (Array.IndexOf(player.gardeners,plot) < 0 && food >= Catalog.GardenCost[state.gardens[plot]-1])
+                    return true;
+            return false;
+        }
+
+        internal bool ReviewPaidGarden(CastleSimulation root, List<CastleMove> plan, int seed,
+            long deadline, CancellationToken cancellation)
+        {
+            var start = root.State;
+            int seat = start.active;
+            var player = start.players[seat];
+            if (Expired(deadline,cancellation)) return false;
+            var original = ReadPlan(root,plan,0,deadline,cancellation,priceDevelopment:true);
+            if (original == null || CountGardens(original.State.players[seat],false) > CountGardens(player,false)) return false;
+
+            long now = Stopwatch.GetTimestamp();
+            long searchDeadline = deadline == long.MaxValue ? deadline : now+(deadline-now)*2/3;
+            var target = new DevelopmentSearch(DevelopmentGoal.PaidGarden,seat,player);
+            var candidates = FindTurns(start,false,AlternativeCount,0,searchDeadline,cancellation,
+                endgame:true,development:target,placementLimit:12);
+            Line winner = null;
+            double best = 0;
+            foreach (var candidate in candidates)
+            {
+                if (candidate.Value <= original.Value || Expired(deadline,cancellation)) break;
+                if (!TryCompareReplies(original.State,candidate.State,seat,seed,deadline,cancellation,
+                    out double advantage,requireTerminal:true) || advantage <= best) continue;
+                best = advantage;
+                winner = candidate;
+            }
+            if (winner == null) return false;
+            plan.Clear();
+            plan.AddRange(winner.Moves);
+            return true;
         }
 
         static bool HasPaidGarden(Player player) => CountGardens(player,false) > 0;

@@ -12,7 +12,7 @@ namespace WhiteCastle
         public double openingGarden, openingCheapWarriorCost;
         public double terminalTraining;
         public double turnReviewMinGain;
-        public bool reviewNextTurn;
+        public bool reviewNextTurn, reviewPaidGarden;
 
         internal AiRoundWeights Copy() => (AiRoundWeights)MemberwiseClone();
 
@@ -31,6 +31,7 @@ namespace WhiteCastle
                 AiPreset.Between(terminalTraining, 0, duel && omniscient && round < State.RoundCount ? 1 : 0) &&
                 AiPreset.Between(turnReviewMinGain, 0, duel && omniscient ? 12 : 0) &&
                 (!reviewNextTurn || round < State.RoundCount && turnReviewMinGain > 0) &&
+                (!reviewPaidGarden || duel && omniscient && round == State.RoundCount) &&
                 AiPreset.Between(nextRoundRisk, 0, 4) && AiPreset.Between(opponentSupply, 0, duel ? 4 : 0) &&
                 AiPreset.Between(opponentCost, 0, duel ? 4 : 0) && AiPreset.Between(forecast, 0, omniscient ? 4 : 0);
         }
