@@ -288,6 +288,16 @@ namespace WhiteCastle
             return WarriorOutlook(player,turns,courtier,room,yard) - WarriorOutlook(player,turns);
         }
 
+        internal double TrainingOutlook(int seat)
+        {
+            var player = S.players[seat];
+            int turns = RemainingPlacements(seat);
+            int atGate = Count(player.courtiers)-Count(player.courtiers,1);
+            double promotions = ExpectedPromotions(turns,atGate,5-Count(player.courtiers),
+                player.Get(Resource.Coin),player.Get(Resource.Pearl));
+            return .55*WarriorMultiplier(player)*promotions;
+        }
+
         static double WarriorOutlook(Player player, int turns, int courtier = -1, int room = -1, int yard = -1)
         {
             if (turns == 0) return 0;
@@ -320,11 +330,16 @@ namespace WhiteCastle
 
             // Budget part of the remaining actions for obtaining missing resources,
             // and count only the gain over the already scored product.
-            double join = Math.Min(reserveCourtiers, Math.Min(turns*.22, Math.Max(0,coins)/2.0));
-            double futurePromotions = Math.Min(atGate+join, Math.Min(turns*.32,(Math.Max(0,pearl)+turns*.20)/2));
+            double futurePromotions = ExpectedPromotions(turns,atGate,reserveCourtiers,coins,pearl);
             double futureWarriors = Math.Min(5-warriors, Math.Min(turns*.32,Math.Max(0,iron)+turns*.20));
             double futureMultiplier = futureWarriors + Math.Min(futureWarriors,Math.Max(0,iron-3)/3.0);
             return .55*(promotions*futureMultiplier + multiplier*futurePromotions + futurePromotions*futureMultiplier);
+        }
+
+        static double ExpectedPromotions(int turns, int atGate, int reserveCourtiers, int coins, int pearl)
+        {
+            double join = Math.Min(reserveCourtiers,Math.Min(turns*.22,Math.Max(0,coins)/2.0));
+            return Math.Min(atGate+join,Math.Min(turns*.32,(Math.Max(0,pearl)+turns*.20)/2));
         }
 
         // Scratch storage for reply estimates only while scoring a batch of legal moves.

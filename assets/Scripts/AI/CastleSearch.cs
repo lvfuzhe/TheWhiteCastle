@@ -137,11 +137,14 @@ namespace WhiteCastle
             bool reviewEndgame = preset.Duel && preset.Omniscient && weights.chainPaymentPenalty > 0;
             bool finalPlacement = reviewEndgame && snapshot.IsLastPlacement;
             bool reviewWarriors = reviewEndgame && snapshot.CanReviewWarriorDeployment;
+            bool reviewTraining = preset.PlansResourceUse(weights) &&
+                Array.IndexOf(snapshot.State.players[snapshot.PlayerToMove].warriors,-1) >= 0;
             bool reviewResources = preset.PlansResourceUse(weights) && !finalPlacement;
             bool reviewPlacement = weights.turnReviewMinGain > 0 || finalPlacement || reviewWarriors;
-            bool canReview = turnReview != null && (reviewPlacement || reviewResources) && visits > 0 &&
+            bool canReview = turnReview != null && (reviewPlacement || reviewResources || reviewTraining) && visits > 0 &&
                 snapshot.State.phase == Phase.Playing && !snapshot.State.placed && snapshot.State.tasks.Count == 0;
-            int reviewTime = canReview ? Math.Min(finalPlacement || reviewWarriors || reviewResources ? 160 : 100, time/10) : 0;
+            int reviewTime = canReview ? (reviewTraining ? Math.Min(500,time/6) :
+                Math.Min(finalPlacement || reviewWarriors || reviewResources ? 160 : 100,time/10)) : 0;
             long deadline = canReview && time > 0
                 ? Stopwatch.GetTimestamp() + (long)(time * (Stopwatch.Frequency/1000.0)) : long.MaxValue;
             CompletedIterations = 0;
@@ -162,9 +165,16 @@ namespace WhiteCastle
                         {
                             long reviewDeadline = time == 0 ? deadline : Math.Min(deadline,
                                 Stopwatch.GetTimestamp() + (long)(reviewTime * (Stopwatch.Frequency/1000.0)));
-                            if (reviewResources)
+                            long startedReview = Stopwatch.GetTimestamp();
+                            long directDeadline = time == 0 ? deadline : Math.Min(reviewDeadline,
+                                startedReview + (long)(reviewTime*.35*(Stopwatch.Frequency/1000.0)));
+                            long trainingDeadline = time == 0 ? deadline : Math.Min(reviewDeadline,
+                                startedReview + (long)(reviewTime*.8*(Stopwatch.Frequency/1000.0)));
+                            bool changed = reviewTraining && turnReview.ReviewTraining(snapshot,plan,weights,seed,
+                                directDeadline,trainingDeadline,cancellation);
+                            if (reviewResources && !changed)
                                 turnReview.ReviewResourceUse(snapshot,plan,weights,seed,reviewDeadline,cancellation);
-                            if (reviewPlacement)
+                            if (reviewPlacement && !changed)
                                 turnReview.Review(snapshot, plan, weights, seed, reviewDeadline, cancellation,
                                     finalPlacement || reviewWarriors, reviewWarriors);
                         }
@@ -268,6 +278,8 @@ namespace WhiteCastle
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
+        internal double TrainingOutlook(int seat) => estimates.TrainingOutlook(seat);
+        internal bool HasPendingTraining() => estimates.HasPendingTraining();
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
         internal CastleMove PreferOpeningWellIncome(CastleMove move) => estimates.PreferOpeningWellIncome(move);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>

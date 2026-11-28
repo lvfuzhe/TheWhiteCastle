@@ -42,6 +42,7 @@ static class Checks
         CheckLanternPlacementAndFinalWarriors();
         CheckTurnReview();
         CheckResourcePreparation();
+        CheckTrainingReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
@@ -1282,6 +1283,68 @@ static class Checks
         Require(Gain(4) >= 2 && Gain(5) == 0,
             "Preparation value did not distinguish the iron that unlocks training from surplus iron.");
         Console.WriteLine("PASS resource preparation: surplus well replaced, a binding iron payment rewarded, and surplus iron ignored.");
+    }
+
+    static void CheckTrainingReview()
+    {
+        var preset = Program.Current("strong-2p");
+        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
+        var root = new CastleSimulation(2,preset);
+        const int seed = 1809588364;
+        var rules = Rules.NewGame(2,seed);
+        string[] opening = {"draft:2","resource:2","confirm","draft:0","resource:2","resource:2","confirm",
+            "place:3:1","card-row:2","card-row:1","audience","climb:0:3","light:2","confirm",
+            "place:2:5","trade:0","principal:gardener","garden:3","resource:2","resource:0","confirm",
+            "place:1:11","pay","yard:0","confirm","place:8:7","confirm","place:6:7","confirm",
+            "place:7:2","card-row:1","confirm","round-garden:3","resource:0","resource:1","confirm",
+            "place:11:5","principal:courtier","climb:0:5","light:1","audience","confirm"};
+        foreach (var id in opening) rules.Apply(id);
+
+        var early = new[]{"place:9:6","principal:warrior","yard:0","confirm"};
+        root.State.CopyFrom(rules.State);
+        var plan = early.Select(id => new CastleMove(id)).ToList();
+        string before = Encode(root.State);
+        int seat = rules.State.active;
+        int decisionSeed = unchecked(seed*397+opening.Length*7919+seat);
+        Require(!review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,0,0,default) &&
+            plan.Select(move=>move.Id).SequenceEqual(early),"Expired training review changed the plan.");
+        Require(review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,long.MaxValue,long.MaxValue,default) &&
+            plan.All(move=>!move.Is("yard")) && plan[^1].Is("confirm") && Encode(root.State)==before,
+            "The training review failed to save the iron and warrior slot for a proven follow-up.");
+        var alternative = new Rules(root.State.Copy());
+        foreach (var move in plan) alternative.Apply(move.Id);
+        Require(alternative.State.players[seat].Get(Resource.Iron) >= rules.Current.Get(Resource.Iron),
+            "The preparation plan consumed the iron needed by its follow-up.");
+
+        string[] replies = {"place:14:2","card-row:2","yard:0","card-row:0","confirm"};
+        foreach (var id in early.Concat(replies)) rules.Apply(id);
+        root.State.CopyFrom(rules.State);
+        plan = new[]{"place:13:4","card-row:0","yard:0","confirm"}.Select(id=>new CastleMove(id)).ToList();
+        decisionSeed = unchecked(seed*397+(opening.Length+early.Length+replies.Length)*7919+rules.State.active);
+        bool changed = review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,long.MaxValue,long.MaxValue,default);
+        int trade = plan.FindIndex(move=>move.Id=="trade:1");
+        Require(changed && trade >= 0 &&
+            plan.FindIndex(move=>move.Id=="yard:1") > trade && plan.Any(move=>move.Is("climb")) && plan[^1].Is("confirm"),
+            "The review failed to spend two seals to unlock the stronger 3-iron chain.");
+        foreach (var move in plan) rules.Apply(move.Id);
+
+        const int heavySeed = 537548191;
+        rules = Rules.NewGame(2,heavySeed);
+        string[] heavyOpening = {"draft:0","confirm","draft:1","confirm","place:0:4","card-row:0","audience",
+            "climb:0:2","light:2","confirm","place:2:7","confirm","place:6:3","card-row:1","yard:0","confirm",
+            "place:7:1","card-row:2","card-row:0","confirm","place:3:0","card-row:0","card-row:2","trade:0",
+            "garden:3","confirm","place:5:7","confirm","round-garden:3","confirm"};
+        foreach (var id in heavyOpening) rules.Apply(id);
+        root.State.CopyFrom(rules.State);
+        seat = rules.State.active;
+        plan = new[]{"place:11:6","principal:warrior","yard:1","yard:0","confirm"}.Select(id=>new CastleMove(id)).ToList();
+        decisionSeed = unchecked(heavySeed*397+heavyOpening.Length*7919+seat);
+        Require(review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,long.MaxValue,long.MaxValue,default) &&
+            plan.All(move=>!move.Is("yard")) && plan[^1].Is("confirm"),
+            "The current 3-iron route displaced a stronger funded 5-iron follow-up.");
+        foreach (var move in plan) rules.Apply(move.Id);
+        Require(rules.State.players[seat].Get(Resource.Iron) >= 4,"The 5-iron plan failed to retain its funding.");
+        Console.WriteLine("PASS training review: reserve iron and a slot, fund a 3-iron chain, and compare a 5-iron follow-up.");
     }
 
     static void CheckEvaluationFeatures()
