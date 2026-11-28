@@ -331,7 +331,12 @@ static class Checks
         player.resources[(int)Resource.Seal] = 2;
         player.resources[(int)Resource.Food] = 2;
         player.resources[(int)Resource.Coin] = 0;
-        Check(state,new[]{"trade:3","confirm"},"confirm");
+        weakRoot.State.CopyFrom(state);
+        weakRoot.ForgetHiddenOrder();
+        plan.Clear();
+        plan.AddRange(new[]{exchange,confirm});
+        weakPlanner.DeferExchanges(weakRoot,plan,default);
+        Require(plan.SequenceEqual(new[]{exchange,confirm}),"Terminal exchange deferral overrode the weak AI plan.");
         Check(state,new[]{"trade:0","confirm"},"trade:0","confirm");
 
         state.phase = Phase.Draft;
@@ -1876,12 +1881,20 @@ static class Checks
                 var search=new CastleSearch(preset,count);
                 var simulation=new CastleSimulation(count,preset);
                 var game=Rules.NewGame(count,27651+count);
+                int weakFinalSearches=0;
                 while (game.State.phase!=Phase.Finished)
                 {
                     int player=game.State.active;
                     search.Capture(game.State);
                     search.PlanTurn(7919+plannedMoves,moves,iterations:16,milliseconds:0);
                     Require(moves.Count>0 && search.CompletedIterations<=16,"A turn plan exceeded its search budget.");
+                    if (control==SeatControl.Weak && game.State.round==State.RoundCount && game.State.phase==Phase.Playing &&
+                        game.State.turn>=3*count-2 && !game.State.placed && game.State.tasks.Count==0)
+                    {
+                        Require(search.CompletedIterations>0 && search.EndgameAlgorithm==null && search.EndgameNodes==0,
+                            "Weak AI did not use MCTS for the final placement.");
+                        weakFinalSearches++;
+                    }
                     simulation.State.CopyFrom(game.State);
                     for (int i=0;i<moves.Count;i++)
                     {
@@ -1901,6 +1914,8 @@ static class Checks
                     plannedMoves+=moves.Count;
                     Require(plannedMoves<4000,"Turn plans did not complete a match.");
                 }
+                if (control==SeatControl.Weak)
+                    Require(weakFinalSearches==2,"Weak AI did not run MCTS in both final placements.");
             }
         }
         Require(reachedReveal && plannedMoves>plans,"Turn plans did not cover action chains and reveals.");

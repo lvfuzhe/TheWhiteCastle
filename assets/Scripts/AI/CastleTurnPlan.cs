@@ -8,7 +8,6 @@ namespace WhiteCastle
     {
         readonly CastlePositionKeys keys;
         readonly CastleSimulation prefix, exchangeFirst, actionFirst;
-        readonly Score originalScore = new Score(), deferredScore = new Score();
 
         internal CastleTurnPlan(int players, AiPreset preset, CastlePositionKeys keys)
         {
@@ -88,8 +87,7 @@ namespace WhiteCastle
             int exchangedSeal = exchanged[seal];
             int exchangedResource = exchanged[resource];
             if (!exchangeFirst.TryApply(confirm, out _) || !actionFirst.TryApply(confirm, out _)) return false;
-            if (exchangeFirst.IsTerminal || actionFirst.IsTerminal)
-                return SameFinalScores(before.State.players.Length);
+            if (exchangeFirst.IsTerminal || actionFirst.IsTerminal) return false;
 
             var held = before.State.players[actor].resources;
             var deferred = actionFirst.State.players[actor].resources;
@@ -108,18 +106,5 @@ namespace WhiteCastle
 
         bool SamePosition() =>
             keys.Read(exchangeFirst.State, includeHidden:true).Equals(keys.Read(actionFirst.State, includeHidden:true));
-
-        bool SameFinalScores(int players)
-        {
-            if (!exchangeFirst.IsTerminal || !actionFirst.IsTerminal ||
-                !exchangeFirst.State.order.AsSpan().SequenceEqual(actionFirst.State.order)) return false;
-            for (int seat = 0; seat < players; seat++)
-            {
-                exchangeFirst.Score(seat, originalScore);
-                actionFirst.Score(seat, deferredScore);
-                if (originalScore.total != deferredScore.total) return false;
-            }
-            return true;
-        }
     }
 }
