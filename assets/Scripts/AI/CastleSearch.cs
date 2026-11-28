@@ -187,6 +187,7 @@ namespace WhiteCastle
         readonly Rules rules;
         readonly AiPreset preset;
         readonly CastleHeuristics estimates;
+        readonly CastleDeploymentChoices deploymentChoices;
         readonly List<Choice> choices = new List<Choice>(128);
         internal State State => rules.State;
         public int PlayerToMove => State.active;
@@ -200,6 +201,7 @@ namespace WhiteCastle
             rules = Rules.ForSimulation(count);
             this.preset = preset;
             estimates = new CastleHeuristics(rules, preset, count);
+            deploymentChoices = new CastleDeploymentChoices(rules);
         }
         public void CopyFrom(CastleSimulation source)
         {
@@ -236,6 +238,7 @@ namespace WhiteCastle
         {
             estimates.ResetOpponentChoices();
             rules.FillChoices(choices);
+            deploymentChoices.Filter(choices);
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
             for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);
             return choices.Count;
@@ -245,9 +248,10 @@ namespace WhiteCastle
             rules.ApplySimulation(move.Id, !preset.Omniscient);
             estimates.ResetOpponentChoices();
         }
-        internal bool TryApply(CastleMove move, out CastleMove legalMove)
+        internal bool TryApply(CastleMove move, out CastleMove legalMove, bool enforceDeployment = false)
         {
             rules.FillChoices(choices);
+            if (enforceDeployment) deploymentChoices.Filter(choices);
             foreach (var choice in choices)
             {
                 if (choice.id != move.Id) continue;

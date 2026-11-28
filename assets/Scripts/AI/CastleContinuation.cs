@@ -13,6 +13,7 @@ namespace WhiteCastle
             const int SettlementDepth = 16, SettlementWidth = 4;
             readonly Rules probe;
             readonly CastleHeuristics scoring;
+            readonly CastleDeploymentChoices deploymentChoices;
             readonly Score score = new Score();
             readonly List<Choice> options = new List<Choice>(32);
             readonly List<Choice> paymentOptions = new List<Choice>(32);
@@ -34,6 +35,7 @@ namespace WhiteCastle
             {
                 probe = Rules.ForSimulation(count);
                 scoring = new CastleHeuristics(probe, preset, count);
+                deploymentChoices = new CastleDeploymentChoices(probe);
             }
 
             internal double Adjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights, bool thorough)
@@ -109,6 +111,7 @@ namespace WhiteCastle
                     probe.State.active == seat && probe.State.tasks.Count > 0; depth++)
                 {
                     probe.FillTaskChoices(options, probe.State.tasks[0]);
+                    deploymentChoices.Filter(options, addFundingTrades:true);
                     if (options.Count == 0) break;
                     bool flexible = false;
                     var choice = BestChoice(-1, ref flexible);
@@ -227,6 +230,7 @@ namespace WhiteCastle
                         var route = frontier[path];
                         probe.State.CopyFrom(route.State);
                         probe.FillTaskChoices(options,probe.State.tasks[0]);
+                        deploymentChoices.Filter(options, addFundingTrades:true);
                         int selected = RankOptions(candidates,grades);
                         for (int index = 0; index < selected; index++)
                         {
@@ -316,6 +320,7 @@ namespace WhiteCastle
                 {
                     var task = probe.State.tasks[0];
                     probe.FillTaskChoices(options, task);
+                    deploymentChoices.Filter(options, addFundingTrades:true);
                     if (options.Count == 0) break;
                     var choice = BestChoice(preferredResource, ref flexible);
                     if (ResolveChoice(choice,out string exchange))
@@ -366,7 +371,8 @@ namespace WhiteCastle
                 if (task.kind == "courtier" && task.arg != 0) return false;
                 if (task.kind is not ("pay" or "gardener" or "warrior" or "courtier" or "card-actions") &&
                     (!task.kind.StartsWith("tile-", StringComparison.Ordinal) || task.kind == "tile-color")) return false;
-                if (HasPayment(task)) return false;
+                var paidDeployment = CastleDeploymentChoices.DeploymentPayment(task);
+                if (paidDeployment == null ? HasPayment(task) : deploymentChoices.CanFund(paidDeployment)) return false;
 
                 var stock = probe.Current.resources;
                 Span<int> saved = stackalloc int[(int)Resource.Seal+1];
@@ -378,9 +384,8 @@ namespace WhiteCastle
                     // an unavailable piece, board destination or personal domain action.
                     for (int i = 0; i < saved.Length; i++)
                         stock[i] = i == (int)Resource.Coin ? Math.Max(8, saved[i]) : Rules.ResourceLimit((Resource)i);
+                    if (paidDeployment != null) return deploymentChoices.CanFund(paidDeployment);
                     if (!HasPayment(task)) return false;
-                    if (task.kind == "pay" && task.children[0].kind is "gardener" or "warrior" or "courtier" &&
-                        !HasPayment(task.children[0])) return false;
                     saved.CopyTo(balances);
 
                     int seals = saved[(int)Resource.Seal];
@@ -446,5 +451,176 @@ namespace WhiteCastle
                 return value;
             }
         }
+    }
+
+    // Use the same deployment policy in search, simulated replies and final plan review.
+    internal sealed class CastleDeploymentChoices
+    {
+        const int Unavailable = -1;
+        readonly Rules rules;
+        readonly List<Choice> deployments = new List<Choice>(24);
+        readonly List<Effect> protectedActions = new List<Effect>(5);
+        static readonly Effect Courtier = Catalog.Do("courtier");
+        static readonly Effect Gardener = Catalog.Do("gardener");
+        static readonly Effect Warrior = Catalog.Do("warrior");
+
+        internal CastleDeploymentChoices(Rules rules) => this.rules = rules;
+
+        internal void Filter(List<Choice> choices, bool addFundingTrades = false)
+        {
+            if (rules.State.tasks.Count == 0) return;
+            var task = rules.State.tasks[0];
+            int requiredTrades = 0;
+            protectedActions.Clear();
+            if (IsDeployment(task) || IsPaidDeployment(task))
+            {
+                int funding = Funding(task);
+                if (funding != Unavailable)
+                {
+                    choices.RemoveAll(choice => choice.id == "skip");
+                    if (funding == 0 && IsDeployment(task)) return;
+                    requiredTrades |= funding;
+                    protectedActions.Add(task);
+                }
+                else if (IsPaidDeployment(task))
+                    choices.RemoveAll(choice => choice.id == "pay");
+            }
+            else if (task.kind == "principal-choice")
+            {
+                var other = task.amount == 0 ? Gardener : Warrior;
+                int courtier = Funding(Courtier), alternative = Funding(other);
+                if (courtier == Unavailable && alternative == Unavailable) return;
+                for (int index = choices.Count-1; index >= 0; index--)
+                {
+                    var move = new CastleMove(choices[index]);
+                    if (move.Is("skip") || move.Is("principal") &&
+                        (move.Id == "principal:courtier" ? courtier : alternative) == Unavailable) choices.RemoveAt(index);
+                }
+                return;
+            }
+            else if (task.kind is "card-actions" or "order" or "round-gardens")
+            {
+                for (int index = 0; index < task.children.Count; index++)
+                {
+                    var child = task.children[index];
+                    var action = task.kind == "card-actions" ? child.children[0] :
+                        task.kind == "round-gardens" ? Catalog.Garden(rules.State.gardens[child.arg]) : child;
+                    if (!IsPaidDeployment(action)) continue;
+                    int funding = Funding(action);
+                    if (funding != Unavailable)
+                    {
+                        requiredTrades |= funding;
+                        protectedActions.Add(action);
+                        if (task.kind == "card-actions" && task.children.Count == 1)
+                            choices.RemoveAll(choice => choice.id == "skip");
+                        else
+                            choices.RemoveAll(choice => choice.id == $"skip-effect:{index}");
+                    }
+                    else if (task.kind != "card-actions")
+                        choices.RemoveAll(choice => choice.id == $"pay-effect:{index}");
+                    else if (task.children.Count == 1 && choices.Exists(choice => choice.id == "skip"))
+                        choices.RemoveAll(choice => choice.id == $"card-row:{child.amount}");
+                }
+            }
+            if (task.kind == "influence")
+                for (int pending = 1; pending < rules.State.tasks.Count; pending++)
+                {
+                    var action = DeploymentPayment(rules.State.tasks[pending]);
+                    if (action != null && CanFund(action)) protectedActions.Add(action);
+                }
+            if (protectedActions.Count == 0) return;
+
+            var stock = rules.Current.resources;
+            for (int index = choices.Count-1; index >= 0; index--)
+            {
+                var move = new CastleMove(choices[index]);
+                bool trade = move.Is("trade");
+                if (!trade && !move.Is("cross")) continue;
+                int resource = trade ? move.First : (int)Resource.Influence;
+                if (trade && (requiredTrades & (1 << resource)) != 0) continue;
+                int cost = trade ? ExchangeCost(resource) : Rules.InfluenceCrossingCost(stock[resource]);
+                if (trade) stock[resource]++;
+                stock[(int)Resource.Seal] -= cost;
+                bool affordable = true;
+                try
+                {
+                    foreach (var action in protectedActions)
+                        if (!CanFund(action)) { affordable = false; break; }
+                }
+                finally
+                {
+                    if (trade) stock[resource]--;
+                    stock[(int)Resource.Seal] += cost;
+                }
+                if (!affordable) choices.RemoveAt(index);
+            }
+            if (addFundingTrades)
+                for (int resource = 0; resource < (int)Resource.Seal; resource++)
+                    if ((requiredTrades & (1 << resource)) != 0)
+                        choices.Add(new Choice("trade:"+resource,""));
+        }
+
+        internal bool CanFund(Effect action) => Funding(action) != Unavailable;
+
+        internal static Effect DeploymentPayment(Effect task)
+        {
+            var action = task.kind == "card-actions" && task.children.Count == 1 ? task.children[0].children[0] : task;
+            return IsPaidDeployment(action) ? action : null;
+        }
+
+        int Funding(Effect action)
+        {
+            if (!IsPaidDeployment(action)) return DeploymentFunding(action);
+            var stock = rules.Current.resources;
+            int resource = action.arg;
+            int missing = Math.Max(0,action.amount-stock[resource]);
+            if (missing > 0 && (resource == (int)Resource.Seal ||
+                stock[(int)Resource.Seal] < missing*ExchangeCost(resource))) return Unavailable;
+            stock[resource] += missing-action.amount;
+            stock[(int)Resource.Seal] -= missing*ExchangeCost(resource);
+            try
+            {
+                if (DeploymentFunding(action.children[0]) == Unavailable) return Unavailable;
+                return missing == 0 ? 0 : 1 << resource;
+            }
+            finally
+            {
+                stock[(int)Resource.Seal] += missing*ExchangeCost(resource);
+                stock[resource] += action.amount-missing;
+            }
+        }
+
+        int DeploymentFunding(Effect action)
+        {
+            if (HasDeployment(action)) return 0;
+            if (action.kind == "courtier" && action.arg != 0) return Unavailable;
+            if (action.kind == "courtier")
+                return CombineFunding(ExchangeFor(action,Resource.Coin),ExchangeFor(action,Resource.Pearl));
+            return ExchangeFor(action,action.kind == "gardener" ? Resource.Food : Resource.Iron);
+        }
+
+        int ExchangeFor(Effect action, Resource resource)
+        {
+            var stock = rules.Current.resources;
+            int index = (int)resource;
+            int cost = ExchangeCost(index);
+            int units = Math.Min(stock[(int)Resource.Seal]/cost,Rules.ResourceLimit(resource)-stock[index]);
+            if (units <= 0) return Unavailable;
+            stock[index] += units;
+            try { return HasDeployment(action) ? 1 << index : Unavailable; }
+            finally { stock[index] -= units; }
+        }
+
+        bool HasDeployment(Effect action)
+        {
+            rules.FillTaskChoices(deployments,action);
+            return deployments.Count > 1;
+        }
+
+        static bool IsDeployment(Effect action) => action.kind is "courtier" or "gardener" or "warrior";
+        static bool IsPaidDeployment(Effect action) => action.kind == "pay" && IsDeployment(action.children[0]);
+        static int ExchangeCost(int resource) => resource == (int)Resource.Coin ? 1 : 2;
+        static int CombineFunding(int first, int second) =>
+            first == Unavailable ? second : second == Unavailable ? first : first | second;
     }
 }

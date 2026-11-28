@@ -70,9 +70,9 @@ namespace WhiteCastle
             actionFirst.CopyFrom(prefix);
             return exchangeFirst.TryApply(exchange, out _) && !exchangeFirst.IsChance &&
                 exchangeFirst.TryApply(action, out _) && !exchangeFirst.IsChance &&
-                actionFirst.TryApply(action, out movedAction) && !actionFirst.IsChance &&
+                actionFirst.TryApply(action, out movedAction, enforceDeployment:true) && !actionFirst.IsChance &&
                 actionFirst.PlayerToMove == prefix.PlayerToMove &&
-                actionFirst.TryApply(exchange, out movedExchange) && !actionFirst.IsChance &&
+                actionFirst.TryApply(exchange, out movedExchange, enforceDeployment:true) && !actionFirst.IsChance &&
                 SamePosition();
         }
 

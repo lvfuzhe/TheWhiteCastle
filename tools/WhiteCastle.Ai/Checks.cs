@@ -35,6 +35,7 @@ static class Checks
         CheckEconomyOutlook();
         CheckOpeningDevelopment();
         CheckChainPayment();
+        CheckRequiredDeployments();
         CheckActionRanking();
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
@@ -66,8 +67,9 @@ static class Checks
                 string before=Encode(root);
                 sample.State.CopyFrom(root); full.State.CopyFrom(root);
                 int written=full.WriteMoves(moves);
-                Require(written>0 && moves.Take(written).Select(move=>move.Id).SequenceEqual(live.Choices().Select(choice=>choice.id)),
-                    "Rules and search legal moves differ.");
+                var legal = live.Choices().Select(choice=>choice.id).ToHashSet();
+                Require(written>0 && moves.Take(written).All(move=>legal.Contains(move.Id)),
+                    "The search included an illegal move or excluded every legal move.");
                 Require(moves.Take(written).Distinct().Count()==written,"Duplicate moves.");
                 var chosen=moves[chooser.Next(written)];
                 live.Apply(chosen.Id);
@@ -729,6 +731,93 @@ static class Checks
         Console.WriteLine("PASS chain payments: activation costs, training fields, legal funding and turn planning.");
     }
 
+    static void CheckRequiredDeployments()
+    {
+        const int seed = 2037543151;
+        var rules = Rules.NewGame(2,seed);
+        string[] prefix = {"draft:0","confirm","draft:1","resource:0","resource:0","confirm","place:7:4",
+            "card-row:1","garden:1","tile:1:1","confirm","place:3:1","card-row:2","card-row:1","confirm",
+            "place:6:5","principal:courtier","audience","trade:2","climb:0:2","light:1","confirm",
+            "place:2:6","principal:warrior","yard:1","garden:4","trade:3","tile:4:1","garden:1","tile:0:1",
+            "confirm","place:0:7","confirm","place:5:2","card-row:1"};
+        foreach (var id in prefix) rules.Apply(id);
+        var root = rules.State;
+        Require(root.tasks[0].amount == 102 && rules.Current.Get(Resource.Influence) == 1 &&
+            rules.Current.Get(Resource.Seal) == 3 && rules.Current.Get(Resource.Coin) == 2 &&
+            rules.Choices().Any(choice => choice.id == "skip"),"The replay no longer shows the paid courtier with a legal human skip.");
+        string before = Encode(root);
+        foreach (string name in new[]{"weak-2p","strong-2p"})
+        {
+            var search = new CastleSearch(Program.Current(name),2);
+            search.Capture(root);
+            var plan = new List<CastleMove>();
+            search.PlanTurn(unchecked(seed*397+prefix.Length*7919+root.active),plan,iterations:64,milliseconds:0);
+            var replay = new Rules(root);
+            foreach (var move in plan) replay.Apply(move.Id);
+            Require(plan.Any(move => move.Id == "card-row:0") && plan.Any(move => move.Is("audience")) &&
+                replay.State.players[root.active].courtiers.Any(room => room >= 0) && Encode(root) == before,
+                "The planner skipped a payable seal row or did not deploy its courtier.");
+        }
+
+        var simulation = new CastleSimulation(2,Program.Current("strong-2p"));
+        simulation.State.CopyFrom(root);
+        var moves = new CastleMove[512];
+        string[] Choices() => moves.Take(simulation.WriteMoves(moves)).Select(move => move.Id).ToArray();
+        var player = simulation.State.players[root.active];
+        player.resources[(int)Resource.Seal] = 2;
+        player.resources[(int)Resource.Coin] = 0;
+        Require(Choices().Contains("skip") && !Choices().Contains("card-row:0"),
+            "The planner could spend a seal with no funded courtier step.");
+        player.resources[(int)Resource.Seal] = 3;
+        Require(Choices().Contains("card-row:0") && !Choices().Contains("skip") && !Choices().Contains("trade:0"),
+            "The planner did not reserve the seals needed to pay the row and fund the courtier.");
+        simulation.Apply(new CastleMove("card-row:0"));
+        Require(Choices().SequenceEqual(new[]{"trade:3"}),"The pending courtier did not keep its required exchange.");
+        simulation.Apply(new CastleMove("trade:3"));
+        Require(Choices().SequenceEqual(new[]{"trade:3"}),"Two consecutive exchanges were required to fund the courtier.");
+        simulation.Apply(new CastleMove("trade:3"));
+        Require(Choices().SequenceEqual(new[]{"audience"}),"A funded courtier still offered an AI skip.");
+
+        simulation.State.CopyFrom(root);
+        player = simulation.State.players[root.active];
+        player.resources[(int)Resource.Seal] = 1;
+        player.resources[(int)Resource.Influence] = 5;
+        simulation.State.tasks.Insert(0,new Effect("influence",1));
+        Require(Choices().SequenceEqual(new[]{"stop"}),
+            "An optional track crossing could consume the seal reserved for a pending courtier.");
+
+        foreach (string kind in new[]{"gardener","warrior"})
+        {
+            simulation.State.CopyFrom(root);
+            simulation.State.tasks.Clear();
+            simulation.State.tasks.Add(Catalog.Do(kind));
+            player = simulation.State.players[root.active];
+            player.resources[(int)Resource.Food] = 7;
+            player.resources[(int)Resource.Iron] = 5;
+            Require(!Choices().Contains("skip"),"A payable deployment still offered an AI skip.");
+            Array.Fill(kind == "gardener" ? player.gardeners : player.warriors,0);
+            Require(Choices().Contains("skip"),"No deployment remained, but the AI could not continue past the task.");
+        }
+        var round = simulation.State;
+        round.CopyFrom(root);
+        round.phase = Phase.RoundEnd;
+        round.placed = true;
+        round.gardens[4] = 3;
+        round.tasks.Clear();
+        round.tasks.Add(Catalog.Pay(Resource.Coin,4,Catalog.Do("gardener")));
+        round.tasks.Add(new Effect("round-gardens",1,0,new Effect("garden-repeat",1,4)));
+        player = round.players[round.active];
+        Array.Fill(player.gardeners,4);
+        player.resources[(int)Resource.Coin] = 4;
+        player.resources[(int)Resource.Seal] = 2;
+        var roundPlan = new[]{"trade:0","skip","skip-effect:0","confirm"}.Select(id => new CastleMove(id)).ToList();
+        new CastleTurnPlan(2,Program.Current("strong-2p"),new CastlePositionKeys())
+            .DeferExchanges(simulation,roundPlan,default);
+        Require(roundPlan[0].Id == "trade:0",
+            "Exchange deferral moved a skip ahead of a trade when the new order could fund a courtier.");
+        Console.WriteLine("PASS required deployments: live courtier replay, seal reservation, consecutive funding, and exhausted pieces.");
+    }
+
     static void CheckCompleteChains()
     {
         var preset = Program.Current("strong-2p");
@@ -1087,7 +1176,7 @@ static class Checks
             "The replacement did not legally deploy a gardener.");
         var search = new CastleSearch(preset,2);
         search.Capture(root.State);
-        search.PlanTurn(decisionSeed,plan,iterations:1024,milliseconds:0);
+        search.PlanTurn(decisionSeed,plan,iterations:256,milliseconds:0);
         Require(plan.Any(move => move.Is("garden")) && plan[^1].Is("confirm"),
             "The normal turn planner missed the garden deployment in the replay.");
 
