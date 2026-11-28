@@ -51,15 +51,16 @@
 | `lanternGrowth` | 根据剩余个人放骰次数估计灯笼的后续收益，给能换牌的晋升和有望接续晋升的首次觐见估值。 | 全部 | `round-N/features` |
 | `openingGarden` | 第 1 轮优先兑现可支付的左侧园丁，按留骰机会计入重复收益，并降低超出开局用量的粮食估值。 | 全部 | `round-1/features` |
 | `openingCheapWarriorCost` | 第 1 轮给 1 铁武士计入占用名额的成本，已放的 1 铁武士越多，成本越高。白底行动按可选奖励和手头库存估值。 | 全部 | `round-1/features` |
+| `chainPaymentPenalty` | 试走已触发的后续行动。缺资源导致放弃时，每条候选路线扣一次分，轮末扣四分之一。试走纳入先到账的奖励和可用的大名印兑换。 | 全部 | `round-N/features` |
 
-这些权重取值为 0 到 1，0 使用原估值。旧预设缺少字段时也按 0 读取。四套正式预设使用 0。此前的特征实验在各轮使用 `actionChain = 0.60`、`gardenIncome = 0.65`、`warriorPotential = 0.55`、`opponentPlacement = 1.00`，多人档的 `opponentPlacement` 为 0。行动链最多细评 4 个候选，每个候选最多再试走 2 步，遇到随机揭示时暂停。Rollout 仅细评后续仍有待结算效果的任选资源。
+`chainPaymentPenalty` 取值为 0 到 8，其他特征权重取值为 0 到 1。0 使用原估值，旧预设缺少字段时也按 0 读取。四套正式预设使用 0。此前的特征实验在各轮使用 `actionChain = 0.60`、`gardenIncome = 0.65`、`warriorPotential = 0.55`、`opponentPlacement = 1.00`，多人档的 `opponentPlacement` 为 0。行动链最多细评 4 个候选。基础结算试走 2 步，结合库存估值的放骰和支付等入口试走 6 步。连锁支付检查每次试走最多 8 步，可重试先到的任选资源。弱档在随机揭示前暂停。开启连锁支付检查后，Rollout 还会细评已待执行的园丁、武士和主要行动二选一。
 
 ### 调优组
 
 | `--group` / `-Group` | 适用档位 | 本周期可变字段 |
 | --- | --- | --- |
 | `round-1/evaluation`、`round-2/evaluation`、`round-3/evaluation` | 全部 | 所选轮的 `score`、`immediate`、`opportunity`、`warrior`、`sealRetention` |
-| `round-1/features`、`round-2/features`、`round-3/features` | 全部 | 所选轮的 `actionChain`、`gardenIncome`、`warriorPotential`、`deployment`、`inventoryUse`、`lanternGrowth`。第 1 轮还包括 `openingGarden` 和 `openingCheapWarriorCost`，双人档还包括 `opponentPlacement` |
+| `round-1/features`、`round-2/features`、`round-3/features` | 全部 | 所选轮的 `actionChain`、`gardenIncome`、`warriorPotential`、`deployment`、`inventoryUse`、`lanternGrowth`、`chainPaymentPenalty`。第 1 轮还包括 `openingGarden` 和 `openingCheapWarriorCost`，双人档还包括 `opponentPlacement` |
 | `round-1/risk`、`round-2/risk` | 全部 | 所选轮的 `nextMoveRisk`、`nextRoundRisk` |
 | `round-3/risk` | 全部 | 第 3 轮的 `nextMoveRisk` |
 | `round-1/forecast`、`round-2/forecast`、`round-3/forecast` | 强档 | 所选轮的 `forecast` |
@@ -210,6 +211,19 @@ dotnet run --project $aiProject -c Release -- autotune arena --preset $economyPr
 用候选复跑同一个放骰前局面时，种子 `1744325113` 换座第 1 轮第 13 步从 1 铁武士改为左侧园丁。种子 `1533514820` 原座第 1 轮第 28 步从 1 铁武士改为 3 铁武士，后续通过个人领地行动放左侧园丁。
 
 更强的第 1 轮权重在独立的 48 局固定预算中把 1 铁武士从 0.27 降至 0.17，余粮从 2.54 增至 3.25。基本候选在 12 局实战预算中对正式版赢 5 局，均分高 0.67，第 1 轮余粮从 2.42 降至 1.33，1 铁武士从 0 增至 0.33。该配置保留为实验候选。
+
+### 强双人连锁支付实验
+
+候选沿用开局实验，三轮均设 `chainPaymentPenalty = 4`。例如右侧园丁的激活需付 3 钱、后续触发的家臣觐见需再付 2 钱，两笔都要在各自结算时付得起。训练场、个人板块或城堡行动触发的后续支付也按同样方式检查。主动放弃一个可执行的行动、家臣已经完成一次部署后放弃可选的第二步，以及纯资源奖励都不触发这项扣分。[连锁支付候选](../tools/WhiteCastle.Ai/Presets/strong-2p-chain-payment.json)
+
+右侧园丁已上场时，放骰会考虑对应桥留骰的机会，并用放骰和灯笼后的钱币估算轮末是否能再激活。轮末收入按先付激活费、再估算后续行动的顺序计价。轮末激活后的连锁缺款只扣 1 分，因为本次激活来自轮末结算。
+
+```powershell
+$paymentPreset = 'tools/WhiteCastle.Ai/Presets/strong-2p-chain-payment.json'
+dotnet run --project $aiProject -c Release -- autotune arena --preset $openingPreset --preset $paymentPreset --pairs 12 --iterations 256 --milliseconds 0 --seed 407213879 --jobs 6
+```
+
+24 局换座中，轮末付费园丁的触发机会由 9 次增至 14 次，两边各完成 6 次付费激活。放骰后因当前缺款而跳过的行动两边各 3 次。候选赢 12 局，均分低 2，保留为实验预设。
 
 ### 人工分歧诊断与特征验证
 

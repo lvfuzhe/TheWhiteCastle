@@ -33,6 +33,7 @@ static class Checks
         CheckDeploymentRewards();
         CheckEconomyOutlook();
         CheckOpeningDevelopment();
+        CheckChainPayment();
         CheckTurnReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -573,6 +574,109 @@ static class Checks
         Console.WriteLine("PASS deployment rewards: both training prices, affordability and placement income.");
     }
 
+    static void CheckChainPayment()
+    {
+        const double penalty = 4;
+        var candidate = Program.Current("strong-2p");
+        foreach (var weights in candidate.rounds)
+        {
+            weights.actionChain = 0;
+            weights.chainPaymentPenalty = penalty;
+        }
+        var simulation = new CastleSimulation(2,candidate);
+        var state = simulation.State;
+        state.CopyFrom(Rules.NewGame(2,75).State);
+        state.phase = Phase.Playing;
+        state.placed = true;
+        var player = state.players[state.active];
+        Array.Clear(player.resources,0,player.resources.Length);
+        state.gardens[0] = 7; // Free coin reward.
+        state.gardens[1] = 3; // Pay 3 coins, then take a courtier action.
+        state.tasks.Add(Catalog.Do("gardener"));
+        player.resources[(int)Resource.Food] = 4;
+        player.resources[(int)Resource.Coin] = 2;
+        var paidGarden = new CastleMove("garden:1");
+        var untouched = Encode(state);
+        Require(simulation.ContinuationAdjustment(paidGarden) == -penalty && Encode(state) == untouched &&
+            simulation.ContinuationAdjustment(new CastleMove("garden:0")) == 0,
+            "The penalty missed a right garden payment or affected a free resource reward or the live state.");
+        player.resources[(int)Resource.Coin] = 4;
+        Require(simulation.ContinuationAdjustment(paidGarden) == -penalty,
+            "Paying for the garden activation counted as funding the courtier deployment itself.");
+        player.resources[(int)Resource.Seal] = 1;
+        Require(simulation.ContinuationAdjustment(paidGarden) == 0,
+            "A legal seal exchange failed to fund the chained courtier deployment.");
+        player.resources[(int)Resource.Seal] = 0;
+        player.resources[(int)Resource.Coin] = 5;
+        Require(simulation.ContinuationAdjustment(paidGarden) == 0,
+            "A funded activation was penalized for skipping the optional courtier promotion.");
+
+        state.tasks[0] = Catalog.Do("warrior");
+        player.resources[(int)Resource.Coin] = 0;
+        player.resources[(int)Resource.Iron] = 5;
+        state.yards[0] = 15; // Pure points.
+        state.yards[1] = 0; // Courtier action.
+        state.yards[2] = 0;
+        state.yards[3] = 15;
+        Require(simulation.ContinuationAdjustment(new CastleMove("yard:0")) == 0 &&
+            simulation.ContinuationAdjustment(new CastleMove("yard:1")) == -penalty &&
+            simulation.ContinuationAdjustment(new CastleMove("yard:2")) == -penalty,
+            "The training fields did not distinguish a blocked deployment from a non-chain reward.");
+        Array.Fill(player.courtiers,6);
+        Require(simulation.ContinuationAdjustment(new CastleMove("yard:1")) == 0,
+            "The penalty treated an exhausted deployment as an inventory shortage.");
+
+        state.tasks.Clear();
+        state.tasks.Add(new Effect("order",1,0,
+            new Effect("sequence",1,0,Catalog.Gain(Resource.Any),Catalog.Do("warrior"))));
+        player.resources[(int)Resource.Iron] = 0;
+        Require(simulation.ContinuationAdjustment(new CastleMove("effect:0")) == 0,
+            "A flexible reward able to finance the following deployment was penalized.");
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Gain(Resource.Any));
+        state.tasks.Add(Catalog.Do("warrior"));
+        player.resources[(int)Resource.Food] = player.resources[(int)Resource.Pearl] = 0;
+        Require(simulation.ContinuationAdjustment(new CastleMove("resource:0")) == -penalty &&
+            simulation.ContinuationAdjustment(new CastleMove("resource:1")) == 0,
+            "The penalty did not prefer taking the resource that funds the pending action.");
+        var plan = new List<CastleMove>();
+        var search = new CastleSearch(candidate,2);
+        search.Capture(state);
+        search.PlanTurn(75,plan,iterations:0,milliseconds:0);
+        Require(plan[0].Id == "resource:1" && plan[1].Id == "yard:0",
+            "The turn planner did not use the payment score to complete the chain.");
+
+        state.phase = Phase.RoundEnd;
+        Array.Fill(player.courtiers,-1);
+        player.resources[(int)Resource.Coin] = 4;
+        state.tasks.Clear();
+        state.tasks.Add(new Effect("round-gardens",1,0,new Effect("garden-repeat",1,1)));
+        var repeat = new CastleMove("pay-effect:0");
+        Require(simulation.ContinuationAdjustment(repeat) == -penalty/4,
+            "A round-end garden activation carried the same penalty as an immediate chain.");
+        player.resources[(int)Resource.Coin] = 5;
+        Require(simulation.ContinuationAdjustment(repeat) == 0,
+            "A funded round-end garden activation was penalized.");
+
+        state.phase = Phase.Playing;
+        state.round = 2;
+        state.tasks.Clear();
+        state.gardens[1] = 2; // Pay 3 coins for a new garden deployment.
+        state.gardens[3] = 1;
+        player.gardeners[0] = 1;
+        player.resources[(int)Resource.Food] = 5;
+        player.resources[(int)Resource.Coin] = 2;
+        Require(simulation.GardenIncome(state.active) == 0,
+            "An unfunded paid garden was credited with a repeat activation.");
+        player.resources[(int)Resource.Coin] = 3;
+        Require(simulation.GardenIncome(state.active) > 0,
+            "The outlook missed a repeat garden activation with funds and matching dice.");
+        state.bridge.RemoveAll(die => die.color == 0);
+        Require(simulation.GardenIncome(state.active) == 0,
+            "A paid garden was credited after the last matching die was taken.");
+        Console.WriteLine("PASS chain payments: activation costs, training fields, legal funding and turn planning.");
+    }
+
     static void CheckEconomyOutlook()
     {
         var baseline = Program.Current("strong-2p");
@@ -863,10 +967,11 @@ static class Checks
             entry.AsObject().Remove(nameof(AiRoundWeights.lanternGrowth));
             entry.AsObject().Remove(nameof(AiRoundWeights.openingGarden));
             entry.AsObject().Remove(nameof(AiRoundWeights.openingCheapWarriorCost));
+            entry.AsObject().Remove(nameof(AiRoundWeights.chainPaymentPenalty));
         }
         Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 &&
                 weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0 &&
-                weights.openingGarden==0 && weights.openingCheapWarriorCost==0),
+                weights.openingGarden==0 && weights.openingCheapWarriorCost==0 && weights.chainPaymentPenalty==0),
             "Older round presets should default new evaluation weights to zero.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)

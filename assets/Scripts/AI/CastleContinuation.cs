@@ -9,10 +9,12 @@ namespace WhiteCastle
         {
             const int FollowUpSteps = 2;
             const int InvestmentFollowUpSteps = 6;
+            const int PaymentFollowUpSteps = 8;
             readonly Rules probe;
             readonly CastleHeuristics scoring;
             readonly Score score = new Score();
             readonly List<Choice> options = new List<Choice>(32);
+            readonly List<Choice> paymentOptions = new List<Choice>(32);
 
             internal CastleContinuation(AiPreset preset, int count)
             {
@@ -22,6 +24,7 @@ namespace WhiteCastle
 
             internal double Adjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights)
             {
+                if (weights.actionChain == 0) return 0;
                 var state = source.S;
                 bool resource = move.Is("resource");
                 bool exchange = move.Is("trade");
@@ -79,19 +82,131 @@ namespace WhiteCastle
                     probe.State.active == seat && probe.State.tasks.Count > 0; depth++)
                 {
                     probe.FillTaskChoices(options, probe.State.tasks[0]);
-                    int best = -1;
-                    double value = double.NegativeInfinity;
-                    for (int index = 0; index < options.Count; index++)
-                    {
-                        double estimate = scoring.MoveValue(new CastleMove(options[index]));
-                        if (estimate <= value) continue;
-                        best = index;
-                        value = estimate;
-                    }
-                    if (best < 0) break;
-                    probe.ApplySimulation(options[best].id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
+                    if (options.Count == 0) break;
+                    bool flexible = false;
+                    var choice = BestChoice(-1, ref flexible);
+                    probe.ApplySimulation(choice.Id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
                 }
                 return Material(seat,weights);
+            }
+
+            internal double PaymentAdjustment(State state, CastleMove move, AiRoundWeights weights)
+            {
+                if (weights.chainPaymentPenalty == 0) return 0;
+                if (!(move.Is("place") || move.Is("principal") || move.Is("domain") || move.Is("effect") ||
+                    move.Is("pay") || move.Is("pay-effect") || move.Is("card-row") || move.Is("tile") ||
+                    move.Is("effect-tile") || move.Is("round-garden") ||
+                    state.tasks.Count > 0 && (move.Is("trade") || move.Is("resource")) ||
+                    move.Is("yard") && move.First > 0 ||
+                    move.Is("garden") && Gardens[state.gardens[move.First]-1].kind == "pay")) return 0;
+
+                if (!LosesPayment(state, move, -1, out bool flexible)) return 0;
+                if (flexible)
+                {
+                    // Try alternate legal allocations of an earlier flexible reward.
+                    for (int resource = 0; resource <= (int)Resource.Pearl; resource++)
+                        if (!LosesPayment(state, move, resource, out _)) return 0;
+                }
+                return -weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
+            }
+
+            bool LosesPayment(State state, CastleMove move, int preferredResource, out bool flexible)
+            {
+                flexible = false;
+                int seat = state.active;
+                probe.State.CopyFrom(state);
+                probe.ApplySimulation(move.Id, stopAtChance:!scoring.preset.Omniscient);
+                for (int depth = 0; depth < PaymentFollowUpSteps && !probe.PendingChance &&
+                    probe.State.active == seat && probe.State.tasks.Count > 0; depth++)
+                {
+                    var task = probe.State.tasks[0];
+                    probe.FillTaskChoices(options, task);
+                    if (options.Count == 0) break;
+                    var choice = BestChoice(preferredResource, ref flexible);
+                    Effect skipped = null;
+                    if (choice.Is("skip-effect"))
+                    {
+                        skipped = task.children[choice.First];
+                        if (task.kind == "round-gardens") skipped = Gardens[probe.State.gardens[skipped.arg]-1];
+                    }
+                    else if (choice.Is("skip")) skipped = task;
+                    string exchange = null;
+                    if (skipped != null && PaymentBlocked(skipped, out exchange)) return true;
+                    probe.ApplySimulation(exchange ?? choice.Id, stopAtChance:!scoring.preset.Omniscient);
+                }
+                return false;
+            }
+
+            CastleMove BestChoice(int preferredResource, ref bool flexible)
+            {
+                CastleMove best = default;
+                double value = double.NegativeInfinity;
+                foreach (var option in options)
+                {
+                    var move = new CastleMove(option);
+                    if (move.Is("resource"))
+                    {
+                        flexible |= options.Count > 1;
+                        if (move.First == preferredResource) return move;
+                    }
+                    double estimate = scoring.MoveValue(move);
+                    if (estimate <= value) continue;
+                    best = move;
+                    value = estimate;
+                }
+                return best;
+            }
+
+            bool PaymentBlocked(Effect task, out string exchange)
+            {
+                exchange = null;
+                if (task.kind == "courtier" && task.arg != 0) return false;
+                if (task.kind is not ("pay" or "gardener" or "warrior" or "courtier" or "card-actions") &&
+                    (!task.kind.StartsWith("tile-", StringComparison.Ordinal) || task.kind == "tile-color")) return false;
+                if (HasPayment(task)) return false;
+
+                var stock = probe.Current.resources;
+                Span<int> saved = stackalloc int[(int)Resource.Seal+1];
+                var balances = stock.AsSpan(0, saved.Length);
+                balances.CopyTo(saved);
+                try
+                {
+                    // Use the real choice generator to distinguish a missing payment from
+                    // an unavailable piece, board destination or personal domain action.
+                    for (int i = 0; i < saved.Length; i++)
+                        stock[i] = i == (int)Resource.Coin ? Math.Max(8, saved[i]) : Rules.ResourceLimit((Resource)i);
+                    if (!HasPayment(task)) return false;
+                    if (task.kind == "pay" && task.children[0].kind is "gardener" or "warrior" or "courtier" &&
+                        !HasPayment(task.children[0])) return false;
+                    saved.CopyTo(balances);
+
+                    int seals = saved[(int)Resource.Seal];
+                    for (int i = 0; i < (int)Resource.Seal; i++)
+                    {
+                        int rate = i == (int)Resource.Coin ? 1 : 2;
+                        int limit = Math.Min(seals/rate, Rules.ResourceLimit((Resource)i)-saved[i]);
+                        for (int units = 1; units <= limit; units++)
+                        {
+                            stock[i] = saved[i]+units;
+                            stock[(int)Resource.Seal] = seals-units*rate;
+                            if (!HasPayment(task)) continue;
+                            exchange = "trade:"+i;
+                            return false;
+                        }
+                        stock[i] = saved[i];
+                        stock[(int)Resource.Seal] = seals;
+                    }
+                    return true;
+                }
+                finally { saved.CopyTo(balances); }
+            }
+
+            bool HasPayment(Effect task)
+            {
+                probe.FillTaskChoices(paymentOptions, task);
+                foreach (var option in paymentOptions)
+                    if (option.id != "skip") return true;
+                return false;
             }
 
             double Material(int seat, AiRoundWeights weights)

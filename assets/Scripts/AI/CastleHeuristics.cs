@@ -51,7 +51,7 @@ namespace WhiteCastle
                 int coins = rules.Difference(die, space);
                 gain = PlacementGain(p,die,space,coins);
                 if (weights.inventoryUse > 0 && weights.gardenIncome > 0)
-                    strategic = weights.inventoryUse*weights.gardenIncome*GardenPickChange(p,die.color);
+                    strategic = weights.inventoryUse*weights.gardenIncome*GardenPickChange(p,die.color,coins,rules.IsLow(die));
                 double exposure = S.players.Length == 2 ? 1 : .8;
                 risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
                 futureRisk = Risk(p, p.Get(Resource.Coin)+coins, true);
@@ -197,8 +197,11 @@ namespace WhiteCastle
 
         internal bool HasContinuation(bool rollout)
         {
-            if (preset.ForRound(S.round).actionChain == 0) return false;
+            var weights = preset.ForRound(S.round);
+            if (weights.actionChain == 0 && weights.chainPaymentPenalty == 0) return false;
             if (!rollout) return S.tasks.Count > 0 || S.phase == Phase.Playing && !S.placed;
+            if (weights.chainPaymentPenalty > 0 && S.tasks.Count > 0 &&
+                S.tasks[0].kind is "warrior" or "gardener" or "principal-choice") return true;
             // Rollout already walks the action chain. Only inventory choices with
             // a pending effect get extra lookahead at every rollout decision.
             return S.tasks.Count > 1 && S.tasks[0].kind == "gain" && S.tasks[0].arg == (int)Resource.Any;
@@ -207,7 +210,8 @@ namespace WhiteCastle
         internal double ContinuationAdjustment(CastleMove move)
         {
             continuation ??= new CastleContinuation(preset, S.players.Length);
-            return continuation.Adjustment(this, move, preset.ForRound(S.round));
+            var weights = preset.ForRound(S.round);
+            return continuation.Adjustment(this, move, weights) + continuation.PaymentAdjustment(S, move, weights);
         }
 
         static int PendingSealOverflow(Player player, Effect task) =>
