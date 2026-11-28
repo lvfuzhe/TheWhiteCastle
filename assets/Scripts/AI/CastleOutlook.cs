@@ -292,10 +292,35 @@ namespace WhiteCastle
         {
             var player = S.players[seat];
             int turns = RemainingPlacements(seat);
+            double future = ProjectedPromotions(player,turns);
+            return future*WarriorMultiplier(player) + Count(player.warriors,2)*OpeningTrainingPremium(player,turns,future);
+        }
+
+        bool UsesOpeningTraining(AiRoundWeights weights) => S.round == 1 && preset.PlansResourceUse(weights);
+
+        double OpeningTrainingValue(Player player, int yard, AiRoundWeights weights)
+        {
+            if (!UsesOpeningTraining(weights)) return 0;
+            int seat = Array.IndexOf(S.players,player);
+            if (seat < 0) return 0;
+            int turns = RemainingPlacements(seat);
+            double future = ProjectedPromotions(player,turns);
+            return yard == 2 ? 2*future+OpeningTrainingPremium(player,turns,future) : future;
+        }
+
+        double OpeningTrainingPremium(Player player, int turns, double future)
+        {
+            if (!UsesOpeningTraining(preset.ForRound(S.round))) return 0;
+            // Only price a constrained slot when the remaining turns could fill most of the roster.
+            double scarcity = Math.Min(1,turns/8.0);
+            return .5*(Count(player.courtiers,1)+future)*scarcity;
+        }
+
+        static double ProjectedPromotions(Player player, int turns)
+        {
             int atGate = Count(player.courtiers)-Count(player.courtiers,1);
-            double promotions = ExpectedPromotions(turns,atGate,5-Count(player.courtiers),
+            return .55*ExpectedPromotions(turns,atGate,5-Count(player.courtiers),
                 player.Get(Resource.Coin),player.Get(Resource.Pearl));
-            return .55*WarriorMultiplier(player)*promotions;
         }
 
         static double WarriorOutlook(Player player, int turns, int courtier = -1, int room = -1, int yard = -1)

@@ -34,6 +34,7 @@ static class Checks
         CheckDeploymentRewards();
         CheckEconomyOutlook();
         CheckOpeningDevelopment();
+        CheckOpeningTraining();
         CheckChainPayment();
         CheckRequiredDeployments();
         CheckRewardPruning();
@@ -1283,6 +1284,53 @@ static class Checks
         Require(Gain(4) >= 2 && Gain(5) == 0,
             "Preparation value did not distinguish the iron that unlocks training from surplus iron.");
         Console.WriteLine("PASS resource preparation: surplus well replaced, a binding iron payment rewarded, and surplus iron ignored.");
+    }
+
+    static void CheckOpeningTraining()
+    {
+        var preset = Program.Current("strong-2p");
+        var rules = Rules.NewGame(2,75);
+        var state = rules.State;
+        var scoring = new CastleHeuristics(rules,preset,2);
+        var draft = new CastleMove("draft:0");
+        string draftPosition = Encode(state);
+        double draftHint = scoring.ContinuationAdjustment(draft);
+        Require(double.IsFinite(draftHint) && draftHint >= 0 && draftHint <= 2 && Encode(state)==draftPosition,
+            "The opening training preview modified the draft or exceeded its budget.");
+
+        state.phase = Phase.Playing;
+        state.placed = true;
+        state.tasks.Add(Catalog.Do("warrior"));
+        state.yards = new[]{15,12,2,10};
+        state.gardens = new[]{1,7,2,6,3,8};
+        var player = rules.Current;
+        player.actionCard = 301;
+        player.resources = new[]{0,5,2,4,0,0,0};
+        player.courtiers[0] = 1;
+        player.courtiers[1] = 0;
+
+        player.warriors[0] = 0;
+        double cheap = scoring.TrainingOutlook(state.active);
+        player.warriors[0] = 1;
+        double mid = scoring.TrainingOutlook(state.active);
+        player.warriors[0] = 2;
+        double heavy = scoring.TrainingOutlook(state.active);
+        var settlement = new Score();
+        rules.ScorePlayer(state.active,settlement);
+        Require(cheap == mid && mid > 0 && heavy > 2*mid && settlement.warrior==2,
+            "The opening slot premium changed the rules or missed a future promotion.");
+
+        player.warriors[0] = -1;
+        var gardenFirst = new CastleMove("yard:2");
+        var foodFirst = new CastleMove("yard:3");
+        string before = Encode(state);
+        double Value(CastleMove move) => scoring.MoveValue(move) + scoring.ContinuationAdjustment(move);
+        Require(Value(foodFirst) > Value(gardenFirst) && Encode(state)==before,
+            "The opening 5-iron estimate missed the first reward funding the second.");
+        player.resources[(int)Resource.Iron] = 4;
+        Require(rules.Choices().All(choice=>choice.id!="yard:2" && choice.id!="yard:3"),
+            "The opening preview allowed a player to spend uncollected iron.");
+        Console.WriteLine("PASS opening training: draft preview, slot premium, exact warrior scoring and both reward orders.");
     }
 
     static void CheckTrainingReview()

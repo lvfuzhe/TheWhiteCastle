@@ -129,7 +129,7 @@ namespace WhiteCastle
                 {
                     int castle = Count(p.courtiers,1);
                     gain += (1+weights.warrior*(1-weights.warriorPotential))*castle*(yard == 2 ? 2 : 1) -
-                        WarriorIronCost(p,Rules.YardCost(yard),weights);
+                        WarriorIronCost(p,Rules.YardCost(yard),weights) + OpeningTrainingValue(p,yard,weights);
                     opportunity = (1-weights.warriorPotential)*.4*(3-S.round)*(yard+1);
                     if (weights.warriorPotential > 0)
                         strategic = weights.warriorPotential*WarriorOutlookChange(p, yard:yard);
@@ -241,7 +241,8 @@ namespace WhiteCastle
         {
             var weights = preset.ForRound(S.round);
             if (weights.actionChain == 0 && weights.chainPaymentPenalty == 0) return false;
-            if (!rollout) return S.tasks.Count > 0 || S.phase == Phase.Playing && !S.placed;
+            if (!rollout) return S.tasks.Count > 0 || !S.placed &&
+                (S.phase == Phase.Playing || S.phase == Phase.Draft && UsesOpeningTraining(weights));
             if (weights.chainPaymentPenalty > 0 && S.tasks.Count > 0 &&
                 S.tasks[0].kind is "warrior" or "gardener" or "principal-choice" or "domain" or "tile-color") return true;
             // Rollout already walks the action chain. Only inventory choices with
@@ -385,6 +386,8 @@ namespace WhiteCastle
                     position[seat] += OpeningPosition(p,seat,weights);
                 if (weights.warriorPotential > 0)
                     position[seat] += weights.warriorPotential*WarriorOutlook(p, RemainingPlacements(seat));
+                if (UsesOpeningTraining(weights) && weights.warriorPotential == 0)
+                    position[seat] += TrainingOutlook(seat);
                 if (preset.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
                 if (preset.Duel)
                     position[seat] += weights.opponentSupply*.2*PublicSupply(p, -1, -1) -
@@ -658,7 +661,8 @@ namespace WhiteCastle
                     if (yard == 2) reward += Reward(Yards[S.yards[tile == 2 ? 3 : 2]],player,false);
                     if (yard == 0 && weights.openingCheapWarriorCost > 0)
                         reward -= weights.openingCheapWarriorCost*CheapWarriorCost(CheapWarriors(player));
-                    best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-WarriorIronCost(player,cost,weights));
+                    best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-WarriorIronCost(player,cost,weights) +
+                        OpeningTrainingValue(player,yard,weights));
                 }
                 return best;
             }
