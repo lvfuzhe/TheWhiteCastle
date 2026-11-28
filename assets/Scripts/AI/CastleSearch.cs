@@ -119,7 +119,7 @@ namespace WhiteCastle
                 throw new ArgumentException("The action mask must have 70 entries.", nameof(mask));
             mask.Clear();
             if (snapshot.IsTerminal || snapshot.IsChance) return;
-            int count = snapshot.WriteMoves(forcedMoves);
+            int count = snapshot.WriteMoves(forcedMoves, pruneRewards:false);
             for (int i = 0; i < count; i++)
             {
                 int index = forcedMoves[i].ActionIndex;
@@ -235,10 +235,14 @@ namespace WhiteCastle
         }
         public void ResolveChance(Random random) => rules.ResolveSimulationChance();
         public int WriteMoves(CastleMove[] destination)
+            => WriteMoves(destination, pruneRewards:true);
+
+        internal int WriteMoves(CastleMove[] destination, bool pruneRewards)
         {
             estimates.ResetOpponentChoices();
             rules.FillChoices(choices);
             deploymentChoices.Filter(choices);
+            if (pruneRewards) estimates.PruneRewardChoices(choices);
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
             for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);
             return choices.Count;

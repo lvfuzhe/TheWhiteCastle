@@ -529,12 +529,7 @@ namespace WhiteCastle
                 ? InventoryReward(p,resource,amount,p.Get(resource))
                 : amount*Unit(p,resource);
             if (p.actionCard != 0)
-            {
-                var card = Catalog.Cards[p.actionCard];
-                int row = card.rows.Length == 1 ? 0 : card.rows.Length == 3 ? color :
-                    card.id <= 208 ? (color == 0 ? 0 : 1) : (color < 2 ? 0 : 1);
-                result += Reward(card.rows[row],p);
-            }
+                result += Reward(Rules.DomainCardRow(p,color),p);
             return result;
         }
 

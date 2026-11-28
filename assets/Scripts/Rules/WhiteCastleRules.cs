@@ -367,6 +367,13 @@ namespace WhiteCastle
             return selection.kind.StartsWith("tile-") && selection.kind != "tile-color" ? selection : null;
         }
         static bool IsDomainBonus(Effect effect) => effect.kind == "domain" || effect.kind == "tile-color";
+        internal bool TileRowMatches(string kind, int room, int row, int darkRow)
+        {
+            if (kind == "tile-light") return row != darkRow;
+            if (kind == "tile-any") return true;
+            int firstTile = room < 3 ? room * 3 : 9 + (room - 3) * 2;
+            return kind == "tile-" + Catalog.Colors[State.roomColors[firstTile + row]];
+        }
         bool AddTileChoices(List<Choice> options, Effect source, string command)
         {
             if (source.kind == "pay" && Current.resources[source.arg] < source.amount) return false;
@@ -376,14 +383,10 @@ namespace WhiteCastle
             {
                 if (State.rooms[room] == 0) continue;
                 var card = Catalog.Cards[State.rooms[room]];
-                int firstTile = room < 3 ? room * 3 : 9 + (room - 3) * 2;
                 for (int row = 0; row < card.rows.Length; row++)
                 {
                     var effect = card.rows[row];
-                    int color = State.roomColors[firstTile + row];
-                    bool eligible = kind == "tile-light" ? row != card.darkRow :
-                        kind == "tile-any" || kind == "tile-" + Catalog.Colors[color];
-                    if (!eligible) continue;
+                    if (!TileRowMatches(kind,room,row,card.darkRow)) continue;
                     if (effect.kind == "pay" && !CanPayForAction(effect, source)) continue;
                     options.Add(new Choice(command + ":" + room + ":" + row,
                         "房间 " + (room + 1) + " · " + Catalog.Describe(effect), card.Asset, room));
@@ -627,10 +630,14 @@ namespace WhiteCastle
             // The resource outside the reserve is always visible. Members uncover the five slots from left to right.
             var rewards = new List<Effect> { resource };
             rewards.AddRange(new[] { resource, resource, third, resource, fifth }.Take(deployed));
+            return new Effect("sequence", 1, 0, Catalog.All(rewards.ToArray()), DomainCardRow(player,color));
+        }
+        internal static Effect DomainCardRow(Player player, int color)
+        {
             var card=Catalog.Cards[player.actionCard];
             int row=card.rows.Length==1?0:card.rows.Length==3?color:
                 card.id<=208?(color==0?0:1):(color<2?0:1);
-            return new Effect("sequence", 1, 0, Catalog.All(rewards.ToArray()), card.rows[row]);
+            return card.rows[row];
         }
         void Gain(Resource resource, int amount) => ChangeResource(resource, amount);
         void Spend(Resource resource, int amount) => ChangeResource(resource, -amount);

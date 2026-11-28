@@ -346,7 +346,8 @@ namespace WhiteCastle
 
         void PlayReply(Random noise)
         {
-            int count = probe.WriteMoves(moves);
+            // A reply takes just one greedy move and never adds a search branch.
+            int count = probe.WriteMoves(moves,pruneRewards:false);
             int best = 0;
             double value = double.NegativeInfinity;
             for (int index = 0; index < count; index++)

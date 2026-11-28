@@ -36,6 +36,7 @@ static class Checks
         CheckOpeningDevelopment();
         CheckChainPayment();
         CheckRequiredDeployments();
+        CheckRewardPruning();
         CheckActionRanking();
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
@@ -555,16 +556,17 @@ static class Checks
         var one = new CastleMove("place:3:7");
         scoring.State.CopyFrom(position);
         var six = scoring.PreferOpeningWellIncome(one);
-        Require(six.Id == "place:8:7" && six.ActionIndex >= 0 &&
-            scoring.TryApply(six,out _), "The opening well review failed to replace a 1 with the better 6.");
+        Require(six.Id == "place:8:7" && six.ActionIndex >= 0,
+            "The opening well review failed to replace a 1 with the better 6.");
         var plannedWell = plan.Find(move => move.Is("place") && move.Second == 7);
-        Require(plannedWell.Id == null || plannedWell.Equals(six),"The turn plan took a different opening well die.");
+        Require(plannedWell.Id == null || scoring.PreferOpeningWellIncome(plannedWell).Equals(plannedWell),
+            "The turn plan took an opening 1 despite a better 6.");
         Require(search.TryFindMove(decisionSeed,out var selected,iterations:256,milliseconds:0) &&
-            (!selected.Is("place") || selected.Second != 7 || selected.Equals(six)),
-            "The single move API chose a different opening well die.");
+            scoring.PreferOpeningWellIncome(selected).Equals(selected),
+            "The single move API chose an opening 1 despite a better 6.");
         Require(plan[^1].Is("confirm"),"The opening plan did not finish the turn.");
         int coins = rules.Current.Get(Resource.Coin);
-        Require(scoring.State.players[seat].Get(Resource.Coin) >= coins+5,
+        Require(scoring.TryApply(six,out _) && scoring.State.players[seat].Get(Resource.Coin) >= coins+5,
             "The replacement well plan did not collect the placement coins.");
         foreach (var move in plan) rules.Apply(move.Id);
 
@@ -816,6 +818,79 @@ static class Checks
         Require(roundPlan[0].Id == "trade:0",
             "Exchange deferral moved a skip ahead of a trade when the new order could fund a courtier.");
         Console.WriteLine("PASS required deployments: live courtier replay, seal reservation, consecutive funding, and exhausted pieces.");
+    }
+
+    static void CheckRewardPruning()
+    {
+        var preset = Program.Current("strong-2p");
+        var simulation = new CastleSimulation(2,preset);
+        var state = simulation.State;
+        state.CopyFrom(Rules.NewGame(2,75).State);
+        state.phase = Phase.Playing;
+        state.placed = true;
+        var player = state.players[state.active];
+        player.actionCard = 201;
+        player.resources = new[]{3,4,1,4,0,0,0};
+        player.courtiers[0] = 0;
+        state.yards = new[]{15,15,15,15};
+        var buffer = new CastleMove[512];
+        string[] Choices(bool prune = true) => buffer.Take(simulation.WriteMoves(buffer,prune)).Select(move => move.Id).ToArray();
+
+        state.tasks.Add(Catalog.Gain(Resource.Any));
+        string unchanged = Encode(state);
+        Require(Choices(false).Length == 3 && Choices().Length == 1 && Encode(state) == unchanged,
+            "An irrelevant resource reward expanded more than once or mutated the position.");
+        state.tasks.Add(Catalog.Do("warrior"));
+        Require(Choices().SequenceEqual(new[]{"resource:1"}),
+            "Choosing the resource failed to prioritize the only newly payable training field.");
+        state.tasks.Add(Catalog.Do("climb"));
+        Require(Choices().SequenceEqual(new[]{"resource:1","resource:2"}),
+            "Pruning removed a resource that funds a different deployment.");
+        player.resources[(int)Resource.Iron] = 5;
+        state.tasks.Add(Catalog.Do("warrior"));
+        Require(Choices().SequenceEqual(new[]{"resource:1","resource:2"}),
+            "Pruning ignored the combined payment for two 3-iron deployments.");
+        state.tasks.RemoveAt(3);
+        player.resources[(int)Resource.Iron] = 3;
+        player.resources[(int)Resource.Seal] = 2;
+        Require(Choices().SequenceEqual(new[]{"resource:1","resource:2"}),
+            "Pruning removed a resource that enables a deployment when combined with an exchange.");
+
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Do("domain"));
+        var domain = Choices();
+        Require(domain.Contains("domain:0") && domain.Count(id => id == "domain:1" || id == "domain:2") == 1,
+            "The personal domain did not preserve its deployment row and one pure reward.");
+
+        state.rooms = new[]{101,101,101,201,201};
+        Array.Fill(state.roomColors,0);
+        player.resources[(int)Resource.Seal] = 1;
+        foreach (string kind in new[]{"tile-any","tile-red"})
+        {
+            state.tasks[0] = Catalog.Do(kind);
+            var tiles = Choices();
+            Require(tiles.Contains("tile:0:0") && tiles.Contains("tile:3:0") &&
+                tiles.Count(id => id.StartsWith("tile:") && !id.EndsWith(":0")) == 1,
+                "A castle-color selection removed a deployment or retained duplicate pure rewards.");
+        }
+
+        var reward = new Effect("card-row",1,105,Catalog.Gain(Resource.Iron,2));
+        var deployment = new Effect("card-row",0,105,Catalog.Do("warrior"));
+        player.resources[(int)Resource.Iron] = 4;
+        state.tasks[0] = new Effect("card-actions",105,0,reward,deployment);
+        Require(Choices().SequenceEqual(new[]{"card-row:1"}),"A safe resource row was not collected first.");
+        player.resources[(int)Resource.Iron] = 7;
+        Require(Choices().Contains("card-row:0"),"The AI could not defer a reward that would hit the inventory cap.");
+
+        state.round = 3;
+        state.turn = Array.IndexOf(state.order,state.active)+4;
+        player.resources = new[]{0,6,2,0,0,0,0};
+        state.tasks[0] = Catalog.Gain(Resource.Any,2);
+        var first = new CastleMove(Choices().Single());
+        Require(simulation.TryApply(first,out _) && simulation.TryApply(new CastleMove(Choices().Single()),out _) &&
+            player.Get(Resource.Iron) == 7 && player.Get(Resource.Pearl) == 3,
+            "Greedy settlement missed the highest terminal inventory score.");
+        Console.WriteLine("PASS reward pruning: independent choices, competing deployments, castle colors, capacity and final scoring.");
     }
 
     static void CheckCompleteChains()

@@ -112,6 +112,7 @@ namespace WhiteCastle
                 {
                     probe.FillTaskChoices(options, probe.State.tasks[0]);
                     deploymentChoices.Filter(options, addFundingTrades:true);
+                    scoring.PruneRewardChoices(options);
                     if (options.Count == 0) break;
                     bool flexible = false;
                     var choice = BestChoice(-1, ref flexible);
@@ -231,6 +232,7 @@ namespace WhiteCastle
                         probe.State.CopyFrom(route.State);
                         probe.FillTaskChoices(options,probe.State.tasks[0]);
                         deploymentChoices.Filter(options, addFundingTrades:true);
+                        scoring.PruneRewardChoices(options);
                         int selected = RankOptions(candidates,grades);
                         for (int index = 0; index < selected; index++)
                         {
@@ -321,6 +323,7 @@ namespace WhiteCastle
                     var task = probe.State.tasks[0];
                     probe.FillTaskChoices(options, task);
                     deploymentChoices.Filter(options, addFundingTrades:true);
+                    scoring.PruneRewardChoices(options);
                     if (options.Count == 0) break;
                     var choice = BestChoice(preferredResource, ref flexible);
                     if (ResolveChoice(choice,out string exchange))
