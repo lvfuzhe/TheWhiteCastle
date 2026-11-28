@@ -53,6 +53,94 @@ namespace WhiteCastle
             return slots;
         }
 
+        internal void ReviewOpeningDraft(CastleSimulation root, List<CastleMove> plan, long deadline, CancellationToken cancellation)
+        {
+            if (plan.Count == 0 || !plan[0].Is("draft") || plan[^1].Id != "confirm") return;
+            int seat = root.PlayerToMove;
+            probe.CopyFrom(root);
+            int count = probe.WriteMoves(moves);
+            var choices = new List<(CastleMove Move,double Value)>();
+            for (int index = 0; index < count; index++)
+            {
+                var move = moves[index];
+                if (move.Is("draft") && !move.Equals(plan[0])) choices.Add((move,probe.MoveValue(move)));
+            }
+            if (choices.Count == 0) return;
+            choices.Sort((a,b) => b.Value.CompareTo(a.Value));
+            foreach (var move in plan)
+                if (Expired(deadline,cancellation) || !probe.TryApply(move,out _)) return;
+            double? incumbent = OpeningDraftValue(probe.State.Copy(),seat,deadline,cancellation);
+            if (!incumbent.HasValue) return;
+            List<CastleMove> bestPlan = null;
+            double best = incumbent.Value+2.5;
+            foreach (var choice in choices)
+            {
+                if (Expired(deadline,cancellation)) break;
+                var alternative = SettleStartingCard(root,choice.Move,deadline,cancellation);
+                if (alternative == null) continue;
+                double? value = OpeningDraftValue(probe.State.Copy(),seat,deadline,cancellation);
+                if (value.HasValue && value.Value > best)
+                {
+                    best = value.Value;
+                    bestPlan = alternative;
+                }
+            }
+            if (bestPlan == null) return;
+            plan.Clear();
+            plan.AddRange(bestPlan);
+        }
+
+        List<CastleMove> SettleStartingCard(CastleSimulation root, CastleMove draft, long deadline, CancellationToken cancellation)
+        {
+            probe.CopyFrom(root);
+            probe.Apply(draft);
+            var plan = new List<CastleMove> { draft };
+            for (int step = 0; step < 12 && !Expired(deadline,cancellation); step++)
+            {
+                int count = probe.WriteMoves(moves,pruneRewards:false);
+                double best = double.NegativeInfinity;
+                CastleMove choice = default;
+                for (int index = 0; index < count; index++)
+                {
+                    var move = moves[index];
+                    if (move.Is("trade")) continue;
+                    double value = probe.MoveValue(move)+probe.ContinuationAdjustment(move);
+                    if (value <= best) continue;
+                    choice = move;
+                    best = value;
+                }
+                if (double.IsNegativeInfinity(best)) break;
+                probe.Apply(choice);
+                plan.Add(choice);
+                if (choice.Is("confirm")) return plan;
+            }
+            return null;
+        }
+
+        double? OpeningDraftValue(State settled, int seat, long deadline, CancellationToken cancellation)
+        {
+            var first = NextPlacement(settled,seat,deadline,cancellation);
+            if (first == null) return null;
+            double BestAfterNextPlacement(State start, int limit, out List<Line> lines)
+            {
+                var goal = new DevelopmentSearch(DevelopmentGoal.Compare,seat,start.players[seat]);
+                var weights = preset.ForRound(start.round);
+                lines = FindTurns(start,true,limit,weights.gardenIncome,deadline,cancellation,
+                    endgame:true,development:goal,placementLimit:4);
+                return lines.Count==0 ? double.NegativeInfinity : lines[0].Value;
+            }
+            BestAfterNextPlacement(first,2,out var initial);
+            double best = double.NegativeInfinity;
+            foreach (var line in initial)
+            {
+                var second = NextPlacement(line.State,seat,deadline,cancellation);
+                if (second == null) break;
+                double value = BestAfterNextPlacement(second,1,out _);
+                best = Math.Max(best,.2*line.Value+.8*value);
+            }
+            return Expired(deadline,cancellation) || double.IsNegativeInfinity(best) ? (double?)null : best;
+        }
+
         internal bool ReviewTraining(CastleSimulation root, List<CastleMove> plan, AiRoundWeights weights, int seed,
             long directDeadline, long deadline, CancellationToken cancellation)
         {

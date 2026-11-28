@@ -10,6 +10,7 @@ namespace WhiteCastle
         public double actionChain, gardenIncome, warriorPotential, opponentPlacement, deployment;
         public double inventoryUse, lanternGrowth, chainPaymentPenalty;
         public double openingGarden, openingCheapWarriorCost;
+        public double terminalTraining;
         public double turnReviewMinGain;
         public bool reviewNextTurn;
 
@@ -27,6 +28,7 @@ namespace WhiteCastle
                 AiPreset.Between(chainPaymentPenalty, 0, 8) &&
                 AiPreset.Between(openingGarden, 0, round == 1 ? 1 : 0) &&
                 AiPreset.Between(openingCheapWarriorCost, 0, round == 1 ? 1 : 0) &&
+                AiPreset.Between(terminalTraining, 0, duel && omniscient && round < State.RoundCount ? 1 : 0) &&
                 AiPreset.Between(turnReviewMinGain, 0, duel && omniscient ? 12 : 0) &&
                 (!reviewNextTurn || round < State.RoundCount && turnReviewMinGain > 0) &&
                 AiPreset.Between(nextRoundRisk, 0, 4) && AiPreset.Between(opponentSupply, 0, duel ? 4 : 0) &&

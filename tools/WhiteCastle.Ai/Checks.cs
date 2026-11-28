@@ -35,6 +35,7 @@ static class Checks
         CheckEconomyOutlook();
         CheckOpeningDevelopment();
         CheckOpeningTraining();
+        CheckTerminalTraining();
         CheckChainPayment();
         CheckRequiredDeployments();
         CheckRewardPruning();
@@ -1396,6 +1397,54 @@ static class Checks
         Console.WriteLine("PASS opening training: draft preview, slot premium, exact warrior scoring and both reward orders.");
     }
 
+    static void CheckTerminalTraining()
+    {
+        var rules = Rules.NewGame(2,75);
+        var state = rules.State;
+        var preset = Program.Current("strong-2p");
+        var evaluation = new CastleHeuristics(rules,preset,2);
+        int seat = state.active;
+        var player = rules.Current;
+        string opening = Encode(state);
+        for (int courts = 4; courts <= 5; courts++)
+        for (int heavy = 2; heavy <= 3; heavy++)
+        {
+            Require(evaluation.TryTrainingTarget(seat,courts,heavy,out var target) &&
+                target.Iron == 5*heavy && target.Coin == 2*courts && target.Pearl == 2*courts &&
+                target.Actions == courts+heavy && target.WarriorGain == 2*heavy*courts &&
+                target.CourtierGain == 3*courts && double.IsFinite(target.Value),
+                "The opening target did not separate warrior multipliers, floor points and payment budgets.");
+        }
+        Require(Encode(state) == opening,"Opening target preview mutated the game.");
+        player.warriors = new[]{2,1,0,0,-1};
+        player.courtiers = new[]{4,1,1,0,-1};
+        bool found = evaluation.TryTrainingTarget(seat,4,2,out var reachable);
+        Require(!evaluation.TryTrainingTarget(seat,4,3,out _) && found && reachable.Coin == 0 &&
+                reachable.Pearl == 2 && reachable.WarriorGain == 13 && reachable.CourtierGain == 2,
+            "The target did not account for the last warrior slot, existing product or the waiting courtier.");
+        player.resources[(int)Resource.Iron] = 5;
+        evaluation.TryTrainingTarget(seat,4,2,out var funded);
+        Require(funded.Value > reachable.Value,"Five iron did not improve an unfunded heavy target.");
+
+        state.phase = Phase.Playing;
+        state.round = State.RoundCount;
+        state.turn = 4;
+        player.courtiers = new[]{1,0,-1,-1,-1};
+        player.resources[(int)Resource.Coin] = 0;
+        player.resources[(int)Resource.Pearl] = 0;
+        Require(evaluation.UseIndependentScore(seat) && evaluation.StrategicTrainingOutlook(seat) == 0,
+            "An unreachable fourth promotion retained speculative training value.");
+        var rulesScore = new Score();
+        rules.ScorePlayer(seat,rulesScore);
+        Require(rulesScore.warrior == 5 && rulesScore.total == rulesScore.warrior+rulesScore.castle+
+                rulesScore.garden+rulesScore.earned+rulesScore.influence+rulesScore.resources,
+            "The fallback discarded earned multipliers or changed independent points.");
+        player.courtiers = new[]{1,1,1,0,-1};
+        player.resources[(int)Resource.Pearl] = 2;
+        Require(!evaluation.UseIndependentScore(seat),"An affordable fourth promotion incorrectly triggered the fallback.");
+        Console.WriteLine("PASS terminal targets: four opening budgets, legal slots, binding iron, and independent scoring fallback.");
+    }
+
     static void CheckTrainingReview()
     {
         var preset = Program.Current("strong-2p");
@@ -1611,10 +1660,12 @@ static class Checks
             entry.AsObject().Remove(nameof(AiRoundWeights.openingGarden));
             entry.AsObject().Remove(nameof(AiRoundWeights.openingCheapWarriorCost));
             entry.AsObject().Remove(nameof(AiRoundWeights.chainPaymentPenalty));
+            entry.AsObject().Remove(nameof(AiRoundWeights.terminalTraining));
         }
         Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 &&
                 weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0 &&
-                weights.openingGarden==0 && weights.openingCheapWarriorCost==0 && weights.chainPaymentPenalty==0),
+                weights.openingGarden==0 && weights.openingCheapWarriorCost==0 && weights.chainPaymentPenalty==0 &&
+                weights.terminalTraining==0),
             "Older round presets should default new evaluation weights to zero.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)
@@ -1647,6 +1698,7 @@ static class Checks
             int seat=state.active;
             var player=state.players[seat];
             player.courtiers[0]=1;
+            player.courtiers[1]=player.courtiers[2]=player.courtiers[3]=1;
             player.warriors[0]=2;
             player.resources[(int)Resource.Iron]=5;
             var yard=new CastleMove("yard:0");

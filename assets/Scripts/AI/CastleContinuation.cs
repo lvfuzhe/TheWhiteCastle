@@ -141,7 +141,10 @@ namespace WhiteCastle
                     if (Catalog.Cards[player.actionCard].rows[0].kind == "warrior") gain *= 1.2;
                     best = Math.Max(best,gain/(1+missing));
                 }
-                return Math.Min(2,best*.3);
+                if (!scoring.UsesTerminalTraining(weights)) return Math.Min(2,best*.3);
+                probe.State.CopyFrom(openingTrainingStart);
+                double targetHint = Math.Min(2,scoring.TerminalTrainingOutlook(seat));
+                return (1-weights.terminalTraining)*Math.Min(2,best*.3) + weights.terminalTraining*targetHint;
             }
 
             double Settle(int seat, AiRoundWeights weights, int steps)
@@ -499,7 +502,8 @@ namespace WhiteCastle
                     value += weights.lanternGrowth*.45*scoring.RemainingPlacements(seat)*scoring.Lantern(player);
                 if (weights.openingGarden > 0 || weights.openingCheapWarriorCost > 0)
                     value += scoring.OpeningPosition(player,seat,weights, includeFoodStock:weights.chainPaymentPenalty == 0);
-                if (scoring.UsesOpeningTraining(weights)) value += scoring.TrainingOutlook(seat);
+                if (scoring.UsesTerminalTraining(weights)) value += scoring.StrategicTrainingOutlook(seat);
+                else if (scoring.UsesOpeningTraining(weights)) value += scoring.TrainingOutlook(seat);
                 return value;
             }
         }

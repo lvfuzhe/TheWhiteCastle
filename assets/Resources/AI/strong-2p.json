@@ -29,10 +29,12 @@
       "lanternGrowth": 0.85,
       "openingGarden": 0.8,
       "openingCheapWarriorCost": 0.85,
+      "terminalTraining": 0.25,
       "chainPaymentPenalty": 4
     },
     {
       "score": 1,
+      "terminalTraining": 0.15,
       "immediate": 1,
       "opportunity": 1.12,
       "nextMoveRisk": 0.51,

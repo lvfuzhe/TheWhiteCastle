@@ -175,7 +175,7 @@ namespace WhiteCastle
         List<Line> FindTurns(State start, bool includeWell, int limit, double gardenWeight,
             long deadline, CancellationToken cancellation, bool endgame = false, int trainingRequired = 0,
             bool pricePreparation = false, bool requireDeployment = false, TrainingSearch training = default,
-            DevelopmentSearch development = default)
+            DevelopmentSearch development = default, int placementLimit = ResourceReviewPlacements)
         {
             probe.State.CopyFrom(start);
             int moveCount = probe.WriteMoves(hints);
@@ -202,8 +202,8 @@ namespace WhiteCastle
                         placements.Insert(0,entry);
                     }
                 }
-                if (training.Goal != TrainingGoal.Deploy && placements.Count > ResourceReviewPlacements)
-                    placements.RemoveRange(ResourceReviewPlacements,placements.Count-ResourceReviewPlacements);
+                if (training.Goal != TrainingGoal.Deploy && placements.Count > placementLimit)
+                    placements.RemoveRange(placementLimit,placements.Count-placementLimit);
             }
 
             var best = new List<Line>(limit);

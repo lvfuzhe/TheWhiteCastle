@@ -301,17 +301,142 @@ namespace WhiteCastle
             var player = S.players[seat];
             int turns = RemainingPlacements(seat);
             var weights = preset.ForRound(S.round);
-            return TrainingOutlook(seat) + .45*turns*weights.lanternGrowth*Lantern(player,false) +
+            return StrategicTrainingOutlook(seat) + .45*turns*weights.lanternGrowth*Lantern(player,false) +
                 OpeningPosition(player,seat,weights,includeFoodStock:false);
         }
 
         bool UsesOpeningTraining(AiRoundWeights weights) => S.round == 1 && preset.PlansResourceUse(weights);
 
+        bool UsesTerminalTraining(AiRoundWeights weights) => weights.terminalTraining > 0 && preset.PlansResourceUse(weights);
+
+        internal bool UseIndependentScore(int seat) => UseIndependentScore(S.players[seat],seat);
+
+        bool UseIndependentScore(Player player)
+        {
+            int seat = Array.IndexOf(S.players,player);
+            return seat >= 0 && UseIndependentScore(player,seat);
+        }
+
+        bool UseIndependentScore(Player player, int seat)
+        {
+            if (!UsesTerminalTraining(preset.ForRound(Math.Min(S.round,State.RoundCount-1)))) return false;
+            int turns = RemainingPlacements(seat);
+            if (S.phase == Phase.Playing && S.active == seat && S.placed && S.tasks.Count > 0) turns++;
+            int promotions = 4-Count(player.courtiers,1);
+            if (promotions <= 0 || turns >= 4) return false;
+            if (promotions > turns+1) return true;
+            if (turns > 2) return false;
+            int audiences = Math.Max(0,4-Count(player.courtiers));
+            int seals = player.Get(Resource.Seal);
+            int coin = Math.Max(0,2*audiences-player.Get(Resource.Coin));
+            int coinTrade = Math.Min(coin,seals);
+            int pearl = Math.Max(0,2*promotions-player.Get(Resource.Pearl)-(seals-coinTrade)/2);
+            // One extra promotion can come from a training or garden chain.
+            int fundingTurns = Math.Max(0,turns-promotions+1);
+            return coin-coinTrade+pearl > 2+3*fundingTurns;
+        }
+
+        double WarriorBias(Player player, AiRoundWeights weights) =>
+            UseIndependentScore(player) ? 0 : weights.warrior*(1-weights.warriorPotential);
+
+        internal double StrategicTrainingOutlook(int seat)
+        {
+            var weights = preset.ForRound(S.round);
+            if (UseIndependentScore(seat)) return 0;
+            double original = TrainingOutlook(seat);
+            return UsesTerminalTraining(weights) ?
+                (1-weights.terminalTraining)*original + weights.terminalTraining*TerminalTrainingOutlook(seat) : original;
+        }
+
+        internal readonly struct TrainingProjection
+        {
+            internal readonly int Iron, Coin, Pearl, Actions;
+            internal readonly int WarriorGain, CourtierGain;
+            internal readonly double Value;
+
+            internal TrainingProjection(int iron, int coin, int pearl, int actions,
+                int warriorGain, int courtierGain, double value)
+            {
+                Iron = iron;
+                Coin = coin;
+                Pearl = pearl;
+                Actions = actions;
+                WarriorGain = warriorGain;
+                CourtierGain = courtierGain;
+                Value = value;
+            }
+        }
+
+        internal bool TryTrainingTarget(int seat, int promotedTarget, int heavyTarget, out TrainingProjection projection)
+        {
+            var p = S.players[seat];
+            return TryTrainingTarget(p,RemainingPlacements(seat),Count(p.courtiers,1),Count(p.warriors,2),
+                Count(p.warriors),WarriorMultiplier(p),promotedTarget,heavyTarget,out projection);
+        }
+
+        static bool TryTrainingTarget(Player p, int turns, int promoted, int heavy, int trained, int multiplier,
+            int promotedTarget, int heavyTarget, out TrainingProjection projection)
+        {
+            projection = default;
+            int missingHeavy = Math.Max(0,heavyTarget-heavy);
+            int promotions = Math.Max(0,promotedTarget-promoted);
+            int audiences = Math.Max(0,promotions-Count(p.courtiers)+promoted);
+            int actions = missingHeavy+promotions;
+            if (turns == 0 || missingHeavy > p.warriors.Length-trained || Math.Max(missingHeavy,promotions) > turns+1)
+                return false;
+
+            int iron = Rules.YardCost(2)*missingHeavy, coin = 2*audiences, pearl = 2*promotions;
+            int warriorGain = (promoted+promotions)*(multiplier+2*missingHeavy)-promoted*multiplier;
+            int courtierGain = promotions*(Rules.CourtierPoints(1)-Rules.CourtierPoints(0)) +
+                audiences*Rules.CourtierPoints(0);
+
+            // Count likely lantern receipts once per resource. Seals can fund only one payment each.
+            double ironIncome = 0, coinIncome = 0, pearlIncome = 0;
+            foreach (var reward in p.lantern)
+            {
+                if (reward.kind != "gain") continue;
+                if (reward.arg == (int)Resource.Iron) ironIncome += reward.amount;
+                if (reward.arg == (int)Resource.Coin) coinIncome += reward.amount;
+                if (reward.arg == (int)Resource.Pearl) pearlIncome += reward.amount;
+            }
+            double leftPicks = .35*turns;
+            double missingIron = Math.Max(0,iron-p.Get(Resource.Iron)-leftPicks*ironIncome);
+            double missingCoin = Math.Max(0,coin-p.Get(Resource.Coin)-leftPicks*coinIncome);
+            double missingPearl = Math.Max(0,pearl-p.Get(Resource.Pearl)-leftPicks*pearlIncome);
+            double seals = p.Get(Resource.Seal);
+            double coinTrade = Math.Min(seals,missingCoin);
+            missingCoin -= coinTrade;
+            double missingGoods = Math.Max(0,missingIron+missingPearl-(seals-coinTrade)/2);
+
+            // Allow overlap through chains while reserving placement capacity for gardening and income.
+            double deploymentTurns = Math.Max(missingHeavy,promotions)+.5*Math.Min(missingHeavy,promotions);
+            double pressure = Math.Max(0,deploymentTurns+(missingGoods+missingCoin)/3+.5-turns);
+            double fundedValue = Math.Max(0,warriorGain+courtierGain-1.2*missingGoods-.65*missingCoin);
+            double value = fundedValue/(4+deploymentTurns+2*pressure);
+            projection = new TrainingProjection(iron,coin,pearl,actions,warriorGain,courtierGain,value);
+            return true;
+        }
+
+        double TerminalTrainingOutlook(int seat)
+        {
+            var player = S.players[seat];
+            int turns = RemainingPlacements(seat);
+            if (turns == 0) return 0;
+            int promoted = Count(player.courtiers,1), heavy = Count(player.warriors,2);
+            int trained = Count(player.warriors), multiplier = trained+heavy;
+            double best = 0;
+            for (int target = 4; target <= 5; target++)
+                for (int heavyTarget = 2; heavyTarget <= 3; heavyTarget++)
+                    if (TryTrainingTarget(player,turns,promoted,heavy,trained,multiplier,target,heavyTarget,out var projection))
+                        best = Math.Max(best, projection.Value);
+            return best;
+        }
+
         double OpeningTrainingValue(Player player, int yard, AiRoundWeights weights)
         {
             if (!UsesOpeningTraining(weights)) return 0;
             int seat = Array.IndexOf(S.players,player);
-            if (seat < 0) return 0;
+            if (seat < 0 || UseIndependentScore(player,seat)) return 0;
             int turns = RemainingPlacements(seat);
             double future = ProjectedPromotions(player,turns);
             return yard == 2 ? 2*future+OpeningTrainingPremium(player,turns,future) : future;

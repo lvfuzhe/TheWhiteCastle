@@ -136,17 +136,20 @@ namespace WhiteCastle
             var weights = preset.ForRound(snapshot.State.round);
             bool reviewEndgame = preset.Duel && preset.Omniscient && weights.chainPaymentPenalty > 0;
             bool finalPlacement = reviewEndgame && snapshot.IsLastPlacement;
-            bool reviewWarriors = reviewEndgame && snapshot.CanReviewWarriorDeployment;
-            bool reviewTraining = preset.PlansResourceUse(weights) &&
+            bool independent = snapshot.UseIndependentScore;
+            bool reviewWarriors = reviewEndgame && !independent && snapshot.CanReviewWarriorDeployment;
+            bool reviewTraining = preset.PlansResourceUse(weights) && !independent &&
                 Array.IndexOf(snapshot.State.players[snapshot.PlayerToMove].warriors,-1) >= 0;
             bool reviewResources = preset.PlansResourceUse(weights) && !finalPlacement;
             bool reviewDevelopment = reviewResources && CastleTurnReview.CanReviewDevelopment(snapshot.State);
             bool reviewPlacement = weights.turnReviewMinGain > 0 || finalPlacement || reviewWarriors;
+            bool reviewDraft = turnReview != null && reviewResources && weights.terminalTraining > 0 && visits > 0 &&
+                snapshot.State.phase == Phase.Draft && !snapshot.State.placed;
             bool canReview = turnReview != null && (reviewPlacement || reviewResources || reviewTraining) && visits > 0 &&
                 snapshot.State.phase == Phase.Playing && !snapshot.State.placed && snapshot.State.tasks.Count == 0;
-            int reviewTime = canReview ? (reviewTraining || reviewDevelopment ? Math.Min(500,time/6) :
+            int reviewTime = reviewDraft ? Math.Min(650,time/6) : canReview ? (reviewTraining || reviewDevelopment ? Math.Min(500,time/6) :
                 Math.Min(finalPlacement || reviewWarriors || reviewResources ? 160 : 100,time/10)) : 0;
-            long deadline = canReview && time > 0
+            long deadline = (canReview || reviewDraft) && time > 0
                 ? Stopwatch.GetTimestamp() + (long)(time * (Stopwatch.Frequency/1000.0)) : long.MaxValue;
             CompletedIterations = 0;
             plan.Clear();
@@ -162,6 +165,12 @@ namespace WhiteCastle
                     {
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation, ReviewPlacement);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
+                        if (reviewDraft && (reviewTime > 0 || time == 0))
+                        {
+                            long draftDeadline = time == 0 ? deadline : Math.Min(deadline,
+                                Stopwatch.GetTimestamp() + (long)(reviewTime*(Stopwatch.Frequency/1000.0)));
+                            turnReview.ReviewOpeningDraft(snapshot,plan,draftDeadline,cancellation);
+                        }
                         if (canReview && (reviewTime > 0 || time == 0))
                         {
                             long reviewDeadline = time == 0 ? deadline : Math.Min(deadline,
@@ -213,6 +222,7 @@ namespace WhiteCastle
         public bool IsChance => rules.PendingChance;
         internal bool IsLastPlacement => estimates.IsLastPlacement(PlayerToMove);
         internal bool CanReviewWarriorDeployment => estimates.CanReviewWarriorDeployment();
+        internal bool UseIndependentScore => estimates.UseIndependentScore(PlayerToMove);
 
         internal CastleSimulation(int count, AiPreset preset)
         {
@@ -286,7 +296,7 @@ namespace WhiteCastle
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
-        internal double TrainingOutlook(int seat) => estimates.TrainingOutlook(seat);
+        internal double TrainingOutlook(int seat) => estimates.StrategicTrainingOutlook(seat);
         internal double DevelopmentOutlook(int seat) => estimates.DevelopmentOutlook(seat);
         internal bool HasPendingTraining() => estimates.HasPendingTraining();
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);

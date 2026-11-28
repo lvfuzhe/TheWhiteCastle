@@ -85,7 +85,7 @@ namespace WhiteCastle
                 int levels = Rules.Floor(b) - Rules.Floor(p.courtiers[a]);
                 gain = Rules.CourtierPoints(b) - Rules.CourtierPoints(p.courtiers[a]) -
                     (levels == 1 ? 2 : 5)*Unit(p,Resource.Pearl);
-                if (p.courtiers[a] == 0) gain += (1+weights.warrior*(1-weights.warriorPotential))*WarriorMultiplier(p);
+                if (p.courtiers[a] == 0) gain += (1+WarriorBias(p,weights))*WarriorMultiplier(p);
                 if (b == 6) opportunity = Lantern(p) + (move.Third < 0 ? 0 : Reward(Favors[S.daimyo-1][move.Third],p));
                 else
                 {
@@ -104,7 +104,8 @@ namespace WhiteCastle
             {
                 gain = 1 - 2*Unit(p,Resource.Coin);
                 opportunity = 1.1 + Math.Min(3,p.Get(Resource.Pearl))*.35 +
-                    (1-weights.warriorPotential)*(1+weights.warrior)*WarriorMultiplier(p)*.35;
+                    (UseIndependentScore(p) ? 0 :
+                        (1-weights.warriorPotential)*(1+weights.warrior)*WarriorMultiplier(p)*.35);
                 if (weights.warriorPotential > 0)
                     strategic = weights.warriorPotential*WarriorOutlookChange(p, room:0);
                 if (weights.lanternGrowth > 0 && Array.IndexOf(p.courtiers,0) < 0)
@@ -128,9 +129,10 @@ namespace WhiteCastle
                 if (task.kind == "warrior")
                 {
                     int castle = Count(p.courtiers,1);
-                    gain += (1+weights.warrior*(1-weights.warriorPotential))*castle*(yard == 2 ? 2 : 1) -
+                    bool independent = UseIndependentScore(p);
+                    gain += (1+(independent ? 0 : weights.warrior*(1-weights.warriorPotential)))*castle*(yard == 2 ? 2 : 1) -
                         WarriorIronCost(p,Rules.YardCost(yard),weights) + OpeningTrainingValue(p,yard,weights);
-                    opportunity = (1-weights.warriorPotential)*.4*(3-S.round)*(yard+1);
+                    if (!independent) opportunity = (1-weights.warriorPotential)*.4*(3-S.round)*(yard+1);
                     if (weights.warriorPotential > 0)
                         strategic = weights.warriorPotential*WarriorOutlookChange(p, yard:yard);
                     if (yard != 2) gain -= (1-weights.deployment)*reward;
@@ -372,11 +374,13 @@ namespace WhiteCastle
                 resources += weights.sealRetention * reserve;
                 int multiplier = WarriorMultiplier(p);
                 double lantern = Lantern(p);
-                position[seat] = weights.score*scratch.total +
-                    (1-weights.warriorPotential)*weights.warrior*(scratch.warrior + .5*multiplier) +
+                bool independent = UseIndependentScore(seat);
+                double independentPoints = scratch.total-scratch.warrior;
+                position[seat] = weights.score*(independentPoints+scratch.warrior) +
+                    (independent ? 0 : (1-weights.warriorPotential)*weights.warrior*(scratch.warrior + .5*multiplier)) +
                     weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
                     turns*(.20*lantern + (1-weights.gardenIncome)*.28*Count(p.gardeners) +
-                    (1-weights.warriorPotential)*(.14*Count(p.courtiers) + .10*multiplier) +
+                    (1-weights.warriorPotential)*(.14*Count(p.courtiers) + (independent ? 0 : .10*multiplier)) +
                     .06*p.Get(Resource.Influence))) -
                     weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
                 if (weights.lanternGrowth > 0)
@@ -384,9 +388,11 @@ namespace WhiteCastle
                 if (weights.gardenIncome > 0) position[seat] += weights.gardenIncome*GardenOutlook(p,seat);
                 if (weights.openingGarden > 0 || weights.openingCheapWarriorCost > 0)
                     position[seat] += OpeningPosition(p,seat,weights);
-                if (weights.warriorPotential > 0)
+                if (UsesTerminalTraining(weights))
+                    position[seat] += StrategicTrainingOutlook(seat);
+                else if (!independent && weights.warriorPotential > 0)
                     position[seat] += weights.warriorPotential*WarriorOutlook(p, RemainingPlacements(seat));
-                if (UsesOpeningTraining(weights) && weights.warriorPotential == 0)
+                else if (UsesOpeningTraining(weights))
                     position[seat] += TrainingOutlook(seat);
                 if (preset.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
                 if (preset.Duel)
@@ -651,7 +657,7 @@ namespace WhiteCastle
                 if (Array.IndexOf(player.warriors,-1) < 0) return 0;
                 double best = 0;
                 int iron = player.Get(Resource.Iron);
-                double promotions = (1+weights.warrior*(1-weights.warriorPotential))*Count(player.courtiers,1);
+                double promotions = (1+WarriorBias(player,weights))*Count(player.courtiers,1);
                 for (int tile = 0; tile < S.yards.Length; tile++)
                 {
                     int yard = Math.Min(tile,2);
@@ -679,7 +685,7 @@ namespace WhiteCastle
                 if (room >= 0 && room < 6) floors |= 1 << Rules.Floor(room);
             if (floors == 0) return audience;
 
-            double multiplier = (1+weights.warrior*(1-weights.warriorPotential))*WarriorMultiplier(player);
+            double multiplier = (1+WarriorBias(player,weights))*WarriorMultiplier(player);
             double bestClimb = 0;
             for (int room = 1; room <= 6; room++)
             {
