@@ -57,6 +57,7 @@ namespace WhiteCastle
     public sealed class CastleSearch
     {
         const int MaxPlanMoves = 128;
+        const int FourthHandMctsMilliseconds = 2500;
         readonly AiPreset preset;
         readonly MctsSearch<CastleSimulation, CastleMove> search;
         readonly CastleSimulation snapshot, planningRoot;
@@ -158,7 +159,8 @@ namespace WhiteCastle
 
             bool proveFourth = UsesFourthHandReview(visits,time);
             long fourthDeadline = proveFourth ? Stopwatch.GetTimestamp() + (long)(time*(Stopwatch.Frequency/1000.0)) : 0;
-            PlanMctsTurn(seed,plan,cancellation,visits,proveFourth ? time/2 : time);
+            int mctsTime = proveFourth ? Math.Min(FourthHandMctsMilliseconds,time/2) : time;
+            PlanMctsTurn(seed,plan,cancellation,visits,mctsTime);
             if (proveFourth && plan.Count > 0 && EndsTurn(plan[^1]))
             {
                 bool proved = endgame.TryProveFourthHand(state,plan,fourthDeadline,cancellation);
