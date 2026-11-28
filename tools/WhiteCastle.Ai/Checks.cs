@@ -1406,25 +1406,23 @@ static class Checks
         int seat = state.active;
         var player = rules.Current;
         string opening = Encode(state);
-        for (int courts = 4; courts <= 5; courts++)
-        for (int heavy = 2; heavy <= 3; heavy++)
-        {
-            Require(evaluation.TryTrainingTarget(seat,courts,heavy,out var target) &&
-                target.Iron == 5*heavy && target.Coin == 2*courts && target.Pearl == 2*courts &&
-                target.Actions == courts+heavy && target.WarriorGain == 2*heavy*courts &&
-                target.CourtierGain == 3*courts && double.IsFinite(target.Value),
-                "The opening target did not separate warrior multipliers, floor points and payment budgets.");
-        }
+        Require(evaluation.TryPromotionTarget(seat,out var target) &&
+            target.Coin == 8 && target.Pearl == 8 && target.Promotions == 4 &&
+            target.WarriorGain == 0 && target.CourtierGain == 12 && double.IsFinite(target.Value),
+            "The opening target did not budget four courtier promotions on their own.");
         Require(Encode(state) == opening,"Opening target preview mutated the game.");
-        player.warriors = new[]{2,1,0,0,-1};
+        player.warriors = new[]{2,1,0,0,0};
         player.courtiers = new[]{4,1,1,0,-1};
-        bool found = evaluation.TryTrainingTarget(seat,4,2,out var reachable);
-        Require(!evaluation.TryTrainingTarget(seat,4,3,out _) && found && reachable.Coin == 0 &&
-                reachable.Pearl == 2 && reachable.WarriorGain == 13 && reachable.CourtierGain == 2,
-            "The target did not account for the last warrior slot, existing product or the waiting courtier.");
+        Require(evaluation.TryPromotionTarget(seat,out var reachable) && reachable.Coin == 0 &&
+                reachable.Pearl == 2 && reachable.Promotions == 1 &&
+                reachable.WarriorGain == 6 && reachable.CourtierGain == 2,
+            "A full warrior roster with only one 5-iron warrior blocked the courtier target or changed its gain.");
         player.resources[(int)Resource.Iron] = 5;
-        evaluation.TryTrainingTarget(seat,4,2,out var funded);
-        Require(funded.Value > reachable.Value,"Five iron did not improve an unfunded heavy target.");
+        Require(evaluation.TryPromotionTarget(seat,out var withIron) && withIron.Value == reachable.Value,
+            "Iron changed the value of the promotion target.");
+        player.resources[(int)Resource.Pearl] = 2;
+        Require(evaluation.TryPromotionTarget(seat,out var funded) && funded.Value > reachable.Value,
+            "Pearls did not improve an unfunded promotion target.");
 
         state.phase = Phase.Playing;
         state.round = State.RoundCount;
@@ -1436,13 +1434,16 @@ static class Checks
             "An unreachable fourth promotion retained speculative training value.");
         var rulesScore = new Score();
         rules.ScorePlayer(seat,rulesScore);
-        Require(rulesScore.warrior == 5 && rulesScore.total == rulesScore.warrior+rulesScore.castle+
+        Require(rulesScore.warrior == 6 && rulesScore.total == rulesScore.warrior+rulesScore.castle+
                 rulesScore.garden+rulesScore.earned+rulesScore.influence+rulesScore.resources,
             "The fallback discarded earned multipliers or changed independent points.");
         player.courtiers = new[]{1,1,1,0,-1};
         player.resources[(int)Resource.Pearl] = 2;
         Require(!evaluation.UseIndependentScore(seat),"An affordable fourth promotion incorrectly triggered the fallback.");
-        Console.WriteLine("PASS terminal targets: four opening budgets, legal slots, binding iron, and independent scoring fallback.");
+        player.courtiers = new[]{1,1,1,1,-1};
+        Require(!evaluation.UseIndependentScore(seat) && !evaluation.TryPromotionTarget(seat,out _),
+            "Meeting the promotion target with one 5-iron warrior did not complete the plan.");
+        Console.WriteLine("PASS terminal target: four promotions, pearl funding, optional warriors and independent scoring fallback.");
     }
 
     static void CheckTrainingReview()

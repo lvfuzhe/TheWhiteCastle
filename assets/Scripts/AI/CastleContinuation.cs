@@ -143,7 +143,7 @@ namespace WhiteCastle
                 }
                 if (!scoring.UsesTerminalTraining(weights)) return Math.Min(2,best*.3);
                 probe.State.CopyFrom(openingTrainingStart);
-                double targetHint = Math.Min(2,scoring.TerminalTrainingOutlook(seat));
+                double targetHint = Math.Min(2,scoring.PromotionTargetOutlook(seat));
                 return (1-weights.terminalTraining)*Math.Min(2,best*.3) + weights.terminalTraining*targetHint;
             }
 

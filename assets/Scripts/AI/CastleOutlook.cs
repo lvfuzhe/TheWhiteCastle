@@ -4,6 +4,8 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleHeuristics
     {
+        const int PromotedCourtierTarget = 4;
+
         int RemainingInRound(int seat)
         {
             if (S.phase == Phase.RoundEnd || S.phase == Phase.Finished) return 0;
@@ -322,11 +324,11 @@ namespace WhiteCastle
             if (!UsesTerminalTraining(preset.ForRound(Math.Min(S.round,State.RoundCount-1)))) return false;
             int turns = RemainingPlacements(seat);
             if (S.phase == Phase.Playing && S.active == seat && S.placed && S.tasks.Count > 0) turns++;
-            int promotions = 4-Count(player.courtiers,1);
+            int promotions = PromotedCourtierTarget-Count(player.courtiers,1);
             if (promotions <= 0 || turns >= 4) return false;
             if (promotions > turns+1) return true;
             if (turns > 2) return false;
-            int audiences = Math.Max(0,4-Count(player.courtiers));
+            int audiences = Math.Max(0,PromotedCourtierTarget-Count(player.courtiers));
             int seals = player.Get(Resource.Seal);
             int coin = Math.Max(0,2*audiences-player.Get(Resource.Coin));
             int coinTrade = Math.Min(coin,seals);
@@ -345,92 +347,67 @@ namespace WhiteCastle
             if (UseIndependentScore(seat)) return 0;
             double original = TrainingOutlook(seat);
             return UsesTerminalTraining(weights) ?
-                (1-weights.terminalTraining)*original + weights.terminalTraining*TerminalTrainingOutlook(seat) : original;
+                (1-weights.terminalTraining)*original + weights.terminalTraining*PromotionTargetOutlook(seat) : original;
         }
 
-        internal readonly struct TrainingProjection
+        internal readonly struct PromotionProjection
         {
-            internal readonly int Iron, Coin, Pearl, Actions;
+            internal readonly int Coin, Pearl, Promotions;
             internal readonly int WarriorGain, CourtierGain;
             internal readonly double Value;
 
-            internal TrainingProjection(int iron, int coin, int pearl, int actions,
+            internal PromotionProjection(int coin, int pearl, int promotions,
                 int warriorGain, int courtierGain, double value)
             {
-                Iron = iron;
                 Coin = coin;
                 Pearl = pearl;
-                Actions = actions;
+                Promotions = promotions;
                 WarriorGain = warriorGain;
                 CourtierGain = courtierGain;
                 Value = value;
             }
         }
 
-        internal bool TryTrainingTarget(int seat, int promotedTarget, int heavyTarget, out TrainingProjection projection)
-        {
-            var p = S.players[seat];
-            return TryTrainingTarget(p,RemainingPlacements(seat),Count(p.courtiers,1),Count(p.warriors,2),
-                Count(p.warriors),WarriorMultiplier(p),promotedTarget,heavyTarget,out projection);
-        }
-
-        static bool TryTrainingTarget(Player p, int turns, int promoted, int heavy, int trained, int multiplier,
-            int promotedTarget, int heavyTarget, out TrainingProjection projection)
+        internal bool TryPromotionTarget(int seat, out PromotionProjection projection)
         {
             projection = default;
-            int missingHeavy = Math.Max(0,heavyTarget-heavy);
-            int promotions = Math.Max(0,promotedTarget-promoted);
-            int audiences = Math.Max(0,promotions-Count(p.courtiers)+promoted);
-            int actions = missingHeavy+promotions;
-            if (turns == 0 || missingHeavy > p.warriors.Length-trained || Math.Max(missingHeavy,promotions) > turns+1)
-                return false;
+            var player = S.players[seat];
+            int promoted = Count(player.courtiers,1);
+            int promotions = Math.Max(0,PromotedCourtierTarget-promoted);
+            int turns = RemainingPlacements(seat);
+            if (promotions == 0 || turns == 0 || promotions > turns+1) return false;
 
-            int iron = Rules.YardCost(2)*missingHeavy, coin = 2*audiences, pearl = 2*promotions;
-            int warriorGain = (promoted+promotions)*(multiplier+2*missingHeavy)-promoted*multiplier;
+            int audiences = Math.Max(0,PromotedCourtierTarget-Count(player.courtiers));
+            int coin = 2*audiences, pearl = 2*promotions;
+            int warriorGain = promotions*WarriorMultiplier(player);
             int courtierGain = promotions*(Rules.CourtierPoints(1)-Rules.CourtierPoints(0)) +
                 audiences*Rules.CourtierPoints(0);
 
             // Count likely lantern receipts once per resource. Seals can fund only one payment each.
-            double ironIncome = 0, coinIncome = 0, pearlIncome = 0;
-            foreach (var reward in p.lantern)
+            double coinIncome = 0, pearlIncome = 0;
+            foreach (var reward in player.lantern)
             {
                 if (reward.kind != "gain") continue;
-                if (reward.arg == (int)Resource.Iron) ironIncome += reward.amount;
                 if (reward.arg == (int)Resource.Coin) coinIncome += reward.amount;
                 if (reward.arg == (int)Resource.Pearl) pearlIncome += reward.amount;
             }
             double leftPicks = .35*turns;
-            double missingIron = Math.Max(0,iron-p.Get(Resource.Iron)-leftPicks*ironIncome);
-            double missingCoin = Math.Max(0,coin-p.Get(Resource.Coin)-leftPicks*coinIncome);
-            double missingPearl = Math.Max(0,pearl-p.Get(Resource.Pearl)-leftPicks*pearlIncome);
-            double seals = p.Get(Resource.Seal);
+            double missingCoin = Math.Max(0,coin-player.Get(Resource.Coin)-leftPicks*coinIncome);
+            double missingPearl = Math.Max(0,pearl-player.Get(Resource.Pearl)-leftPicks*pearlIncome);
+            double seals = player.Get(Resource.Seal);
             double coinTrade = Math.Min(seals,missingCoin);
             missingCoin -= coinTrade;
-            double missingGoods = Math.Max(0,missingIron+missingPearl-(seals-coinTrade)/2);
+            missingPearl = Math.Max(0,missingPearl-(seals-coinTrade)/2);
 
-            // Allow overlap through chains while reserving placement capacity for gardening and income.
-            double deploymentTurns = Math.Max(missingHeavy,promotions)+.5*Math.Min(missingHeavy,promotions);
-            double pressure = Math.Max(0,deploymentTurns+(missingGoods+missingCoin)/3+.5-turns);
-            double fundedValue = Math.Max(0,warriorGain+courtierGain-1.2*missingGoods-.65*missingCoin);
-            double value = fundedValue/(4+deploymentTurns+2*pressure);
-            projection = new TrainingProjection(iron,coin,pearl,actions,warriorGain,courtierGain,value);
+            double pressure = Math.Max(0,promotions+(missingPearl+missingCoin)/3+.5-turns);
+            double fundedValue = Math.Max(0,warriorGain+courtierGain-1.2*missingPearl-.65*missingCoin);
+            double value = fundedValue/(4+promotions+2*pressure);
+            projection = new PromotionProjection(coin,pearl,promotions,warriorGain,courtierGain,value);
             return true;
         }
 
-        double TerminalTrainingOutlook(int seat)
-        {
-            var player = S.players[seat];
-            int turns = RemainingPlacements(seat);
-            if (turns == 0) return 0;
-            int promoted = Count(player.courtiers,1), heavy = Count(player.warriors,2);
-            int trained = Count(player.warriors), multiplier = trained+heavy;
-            double best = 0;
-            for (int target = 4; target <= 5; target++)
-                for (int heavyTarget = 2; heavyTarget <= 3; heavyTarget++)
-                    if (TryTrainingTarget(player,turns,promoted,heavy,trained,multiplier,target,heavyTarget,out var projection))
-                        best = Math.Max(best, projection.Value);
-            return best;
-        }
+        double PromotionTargetOutlook(int seat) =>
+            TryPromotionTarget(seat,out var projection) ? projection.Value : 0;
 
         double OpeningTrainingValue(Player player, int yard, AiRoundWeights weights)
         {
