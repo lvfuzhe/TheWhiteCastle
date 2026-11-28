@@ -20,10 +20,16 @@
       "forecast": 0.5,
       "warrior": 0.24,
       "sealRetention": 0.85,
-      "actionChain": 0,
-      "gardenIncome": 0,
+      "actionChain": 0.72,
+      "gardenIncome": 1,
       "warriorPotential": 0,
-      "opponentPlacement": 0
+      "opponentPlacement": 0,
+      "deployment": 1,
+      "inventoryUse": 0.9,
+      "lanternGrowth": 0.85,
+      "openingGarden": 0.8,
+      "openingCheapWarriorCost": 0.85,
+      "chainPaymentPenalty": 4
     },
     {
       "score": 1,
@@ -36,10 +42,14 @@
       "forecast": 0.45,
       "warrior": 0.48,
       "sealRetention": 0.65,
-      "actionChain": 0,
-      "gardenIncome": 0,
+      "actionChain": 0.65,
+      "gardenIncome": 0.85,
       "warriorPotential": 0,
-      "opponentPlacement": 0
+      "opponentPlacement": 0,
+      "deployment": 1,
+      "inventoryUse": 1,
+      "lanternGrowth": 0.65,
+      "chainPaymentPenalty": 4
     },
     {
       "score": 1.25,
@@ -51,11 +61,15 @@
       "opponentCost": 0.32,
       "forecast": 0.24,
       "warrior": 0.8,
-      "sealRetention": 0.40,
-      "actionChain": 0,
+      "sealRetention": 0.4,
+      "actionChain": 0.65,
       "gardenIncome": 0,
       "warriorPotential": 0,
-      "opponentPlacement": 0
+      "opponentPlacement": 0,
+      "deployment": 1,
+      "inventoryUse": 1,
+      "lanternGrowth": 0.15,
+      "chainPaymentPenalty": 4
     }
   ]
 }

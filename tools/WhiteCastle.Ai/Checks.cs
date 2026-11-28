@@ -34,6 +34,7 @@ static class Checks
         CheckEconomyOutlook();
         CheckOpeningDevelopment();
         CheckChainPayment();
+        CheckActionRanking();
         CheckTurnReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -488,7 +489,9 @@ static class Checks
         rules.State.CopyFrom(initial);
         var state = rules.State;
         var player = rules.Current;
-        var scoring = new CastleHeuristics(rules, Program.Current("strong-2p"), 2);
+        var preset = Program.Current("strong-2p");
+        preset.ForRound(1).inventoryUse = preset.ForRound(1).openingGarden = 0;
+        var scoring = new CastleHeuristics(rules, preset, 2);
         var right = rules.Ends().Where(die => !rules.IsLow(die)).OrderByDescending(die => die.value).First();
         var left = rules.Ends().First(rules.IsLow);
         var rightWell = new CastleMove($"place:{right.id}:7");
@@ -675,6 +678,64 @@ static class Checks
         Require(simulation.GardenIncome(state.active) == 0,
             "A paid garden was credited after the last matching die was taken.");
         Console.WriteLine("PASS chain payments: activation costs, training fields, legal funding and turn planning.");
+    }
+
+    static void CheckActionRanking()
+    {
+        var preset = Program.Current("strong-2p");
+        Require(preset.rounds.All(weights => weights.actionChain > 0 && weights.deployment == 1 &&
+                weights.inventoryUse > 0 && weights.chainPaymentPenalty == 4) &&
+            preset.rounds.Take(2).All(weights => weights.gardenIncome > 0),
+            "The in-game strong duel preset did not enable action ranking in all three rounds.");
+        var simulation = new CastleSimulation(2,preset);
+        var state = simulation.State;
+        state.CopyFrom(Rules.NewGame(2,75).State);
+        state.phase = Phase.Playing;
+        state.round = 3;
+        state.placed = true;
+        foreach (var seat in state.players) seat.actionCard = 301;
+        var player = state.players[state.active];
+        Array.Clear(player.resources,0,player.resources.Length);
+        state.tasks.Add(Catalog.Do("warrior"));
+        state.yards[0] = 12; // Printed seals.
+        state.yards[3] = 15; // Printed points.
+        state.yards[1] = state.yards[2] = 0;  // Courtier actions.
+        player.resources[(int)Resource.Iron] = 5;
+        var oneIron = new CastleMove("yard:0");
+        var threeIron = new CastleMove("yard:1");
+        var fiveIron = new CastleMove("yard:2");
+        double Rank(CastleMove move) => simulation.MoveValue(move)+simulation.ContinuationAdjustment(move);
+        Require(Rank(threeIron) < Rank(oneIron) && Rank(fiveIron) < Rank(oneIron),
+            "A blocked training chain outranked a useful standalone reward.");
+        player.courtiers[0] = 4;
+        player.resources[(int)Resource.Pearl] = 2;
+        double cheapRank = Rank(oneIron), middleRank = Rank(threeIron), highRank = Rank(fiveIron);
+        Require(middleRank > cheapRank && highRank > middleRank,
+            $"The ranking missed the payable promotion or second reward on the 5-iron field: {cheapRank}, {middleRank}, {highRank}.");
+
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Do("gardener"));
+        state.gardens[0] = 7; // Free 3 coins.
+        state.gardens[1] = 3; // 3 coins for a courtier action.
+        player.resources[(int)Resource.Food] = 4;
+        var left = new CastleMove("garden:0");
+        var right = new CastleMove("garden:1");
+        double unfunded = Rank(right);
+        player.resources[(int)Resource.Coin] = 3;
+        Require(simulation.ContinuationAdjustment(left) == 0 && Rank(right) > unfunded+4,
+            "The paid garden did not get credit for its affordable chain or the free garden gained a chain adjustment.");
+
+        state.tasks[0] = Catalog.Do("domain");
+        player.actionCard = 101;
+        var resourceDomain = new CastleMove("domain:1");
+        string before = Encode(state);
+        Require(Rank(resourceDomain) > 0 && Encode(state) == before,
+            "A resource-only domain action lost its printed value or mutated the observed position.");
+        state.tasks[0] = new Effect("light",1,101);
+        var whiteScroll = new CastleMove("light:1");
+        Require(Rank(whiteScroll) == simulation.MoveValue(whiteScroll),
+            "A white scroll gained an independent deployment bonus.");
+        Console.WriteLine("PASS action ranking: current strong duel preset, 3/5-iron chains, gardens and resource actions.");
     }
 
     static void CheckEconomyOutlook()

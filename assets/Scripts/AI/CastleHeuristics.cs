@@ -28,13 +28,15 @@ namespace WhiteCastle
 
         public double MoveValue(CastleMove move) => MoveValue(move, out _);
 
-        internal double MoveValue(CastleMove move, out double gain)
+        internal double MoveValue(CastleMove move, out double gain) => MoveValue(move, out gain, out _);
+
+        internal double MoveValue(CastleMove move, out double gain, out double development)
         {
             var weights = preset.ForRound(S.round);
             var p = rules.Current;
             int a = move.First, b = move.Second;
             Effect task = S.tasks.Count == 0 ? null : S.tasks[0];
-            gain = 0;
+            gain = development = 0;
             double opportunity = 0, risk = 0, futureRisk = 0, forecast = 0, opponent = 0, strategic = 0;
             if (move.Is("confirm")) return .20;
             if (move.Is("skip") || move.Is("stop") || move.Is("skip-effect")) return -.35;
@@ -50,8 +52,7 @@ namespace WhiteCastle
                 var space = S.spaces[b];
                 int coins = rules.Difference(die, space);
                 gain = PlacementGain(p,die,space,coins);
-                if (weights.inventoryUse > 0 && weights.gardenIncome > 0)
-                    strategic = weights.inventoryUse*weights.gardenIncome*GardenPickChange(p,die.color,coins,rules.IsLow(die));
+                development = PlacementGardenValue(p,die,coins,weights);
                 double exposure = S.players.Length == 2 ? 1 : .8;
                 risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
                 futureRisk = Risk(p, p.Get(Resource.Coin)+coins, true);
@@ -97,7 +98,7 @@ namespace WhiteCastle
                 if (weights.warriorPotential > 0)
                     strategic = weights.warriorPotential*WarriorOutlookChange(p, courtier:a, room:b);
                 if (weights.lanternGrowth > 0 && b < 6 && CanReplaceCard(b))
-                    strategic += weights.lanternGrowth*LanternGrowth(p, RemainingPlacements(S.active));
+                    development += weights.lanternGrowth*LanternGrowth(p, RemainingPlacements(S.active));
             }
             else if (move.Is("audience"))
             {
@@ -107,7 +108,7 @@ namespace WhiteCastle
                 if (weights.warriorPotential > 0)
                     strategic = weights.warriorPotential*WarriorOutlookChange(p, room:0);
                 if (weights.lanternGrowth > 0 && Array.IndexOf(p.courtiers,0) < 0)
-                    strategic += weights.lanternGrowth*AudienceOutlook(p);
+                    development += weights.lanternGrowth*AudienceOutlook(p);
             }
             else if (move.Is("garden"))
             {
@@ -115,9 +116,9 @@ namespace WhiteCastle
                 gain = Catalog.GardenPoints[card] + Reward(Gardens[card],p) - Catalog.GardenCost[card]*Unit(p,Resource.Food);
                 opportunity = (1-weights.gardenIncome)*(3-S.round)*.55*Reward(Gardens[card],p);
                 if (weights.gardenIncome > 0)
-                    strategic = weights.gardenIncome*ProjectedGarden(p, a, S.active, CountBridge(a/2));
+                    development = weights.gardenIncome*ProjectedGarden(p, a, S.active, CountBridge(a/2));
                 if (weights.openingGarden > 0)
-                    strategic += weights.openingGarden*OpeningGardenBonus(p,a,S.active);
+                    development += weights.openingGarden*OpeningGardenBonus(p,a,S.active);
             }
             else if (move.Is("yard"))
             {
@@ -136,7 +137,7 @@ namespace WhiteCastle
                     else if (weights.deployment > 0)
                         gain += weights.deployment*Reward(Yards[S.yards[a == 2 ? 3 : 2]],p,false);
                     if (yard == 0 && weights.openingCheapWarriorCost > 0)
-                        strategic -= weights.openingCheapWarriorCost*CheapWarriorCost(CheapWarriors(p));
+                        development -= weights.openingCheapWarriorCost*CheapWarriorCost(CheapWarriors(p));
                 }
             }
             else if (move.Is("resource"))
@@ -171,7 +172,7 @@ namespace WhiteCastle
                 gain = Principal(move.Id == "principal:courtier" ? "courtier" :
                     move.Id == "principal:gardener" ? "gardener" : "warrior",p);
             return weights.immediate*gain + weights.opportunity*opportunity -
-                weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast + opponent + strategic;
+                weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast + opponent + strategic + development;
         }
 
         double PlacementGain(Player player, Die die, Space space, int coins)
@@ -182,6 +183,10 @@ namespace WhiteCastle
             if (left) gain += Lantern(player);
             return gain;
         }
+
+        double PlacementGardenValue(Player player, Die die, int coins, AiRoundWeights weights) =>
+            weights.inventoryUse > 0 && weights.gardenIncome > 0
+                ? weights.inventoryUse*weights.gardenIncome*GardenPickChange(player,die.color,coins,rules.IsLow(die)) : 0;
 
         double PlacementDestination(Player player, Die die, Space space, int coins, bool left, double deployment)
         {
@@ -201,7 +206,7 @@ namespace WhiteCastle
             if (weights.actionChain == 0 && weights.chainPaymentPenalty == 0) return false;
             if (!rollout) return S.tasks.Count > 0 || S.phase == Phase.Playing && !S.placed;
             if (weights.chainPaymentPenalty > 0 && S.tasks.Count > 0 &&
-                S.tasks[0].kind is "warrior" or "gardener" or "principal-choice") return true;
+                S.tasks[0].kind is "warrior" or "gardener" or "principal-choice" or "domain" or "tile-color") return true;
             // Rollout already walks the action chain. Only inventory choices with
             // a pending effect get extra lookahead at every rollout decision.
             return S.tasks.Count > 1 && S.tasks[0].kind == "gain" && S.tasks[0].arg == (int)Resource.Any;
@@ -211,7 +216,7 @@ namespace WhiteCastle
         {
             continuation ??= new CastleContinuation(preset, S.players.Length);
             var weights = preset.ForRound(S.round);
-            return continuation.Adjustment(this, move, weights) + continuation.PaymentAdjustment(S, move, weights);
+            return continuation.Adjustment(this, move, weights);
         }
 
         static int PendingSealOverflow(Player player, Effect task) =>
@@ -466,7 +471,8 @@ namespace WhiteCastle
             int[] members = color == 0 ? p.courtiers : color == 1 ? p.gardeners : p.warriors;
             int amount = 1 + Math.Min(2,Count(members));
             var resource = (Resource)color;
-            double result = preset.ForRound(S.round).openingGarden > 0
+            var weights = preset.ForRound(S.round);
+            double result = weights.openingGarden > 0 || weights.inventoryUse > 0
                 ? InventoryReward(p,resource,amount,p.Get(resource))
                 : amount*Unit(p,resource);
             if (p.actionCard != 0)
@@ -487,7 +493,7 @@ namespace WhiteCastle
                     var resource = (Resource)effect.arg;
                     if (resource == Resource.Influence) return Influence(p.Get(resource),effect.amount);
                     if (resource == Resource.Any)
-                        return preset.ForRound(S.round).openingGarden > 0
+                        return preset.ForRound(S.round).openingGarden > 0 || preset.ForRound(S.round).inventoryUse > 0
                             ? FlexibleResourceValue(p,effect.amount) : effect.amount*.72;
                     return InventoryReward(p,resource,effect.amount,p.Get(resource));
                 case "pay":

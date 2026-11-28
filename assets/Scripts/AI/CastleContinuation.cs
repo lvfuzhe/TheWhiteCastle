@@ -24,35 +24,39 @@ namespace WhiteCastle
 
             internal double Adjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights)
             {
-                if (weights.actionChain == 0) return 0;
                 var state = source.S;
+                if (weights.actionChain == 0) return PaymentAdjustment(state, move, weights);
                 bool resource = move.Is("resource");
                 bool exchange = move.Is("trade");
                 if (exchange && state.tasks.Count == 0) return 0;
+                bool rankDeployment = weights.deployment > 0 && weights.chainPaymentPenalty > 0;
                 bool settle = move.Is("place") || move.Is("pay") || move.Is("pay-effect") ||
-                    move.Is("card-row") || move.Is("tile") || move.Is("effect-tile");
-                if (!settle && !resource && !exchange) return 0;
+                    move.Is("card-row") || move.Is("tile") || move.Is("effect-tile") ||
+                    rankDeployment && (move.Is("principal") || move.Is("domain") || IsChainDeployment(state, move));
+                if (!settle && !resource && !exchange) return PaymentAdjustment(state, move, weights);
 
                 int seat = state.active;
                 int steps = weights.inventoryUse > 0 && settle ? InvestmentFollowUpSteps : FollowUpSteps;
                 probe.State.CopyFrom(state);
                 double initial = Material(seat,weights);
+                if (settle && rankDeployment)
+                {
+                    double penalty = ProjectPayment(state, move, weights, weights, out double settled);
+                    Estimate(source, move, weights, out double gain, out double development);
+                    double net = weights.immediate*(settled-initial-gain)-development;
+                    double limit = (2+weights.inventoryUse*2)*weights.immediate;
+                    return penalty + weights.actionChain*Math.Max(-limit, Math.Min(limit, net));
+                }
                 probe.ApplySimulation(move.Id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
                 double immediate = settle ? 0 : Material(seat,weights);
                 double future = Settle(seat,weights,steps);
                 if (settle)
                 {
-                    double estimate;
-                    if (move.Is("place"))
-                    {
-                        var die = state.bridge.Find(value=>value.id == move.First);
-                        var space = state.spaces[move.Second];
-                        estimate = source.PlacementGain(source.rules.Current,die,space,source.rules.Difference(die,space));
-                    }
-                    else source.MoveValue(move, out estimate);
+                    Estimate(source, move, weights, out double estimate, out _);
                     double correction = (future - initial) - estimate;
                     double limit = 2+weights.inventoryUse*2;
-                    return weights.actionChain*weights.immediate*Math.Max(-limit, Math.Min(limit, correction));
+                    return PaymentAdjustment(state, move, weights) +
+                        weights.actionChain*weights.immediate*Math.Max(-limit, Math.Min(limit, correction));
                 }
 
                 double incremental = future - immediate;
@@ -68,12 +72,14 @@ namespace WhiteCastle
                     probe.State.CopyFrom(state);
                     probe.ApplySimulation(move.Id, stopAtChance:true);
                     var stock = probe.State.players[seat].resources;
-                    if (stock[move.First] <= state.players[seat].resources[move.First]) return 0;
+                    if (stock[move.First] <= state.players[seat].resources[move.First])
+                        return PaymentAdjustment(state, move, weights);
                     stock[move.First]--;
                     double without = Material(seat,weights);
                     incremental -= Settle(seat,weights,steps) - without;
                 }
-                return weights.actionChain*weights.immediate*Math.Max(-3, Math.Min(3, incremental));
+                return PaymentAdjustment(state, move, weights) +
+                    weights.actionChain*weights.immediate*Math.Max(-3, Math.Min(3, incremental));
             }
 
             double Settle(int seat, AiRoundWeights weights, int steps)
@@ -90,29 +96,60 @@ namespace WhiteCastle
                 return Material(seat,weights);
             }
 
-            internal double PaymentAdjustment(State state, CastleMove move, AiRoundWeights weights)
+            static bool IsChainDeployment(State state, CastleMove move) => move.Is("yard") && move.First > 0 ||
+                move.Is("garden") && Gardens[state.gardens[move.First]-1].kind == "pay";
+
+            static void Estimate(CastleHeuristics source, CastleMove move, AiRoundWeights weights,
+                out double gain, out double development)
+            {
+                if (!move.Is("place"))
+                {
+                    source.MoveValue(move, out gain, out development);
+                    return;
+                }
+                var die = source.S.bridge.Find(value => value.id == move.First);
+                var space = source.S.spaces[move.Second];
+                var player = source.rules.Current;
+                int coins = source.rules.Difference(die,space);
+                gain = source.PlacementGain(player,die,space,coins);
+                development = source.PlacementGardenValue(player,die,coins,weights);
+            }
+
+            double PaymentAdjustment(State state, CastleMove move, AiRoundWeights weights)
             {
                 if (weights.chainPaymentPenalty == 0) return 0;
                 if (!(move.Is("place") || move.Is("principal") || move.Is("domain") || move.Is("effect") ||
                     move.Is("pay") || move.Is("pay-effect") || move.Is("card-row") || move.Is("tile") ||
                     move.Is("effect-tile") || move.Is("round-garden") ||
                     state.tasks.Count > 0 && (move.Is("trade") || move.Is("resource")) ||
-                    move.Is("yard") && move.First > 0 ||
-                    move.Is("garden") && Gardens[state.gardens[move.First]-1].kind == "pay")) return 0;
+                    IsChainDeployment(state, move))) return 0;
 
-                if (!LosesPayment(state, move, -1, out bool flexible)) return 0;
+                return ProjectPayment(state, move, weights, null, out _);
+            }
+
+            double ProjectPayment(State state, CastleMove move, AiRoundWeights weights,
+                AiRoundWeights materialWeights, out double value)
+            {
+                if (!LosesPayment(state, move, -1, materialWeights, out bool flexible, out value)) return 0;
                 if (flexible)
                 {
                     // Try alternate legal allocations of an earlier flexible reward.
                     for (int resource = 0; resource <= (int)Resource.Pearl; resource++)
-                        if (!LosesPayment(state, move, resource, out _)) return 0;
+                    {
+                        if (LosesPayment(state, move, resource, materialWeights, out _, out double alternate)) continue;
+                        value = alternate;
+                        return 0;
+                    }
                 }
                 return -weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
             }
 
-            bool LosesPayment(State state, CastleMove move, int preferredResource, out bool flexible)
+            bool LosesPayment(State state, CastleMove move, int preferredResource,
+                AiRoundWeights materialWeights, out bool flexible, out double value)
             {
                 flexible = false;
+                bool blocked = false;
+                value = 0;
                 int seat = state.active;
                 probe.State.CopyFrom(state);
                 probe.ApplySimulation(move.Id, stopAtChance:!scoring.preset.Omniscient);
@@ -131,10 +168,15 @@ namespace WhiteCastle
                     }
                     else if (choice.Is("skip")) skipped = task;
                     string exchange = null;
-                    if (skipped != null && PaymentBlocked(skipped, out exchange)) return true;
+                    if (skipped != null && PaymentBlocked(skipped, out exchange))
+                    {
+                        blocked = true;
+                        if (materialWeights == null) return true;
+                    }
                     probe.ApplySimulation(exchange ?? choice.Id, stopAtChance:!scoring.preset.Omniscient);
                 }
-                return false;
+                if (materialWeights != null) value = Material(seat, materialWeights);
+                return blocked;
             }
 
             CastleMove BestChoice(int preferredResource, ref bool flexible)
@@ -218,6 +260,12 @@ namespace WhiteCastle
                 {
                     var resource = (Resource)index;
                     int amount = player.resources[index];
+                    if (resource <= Resource.Pearl && weights.inventoryUse > 0 && weights.chainPaymentPenalty > 0)
+                    {
+                        for (int stock = 0; stock < amount; stock++)
+                            value += scoring.InventoryReward(player, resource, 1, stock);
+                        continue;
+                    }
                     // Integrate diminishing unit values so taking a resource
                     // never decreases the value of the inventory itself.
                     value += resource == Resource.Coin
@@ -231,7 +279,7 @@ namespace WhiteCastle
                 if (weights.lanternGrowth > 0)
                     value += weights.lanternGrowth*.45*scoring.RemainingPlacements(seat)*scoring.Lantern(player);
                 if (weights.openingGarden > 0 || weights.openingCheapWarriorCost > 0)
-                    value += scoring.OpeningPosition(player,seat,weights);
+                    value += scoring.OpeningPosition(player,seat,weights, includeFoodStock:weights.chainPaymentPenalty == 0);
                 return value;
             }
         }

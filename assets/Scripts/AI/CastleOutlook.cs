@@ -232,13 +232,16 @@ namespace WhiteCastle
 
         static double CheapWarriorCost(int alreadyPlaced) => 1.1 + .8*alreadyPlaced;
 
-        double OpeningPosition(Player player, int seat, AiRoundWeights weights)
+        double OpeningPosition(Player player, int seat, AiRoundWeights weights, bool includeFoodStock = true)
         {
             double value = 0;
             if (weights.openingGarden > 0)
             {
-                int extra = Math.Max(0,player.Get(Resource.Food)-OpeningFoodBudget(player));
-                value -= weights.openingGarden*.32*extra;
+                if (includeFoodStock)
+                {
+                    int extra = Math.Max(0,player.Get(Resource.Food)-OpeningFoodBudget(player));
+                    value -= weights.openingGarden*.32*extra;
+                }
                 foreach (int garden in player.gardeners)
                     if (garden >= 0)
                         value += weights.openingGarden*OpeningGardenBonus(player,garden,seat);
