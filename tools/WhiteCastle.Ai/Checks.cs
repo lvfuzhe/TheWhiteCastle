@@ -45,7 +45,6 @@ static class Checks
         CheckTurnReview();
         CheckResourcePreparation();
         CheckDevelopmentPreparation();
-        CheckPaidGardenReview();
         CheckTrainingReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -1081,7 +1080,7 @@ static class Checks
         simulation.State.CopyFrom(state);
         var plan = new List<CastleMove> { new CastleMove($"place:{right.id}:7"), new CastleMove("confirm") };
         var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
-        review.Review(simulation,plan,preset.ForRound(state.round),75,long.MaxValue,default,endgame:true);
+        review.ReviewEndgame(simulation,plan,preset.ForRound(state.round),75,long.MaxValue,default);
         Require(plan.Any(move => move.Is("yard") && move.First >= 2) &&
             rules.IsLow(state.bridge.Find(die => die.id == plan[0].First)),
             "The final placement review missed the lantern-funded 5-iron deployment.");
@@ -1211,14 +1210,13 @@ static class Checks
 
         var preset = Program.Current("strong-2p");
         var weights = preset.ForRound(State.RoundCount);
-        weights.turnReviewMinGain = 3;
         var root = new CastleSimulation(2,preset);
         root.State.CopyFrom(original);
         var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
         var plan = new List<CastleMove> { well, confirm };
-        review.Review(root,plan,weights,75,0,default);
+        review.ReviewEndgame(root,plan,weights,75,0,default);
         Require(plan.SequenceEqual(new[]{well,confirm}),"Expired turn review replaced the plan.");
-        review.Review(root,plan,weights,75,long.MaxValue,default);
+        review.ReviewEndgame(root,plan,weights,75,long.MaxValue,default);
         Require(plan[0].Is("place") && plan[0].Second != 7 && plan[^1].Equals(confirm) &&
             Encode(root.State) == Encode(original),"Turn review failed to produce a separate complete plan.");
         rules = new Rules(original);
@@ -1349,59 +1347,6 @@ static class Checks
         Require(coinGain >= 1 && Gain(beforeRoundEnd,next,Resource.Coin,3) == 0,
             $"Development review missed a binding right-side garden payment before the next placement: {coinGain}.");
         Console.WriteLine("PASS development preparation: binding food, promotion pearl and round-end coins without surplus credit.");
-    }
-
-    static void CheckPaidGardenReview()
-    {
-        const int seed = 1152010045;
-        var rules = Rules.NewGame(2,seed);
-        string[] prefix = {"draft:0","confirm","draft:1","resource:2","resource:2","confirm",
-            "place:0:0","card-row:1","audience","climb:0:1","light:0","confirm",
-            "place:3:12","garden:3","resource:0","resource:0","confirm",
-            "place:4:2","card-row:2","card-row:0","climb:0:4","light:1","audience","confirm",
-            "place:2:4","card-row:1","garden:5","confirm",
-            "place:1:5","principal:courtier","climb:0:6:0","tile:2:2","trade:3","audience","confirm",
-            "place:7:7","confirm","round-garden:5","round-garden:3","resource:1","resource:1","confirm",
-            "place:12:2","card-row:2","card-row:0","audience","climb:1:3","light:2","confirm",
-            "place:13:12","trade:0","garden:4","pay","yard:3","tile:1:2","yard:2","trade:3","garden:1","tile:2:1","confirm",
-            "place:14:3","card-row:1","yard:3","tile:2:1","yard:2","garden:1","tile:4:0","cross","confirm",
-            "place:9:0","card-row:1","audience","climb:0:4","trade:3","light:0","confirm",
-            "place:10:8","skip","confirm","place:16:5","principal:courtier","audience","climb:1:2","light:2","confirm",
-            "round-garden:1","tile:4:0","confirm","round-garden:5","round-garden:1","tile:3:1",
-            "resource:1","resource:1","resource:2","pay-effect:0","yard:1","yard:0","confirm",
-            "place:22:5","stop","principal:gardener","garden:2","pay","climb:2:4","light:1",
-            "resource:1","resource:1","resource:1","audience","confirm"};
-        foreach (string id in prefix) rules.Apply(id);
-        var preset = Program.Current("strong-2p");
-        var root = new CastleSimulation(2,preset);
-        root.State.CopyFrom(rules.State);
-        int seat = root.PlayerToMove;
-        int decisionSeed = unchecked(seed*397+prefix.Length*7919+seat);
-        string before = Encode(root.State);
-        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
-        string[] ids = {"place:20:0","card-row:1","climb:1:5","light:0","audience","confirm"};
-        var plan = ids.Select(id=>new CastleMove(id)).ToList();
-        var courtier = new Rules(root.State.Copy());
-        foreach (var move in plan) courtier.Apply(move.Id);
-        Require(CastleTurnReview.CanReviewPaidGarden(root.State) &&
-            !review.ReviewPaidGarden(root,plan,decisionSeed,0,default) && plan.Select(move=>move.Id).SequenceEqual(ids),
-            "The paid-garden review did not preserve the courtier plan after its deadline.");
-        Require(review.ReviewPaidGarden(root,plan,decisionSeed,long.MaxValue,default) && plan[^1].Is("confirm") &&
-            plan.Any(move=>move.Is("garden") && move.First%2==0) && Encode(root.State)==before,
-            "The paid-garden review missed an affordable improvement over a courtier deployment.");
-        foreach (var move in plan) rules.Apply(move.Id);
-        Require(rules.Scores().Single(score=>score.player==seat).total >
-            courtier.Scores().Single(score=>score.player==seat).total &&
-            !review.ReviewPaidGarden(root,plan,decisionSeed,long.MaxValue,default),
-            "The paid-garden path did not settle higher points or was needlessly reviewed again.");
-
-        root.State.turn = 2*root.State.players.Length;
-        Require(!CastleTurnReview.CanReviewPaidGarden(root.State),"The paid-garden review ran on the final placement.");
-        root.State.turn = 1;
-        var player = root.State.players[seat];
-        player.resources[(int)Resource.Food] = player.resources[(int)Resource.Seal] = 0;
-        Require(!CastleTurnReview.CanReviewPaidGarden(root.State),"An unfunded paid garden requested the review budget.");
-        Console.WriteLine("PASS paid garden review: legal complete alternative, terminal replies, stock and deadline guards.");
     }
 
     static void CheckOpeningTraining()

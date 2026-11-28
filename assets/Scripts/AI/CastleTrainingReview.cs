@@ -126,7 +126,7 @@ namespace WhiteCastle
                 var goal = new DevelopmentSearch(DevelopmentGoal.Compare,seat,start.players[seat]);
                 var weights = preset.ForRound(start.round);
                 lines = FindTurns(start,true,limit,weights.gardenIncome,deadline,cancellation,
-                    endgame:true,development:goal,placementLimit:4);
+                    development:goal,placementLimit:4);
                 return lines.Count==0 ? double.NegativeInfinity : lines[0].Value;
             }
             BestAfterNextPlacement(first,2,out var initial);
@@ -206,7 +206,7 @@ namespace WhiteCastle
             if (FreeWarriorSlots(start.players[seat]) == 0) return null;
             int heavy = heavyOnly ? CountWarriors(start.players[seat],2)+1 : 0;
             var training = new TrainingSearch(TrainingGoal.Deploy,seat,heavyRequired:heavy);
-            var found = FindTurns(start,true,1,gardenWeight,deadline,cancellation,endgame:true,
+            var found = FindTurns(start,true,1,gardenWeight,deadline,cancellation,
                 trainingRequired:TrainingValue(start.players[seat])+1,training:training);
             return found.Count == 0 ? null : found[0];
         }
@@ -218,7 +218,7 @@ namespace WhiteCastle
             var baseline = chosen.State.players[seat];
             var goal = new TrainingSearch(TrainingGoal.Prepare,seat,baseline);
             var candidates = FindTurns(start,true,PreparationCandidates,weights.gardenIncome,deadline,cancellation,
-                endgame:true,training:goal);
+                training:goal);
             if (candidates.Count == 0 || Expired(deadline,cancellation)) return chosen;
 
             var next = NextPlacement(chosen.State,seat,deadline,cancellation);
@@ -265,7 +265,7 @@ namespace WhiteCastle
         {
             double gardenWeight = preset.ForRound(next.round).gardenIncome;
             var goal = new TrainingSearch(TrainingGoal.Compare,next.active);
-            var general = FindTurns(next,true,1,gardenWeight,deadline,cancellation,endgame:true,training:goal);
+            var general = FindTurns(next,true,1,gardenWeight,deadline,cancellation,training:goal);
             var training = FindTraining(next,gardenWeight,deadline,cancellation);
             if (Expired(deadline,cancellation) || general.Count == 0) return null;
             return Math.Max(general[0].Value,training?.Value ?? double.NegativeInfinity);

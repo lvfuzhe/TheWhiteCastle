@@ -80,8 +80,6 @@
 
 强双人档的最后一次放骰按终局库存分估算留铁。5 铁留到终局只值 1 分，付铁是否值得取决于已晋升家臣数和训练场奖励。常规终局复核用对手应手比较终局回报。
 
-强双人档可在第三轮启用 `reviewPaidGarden`。前两次放骰若还有空闲园丁且可支付右侧落点的粮食，AI 会另找最多两条完整的右侧园丁路线。候选结算分须超过原计划，再用八次配对应手模拟到终局，比较胜负和分差。复核从该手搜索预算中预留最多 250 毫秒。旧预设省略此字段时关闭。
-
 ### 调优组
 
 | `--group` / `-Group` | 适用档位 | 本周期可变字段 |
@@ -172,25 +170,6 @@ $selected.Preset | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $candidat
 $arenaReport = Read-Host '输入擂台报告 JSON 路径'
 dotnet run --project $aiProject -c Release -- autotune trace --report $arenaReport
 ```
-
-### 强双人投井复核实验
-
-实验预设从正式强双人预设出发，只修改下表参数。旧预设缺少 `turnReviewMinGain` 和 `reviewNextTurn` 时分别按 `0` 和 `false` 读取。[实验预设](../tools/WhiteCastle.Ai/Presets/strong-2p-turn-review.json)
-
-| 参数 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 作用 |
-| --- | ---: | ---: | ---: | --- |
-| `gardenIncome` | 0 → 0.65 | 0 | 0 | 现有园丁收益估值，按桥上留骰机会和预计轮末收益计分 |
-| `turnReviewMinGain` | 0 → 1 | 0 → 2 | 0 → 3 | 新增复核门槛，表示替代方案至少需要增加的估值，0 关闭 |
-| `reviewNextTurn` | false | false → true | false | 新增下一手预演，根据对手应对后的合法部署路线估计资源能否兑现 |
-
-原搜索选中水井时，复核每个合法非井落点，每步保留 4 条路线，落骰后最多再搜索 6 个决策。进入比较的路线须能完成确认。第 1 轮在确认分数上计入园丁的预期收益，第 2 轮再试走下一手，第 3 轮比较本手结算后的分数。最多对 2 条达到门槛的路线与原水井计划做同种子模拟，每条模拟 8 次。实战复核与原搜索共享限时，最多预留 100 毫秒。候选路线支持规则内的支付，兑印仍由原搜索负责。[复核实现](../assets/Scripts/AI/CastleTurnReview.cs)
-
-```powershell
-$turnReviewPreset = 'tools/WhiteCastle.Ai/Presets/strong-2p-turn-review.json'
-dotnet run --project $aiProject -c Release -- autotune arena --preset current --preset $turnReviewPreset --pairs 16 --iterations 320 --milliseconds 0 --seed 1837430853 --jobs 4
-```
-
-筛选时记录投井次数、部署结果、终局分数和达到 60 分的比例。人类经验的 60–80 分供对照，正式采用仍按独立种子换座的实战预算和配对混合回报判定。
 
 ### 强双人部署估值实验
 

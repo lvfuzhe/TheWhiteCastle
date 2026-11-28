@@ -77,7 +77,7 @@ namespace WhiteCastle
             snapshot = new CastleSimulation(players, this.preset);
             planningRoot = new CastleSimulation(players, this.preset);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
-            if (Array.Exists(this.preset.rounds, weights => weights.turnReviewMinGain > 0 || this.preset.PlansResourceUse(weights)) ||
+            if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse) ||
                 this.preset.Duel && this.preset.Omniscient && this.preset.ForRound(State.RoundCount).chainPaymentPenalty > 0)
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
@@ -142,15 +142,13 @@ namespace WhiteCastle
                 Array.IndexOf(snapshot.State.players[snapshot.PlayerToMove].warriors,-1) >= 0;
             bool reviewResources = preset.PlansResourceUse(weights) && !finalPlacement;
             bool reviewDevelopment = reviewResources && CastleTurnReview.CanReviewDevelopment(snapshot.State);
-            bool reviewPaidGarden = weights.reviewPaidGarden && reviewResources && CastleTurnReview.CanReviewPaidGarden(snapshot.State);
-            bool reviewPlacement = weights.turnReviewMinGain > 0 || finalPlacement || reviewWarriors;
+            bool reviewPlacement = finalPlacement || reviewWarriors;
             bool reviewDraft = turnReview != null && reviewResources && weights.terminalTraining > 0 && visits > 0 &&
                 snapshot.State.phase == Phase.Draft && !snapshot.State.placed;
-            bool canReview = turnReview != null && (reviewPlacement || reviewResources || reviewTraining) && visits > 0 &&
+            bool canReview = turnReview != null && (reviewPlacement || reviewResources) && visits > 0 &&
                 snapshot.State.phase == Phase.Playing && !snapshot.State.placed && snapshot.State.tasks.Count == 0;
             int reviewTime = reviewDraft ? Math.Min(650,time/6) : canReview ? (reviewTraining || reviewDevelopment ? Math.Min(500,time/6) :
-                Math.Min(finalPlacement || reviewWarriors || reviewResources ? 160 : 100,time/10)) : 0;
-            int gardenReviewTime = canReview && reviewPaidGarden ? Math.Min(250,time/20) : 0;
+                Math.Min(160,time/10)) : 0;
             long deadline = (canReview || reviewDraft) && time > 0
                 ? Stopwatch.GetTimestamp() + (long)(time * (Stopwatch.Frequency/1000.0)) : long.MaxValue;
             CompletedIterations = 0;
@@ -163,7 +161,7 @@ namespace WhiteCastle
                 if (planningRoot.WriteMoves(forcedMoves) != 1)
                 {
                     if (search.TryFindMove(planningRoot, visits, seed, out var first,
-                        !preset.Omniscient, time - reviewTime - gardenReviewTime, cancellation))
+                        !preset.Omniscient, time - reviewTime, cancellation))
                     {
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation, ReviewPlacement);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
@@ -194,14 +192,7 @@ namespace WhiteCastle
                             if (reviewResources && !changed)
                                 turnReview.ReviewResourceUse(snapshot,plan,weights,seed,reviewDeadline,cancellation);
                             if (reviewPlacement && !changed)
-                                turnReview.Review(snapshot, plan, weights, seed, reviewDeadline, cancellation,
-                                    finalPlacement || reviewWarriors, reviewWarriors);
-                            if (reviewPaidGarden && (gardenReviewTime > 0 || time == 0))
-                            {
-                                long gardenDeadline = time == 0 ? deadline : Math.Min(deadline,
-                                    Stopwatch.GetTimestamp() + (long)(gardenReviewTime*(Stopwatch.Frequency/1000.0)));
-                                turnReview.ReviewPaidGarden(snapshot,plan,seed,gardenDeadline,cancellation);
-                            }
+                                turnReview.ReviewEndgame(snapshot,plan,weights,seed,reviewDeadline,cancellation,reviewWarriors);
                         }
                         if (finalPlacement && Stopwatch.GetTimestamp() < deadline)
                             snapshot.ReviewFinalChain(plan);
