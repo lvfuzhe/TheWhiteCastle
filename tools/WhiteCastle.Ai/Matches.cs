@@ -4,13 +4,10 @@ using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
 
-sealed record Budget(int? Iterations,int? Milliseconds)
-{
-    public int IterationLimit(AiPreset preset) => Iterations ?? preset.iterations;
-    public int TimeLimit(AiPreset preset) => Milliseconds ?? preset.milliseconds;
-}
+sealed record Budget(int? Iterations,int? Milliseconds);
 sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
-sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false);
+sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false,
+    string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0);
 sealed record GameResult(int[] Scores,int[] Order,int[] Ranking,Turn[] Turns);
 sealed record PairResult(MatchPlan Plan,GameResult Original,GameResult Swapped)
 {
@@ -99,7 +96,7 @@ static class Matches
             search.Capture(game.State);
             int decisionSeed=unchecked(plan.Seed*397 + turns.Count*7919 + seat);
             search.PlanTurn(decisionSeed,moves,Program.Stop.Token,
-                budget.IterationLimit(presets[seat]),budget.TimeLimit(presets[seat]));
+                budget.Iterations,budget.Milliseconds);
             if (moves.Count==0)
                 throw new InvalidOperationException("No action at a match decision.");
             double elapsed=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -108,7 +105,8 @@ static class Matches
             {
                 Program.Stop.Token.ThrowIfCancellationRequested();
                 if (seat!=game.State.active) throw new InvalidOperationException("Plan crossed into another seat's turn.");
-                turns.Add(new Turn(seat,moves[i].Id,elapsed,iterations,i>0));
+                turns.Add(new Turn(seat,moves[i].Id,elapsed,iterations,i>0,
+                    i==0 ? search.EndgameAlgorithm : null,i==0 ? search.EndgameNodes : 0,i==0 ? search.EndgameDepth : 0));
                 game.Apply(moves[i].Id);
                 elapsed=0;
                 iterations=0;
@@ -220,8 +218,8 @@ static class Matches
         }
         if (mode is not ("strong" or "weak")) throw new ArgumentException("--mode strong|weak");
         if (args.Command=="match" && (refs.Length != 0 || promotion)) throw new ArgumentException("Use preset-match for explicit presets.");
-        if (args.Command=="preset-match" && (refs.Length < 2 || refs.Length > 3))
-            throw new ArgumentException("Supply two or three --preset values.");
+        if (args.Command=="preset-match" && (refs.Length < 2 || refs.Length > 4))
+            throw new ArgumentException("Supply two to four --preset values.");
         if (promotion)
         {
             if (refs.Length != 2 || refs[0] != "current" || (!counts.SequenceEqual(new[]{3,4}) && !counts.SequenceEqual(new[]{2})))

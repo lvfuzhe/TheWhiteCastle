@@ -102,7 +102,21 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- match --players all --pa
 dotnet run --project tools/WhiteCastle.Ai -c Release -- match --players 2 --pairs 1 --budget live --seed 71039
 ```
 
-match 使用相同 seed 交换参评席位，报告保存座次、排名、分数、动作、耗时、迭代数、平均分差和全桌第一名份额。preset-match 可比较两个或三个预设，match --replay 可按报告内嵌的预设和 seed 复跑。
+match 使用相同 seed 交换参评席位，报告保存座次、排名、分数、动作、耗时、迭代数、平均分差和全桌第一名份额。preset-match 支持两个到四个预设两两比较，match --replay 可按报告内嵌的预设和 seed 复跑。
+
+### 第三轮搜索对照
+
+三个实验预设都沿用正式强双人档的前两轮设置。第三轮每手使用 15 秒、12000 次 MCTS 迭代或 384000 个对抗搜索节点的上限。擂台记录实际耗时、对抗搜索节点和采用的算法。
+
+| 实验预设 | 第三轮行为 |
+| --- | --- |
+| `strong-2p-endgame-mcts-15s.json` | 现有 MCTS 和复核逻辑，增加搜索预算，树深仍为 26。 |
+| `strong-2p-endgame-hybrid.json` | 前四手与 15 秒 MCTS 相同。倒数两手先用最多 2.5 秒的 α–β 枚举全部合法行动，沿用强档可见的牌堆顺序。未完成求解时用剩余预算跑 MCTS。 |
+| `strong-2p-endgame-minimax.json` | 整个第三轮用完整信息的 Minimax，按真实牌堆顺序补牌。倒数两手先尝试全合法动作的 α–β 精确求解，其余情况用迭代加深和 α–β 剪枝，根节点最多保留 12 个分支，后续节点最多 5 个，深度按动作计。 |
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 4 --jobs 4 --seed 123205313 --preset current --preset tools/WhiteCastle.Ai/Presets/strong-2p-endgame-mcts-15s.json --preset tools/WhiteCastle.Ai/Presets/strong-2p-endgame-hybrid.json --preset tools/WhiteCastle.Ai/Presets/strong-2p-endgame-minimax.json
+```
 
 ## 调优与诊断
 

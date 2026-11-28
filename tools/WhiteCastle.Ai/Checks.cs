@@ -43,6 +43,7 @@ static class Checks
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
         CheckTurnReview();
+        CheckEndgameSearch();
         CheckResourcePreparation();
         CheckDevelopmentPreparation();
         CheckTrainingReview();
@@ -1225,6 +1226,66 @@ static class Checks
             rules.Scores().Single(score=>score.player == original.active).total >= wellScore+3,
             "Turn review replaced the well without earning the required points.");
         Console.WriteLine("PASS turn review: legal complete plan, score margin, immutable snapshot and deadline.");
+    }
+
+    static void CheckEndgameSearch()
+    {
+        var rules = Rules.NewGame(2,129);
+        while (rules.State.round < State.RoundCount)
+            rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
+        var root = rules.State.Copy();
+        var preset = Program.Current("strong-2p");
+        var minimax = preset.Copy();
+        minimax.finalRoundSearch = "minimax";
+        minimax.finalRoundMilliseconds = 15000;
+        minimax.finalRoundIterations = 12000;
+        Require(minimax.MillisecondsFor(2)==preset.milliseconds && minimax.MillisecondsFor(3)==15000 &&
+            minimax.IterationsFor(3)==12000,"The final round budget leaked into the opening.");
+        var adversary = new CastleSearch(minimax,2);
+        var plan = new List<CastleMove>();
+        adversary.Capture(root);
+        adversary.PlanTurn(42,plan,iterations:64,milliseconds:0);
+        Require(adversary.EndgameAlgorithm=="minimax" && adversary.EndgameDepth>1 && plan[^1].Is("confirm"),
+            "Minimax did not complete a depth-limited turn plan.");
+        var live = new Rules(root.Copy());
+        foreach (var move in plan) live.Apply(move.Id);
+        Require(live.State.turn==root.turn+1,"The Minimax plan did not settle its turn.");
+
+        while (rules.State.turn < 5)
+            rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
+        int seat = rules.State.active;
+        var hybrid = minimax.Copy();
+        hybrid.finalRoundSearch = "hybrid";
+        var exact = new CastleSearch(hybrid,2);
+        var finalPlan = new List<CastleMove>();
+        adversary.Capture(rules.State);
+        adversary.PlanTurn(42,finalPlan,iterations:12000,milliseconds:0);
+        exact.Capture(rules.State);
+        exact.PlanTurn(42,plan,iterations:12000,milliseconds:0);
+        Require(exact.EndgameAlgorithm=="alpha-beta" && exact.EndgameNodes>0 && plan[^1].Is("confirm"),
+            "The hybrid did not finish an exact last-hand search.");
+        Require(adversary.EndgameAlgorithm=="alpha-beta" && plan.SequenceEqual(finalPlan),
+            "Minimax and hybrid disagreed on the solved last-hand plan.");
+        int best = BestLastScore(rules.State);
+        foreach (var move in plan) rules.Apply(move.Id);
+        Require(rules.State.phase==Phase.Finished && rules.Scores().Single(score=>score.player==seat).total==best,
+            "The exact continuation disagreed with exhaustive scoring.");
+        Console.WriteLine("PASS final round searches: per-round budgets, legal Minimax continuation and exact settlement.");
+
+        int BestLastScore(State state)
+        {
+            var position = new Rules(state.Copy());
+            if (state.phase==Phase.Finished) return position.Scores().Single(score=>score.player==seat).total;
+            int highest = int.MinValue;
+            foreach (var move in position.Choices())
+            {
+                var child = Rules.ForSimulation(2);
+                child.State.CopyFrom(state);
+                child.ApplySimulation(move.id,stopAtChance:false);
+                highest = Math.Max(highest,BestLastScore(child.State));
+            }
+            return highest;
+        }
     }
 
     static void CheckResourcePreparation()

@@ -110,7 +110,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         using var document=JsonDocument.ParseValue(ref reader);
         var record=document.RootElement;
         var preset=record.Deserialize<AiPreset>(Fields);
-        RequireFields<AiPreset>(record,name=>name==nameof(AiPreset.rounds));
+        RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
+            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.

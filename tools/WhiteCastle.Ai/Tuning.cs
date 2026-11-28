@@ -257,8 +257,9 @@ static class Tuning
     }
 
     static bool LiveBudget(Budget budget,AiPreset incumbent,AiPreset challenger) =>
-        budget.IterationLimit(incumbent)==incumbent.iterations && budget.TimeLimit(incumbent)==incumbent.milliseconds &&
-        budget.IterationLimit(challenger)==challenger.iterations && budget.TimeLimit(challenger)==challenger.milliseconds;
+        new[]{incumbent,challenger}.All(preset => Enumerable.Range(1,State.RoundCount).All(round =>
+            (budget.Iterations ?? preset.IterationsFor(round)) == preset.IterationsFor(round) &&
+            (budget.Milliseconds ?? preset.MillisecondsFor(round)) == preset.MillisecondsFor(round)));
 
     internal static bool Eligible(TuningReport report)
     {

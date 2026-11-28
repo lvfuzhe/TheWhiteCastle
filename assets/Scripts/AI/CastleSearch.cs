@@ -62,6 +62,7 @@ namespace WhiteCastle
         readonly CastleSimulation snapshot, planningRoot;
         readonly CastleTurnPlan turnPlan;
         readonly CastleTurnReview turnReview;
+        readonly CastleEndgameSearch endgame;
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
@@ -77,6 +78,8 @@ namespace WhiteCastle
             snapshot = new CastleSimulation(players, this.preset);
             planningRoot = new CastleSimulation(players, this.preset);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
+            if (!string.IsNullOrEmpty(this.preset.finalRoundSearch))
+                endgame = new CastleEndgameSearch(this.preset);
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse) ||
                 this.preset.Duel && this.preset.Omniscient && this.preset.ForRound(State.RoundCount).chainPaymentPenalty > 0)
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
@@ -101,14 +104,25 @@ namespace WhiteCastle
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null)
         {
-            bool found = search.TryFindMove(snapshot, iterations ?? preset.iterations, seed, out move,
-                !preset.Omniscient, milliseconds ?? preset.milliseconds, cancellation);
+            if (UsesEndgameSearch())
+            {
+                var plan = new List<CastleMove>();
+                PlanTurn(seed,plan,cancellation,iterations,milliseconds);
+                move = plan.Count > 0 ? plan[0] : default;
+                return plan.Count > 0;
+            }
+            int round = snapshot.State.round;
+            bool found = search.TryFindMove(snapshot, iterations ?? preset.IterationsFor(round), seed, out move,
+                !preset.Omniscient, milliseconds ?? preset.MillisecondsFor(round), cancellation);
             if (found) move = snapshot.PreferOpeningWellIncome(move);
             CompletedIterations = search.CompletedIterations;
             return found;
         }
 
         public int CompletedIterations { get; private set; }
+        internal string EndgameAlgorithm { get; private set; }
+        internal int EndgameNodes { get; private set; }
+        internal int EndgameDepth { get; private set; }
         internal int TranspositionHits => search.TranspositionHits;
         internal int MaximumDepth => search.MaximumDepth;
 
@@ -131,9 +145,17 @@ namespace WhiteCastle
             int? iterations = null, int? milliseconds = null)
         {
             cancellation.ThrowIfCancellationRequested();
-            int time = milliseconds ?? preset.milliseconds;
-            int visits = iterations ?? preset.iterations;
-            var weights = preset.ForRound(snapshot.State.round);
+            var state = snapshot.State;
+            int time = milliseconds ?? preset.MillisecondsFor(state.round);
+            int visits = iterations ?? preset.IterationsFor(state.round);
+            EndgameAlgorithm = null;
+            EndgameNodes = 0;
+            EndgameDepth = 0;
+            CompletedIterations = 0;
+            plan.Clear();
+            if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation)) return;
+
+            var weights = preset.ForRound(state.round);
             bool reviewEndgame = preset.Duel && preset.Omniscient && weights.chainPaymentPenalty > 0;
             bool finalPlacement = reviewEndgame && snapshot.IsLastPlacement;
             bool independent = snapshot.UseIndependentScore;
@@ -151,8 +173,6 @@ namespace WhiteCastle
                 Math.Min(160,time/10)) : 0;
             long deadline = (canReview || reviewDraft) && time > 0
                 ? Stopwatch.GetTimestamp() + (long)(time * (Stopwatch.Frequency/1000.0)) : long.MaxValue;
-            CompletedIterations = 0;
-            plan.Clear();
             planningRoot.CopyFrom(snapshot);
             int player = planningRoot.PlayerToMove;
             while (!planningRoot.IsTerminal && !planningRoot.IsChance && planningRoot.PlayerToMove == player)
@@ -205,6 +225,56 @@ namespace WhiteCastle
                 if (EndsTurn(move) || plan.Count >= MaxPlanMoves) return;
                 planningRoot.Apply(move);
             }
+        }
+
+        bool UsesEndgameSearch()
+        {
+            var state = snapshot.State;
+            return endgame != null && state.round == State.RoundCount && state.phase == Phase.Playing && !snapshot.IsChance &&
+                (preset.finalRoundSearch == "minimax" || CanProveEndgame(state));
+        }
+
+        static bool CanProveEndgame(State state) => state.turn >= 2*state.players.Length;
+
+        bool TryPlanEndgame(List<CastleMove> plan, int visits, ref int time, CancellationToken cancellation)
+        {
+            var state = snapshot.State;
+            long started = Stopwatch.GetTimestamp();
+            int nodes = checked(visits*32);
+            bool minimax = preset.finalRoundSearch == "minimax";
+            bool unlimited = time == 0;
+            int allowance = Math.Min(2500,time/3);
+            int exactNodes = minimax ? nodes/3 : nodes;
+            bool tryExact = CanProveEndgame(state) && exactNodes > 0 && (unlimited || allowance > 0);
+            if (tryExact)
+            {
+                bool solved = endgame.TryPlan(state,plan,true,exactNodes,Deadline(allowance),cancellation);
+                EndgameNodes = endgame.Nodes;
+                if (solved)
+                {
+                    EndgameAlgorithm = "alpha-beta";
+                    return true;
+                }
+            }
+
+            if (minimax)
+            {
+                endgame.TryPlan(state,plan,false,nodes-EndgameNodes,Deadline(time),cancellation);
+                EndgameNodes += endgame.Nodes;
+                EndgameDepth = endgame.CompletedDepth;
+                EndgameAlgorithm = "minimax";
+                return true;
+            }
+
+            if (tryExact)
+            {
+                EndgameAlgorithm = "mcts-fallback";
+                if (time > 0)
+                    time = Math.Max(1,time-(int)Math.Ceiling((Stopwatch.GetTimestamp()-started)*(1000.0/Stopwatch.Frequency)));
+            }
+            return false;
+
+            long Deadline(int limit) => unlimited ? long.MaxValue : started + (long)(limit*(Stopwatch.Frequency/1000.0));
         }
     }
 

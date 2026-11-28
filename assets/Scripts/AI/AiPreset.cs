@@ -39,6 +39,8 @@ namespace WhiteCastle
         public int version;
         public string id;
         public int iterations, milliseconds, treeDepth, rolloutSteps;
+        public int finalRoundIterations, finalRoundMilliseconds;
+        public string finalRoundSearch;
         public double exploration, noiseProbability, noiseAmplitude;
         public AiRoundWeights[] rounds;
 
@@ -57,6 +59,8 @@ namespace WhiteCastle
         }
 
         internal AiRoundWeights ForRound(int round) => rounds[round-1];
+        internal int IterationsFor(int round) => round == State.RoundCount && finalRoundIterations > 0 ? finalRoundIterations : iterations;
+        internal int MillisecondsFor(int round) => round == State.RoundCount && finalRoundMilliseconds > 0 ? finalRoundMilliseconds : milliseconds;
         internal bool PlansResourceUse(AiRoundWeights weights) => Duel && Omniscient &&
             weights.inventoryUse > 0 && weights.deployment > 0 && weights.actionChain > 0 && weights.chainPaymentPenalty > 0;
         internal static double DefaultWarriorWeight(int round) => round switch
@@ -73,6 +77,9 @@ namespace WhiteCastle
             if (version != CurrentVersion || id != expected ||
                 (id != "weak-2p" && id != "weak-multi" && id != "strong-2p" && id != "strong-multi") ||
                 iterations < 0 || iterations > 20000 || milliseconds < 1 || milliseconds > 30000 ||
+                finalRoundIterations < 0 || finalRoundIterations > 20000 || finalRoundMilliseconds < 0 || finalRoundMilliseconds > 30000 ||
+                (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
+                (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||
                 treeDepth < 1 || treeDepth > 96 || rolloutSteps < 1 || rolloutSteps > 160 ||
                 !Between(exploration, .05, 4) || !Between(noiseProbability, 0, 1) || !Between(noiseAmplitude, 0, 4) ||
                 rounds == null || rounds.Length != State.RoundCount)
