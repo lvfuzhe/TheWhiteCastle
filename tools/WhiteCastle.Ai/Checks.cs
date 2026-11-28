@@ -36,6 +36,7 @@ static class Checks
         CheckOpeningDevelopment();
         CheckChainPayment();
         CheckActionRanking();
+        CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
         CheckTurnReview();
         CheckEvaluationFeatures();
@@ -719,6 +720,77 @@ static class Checks
         Require(simulation.GardenIncome(state.active) == 0,
             "A paid garden was credited after the last matching die was taken.");
         Console.WriteLine("PASS chain payments: activation costs, training fields, legal funding and turn planning.");
+    }
+
+    static void CheckCompleteChains()
+    {
+        var preset = Program.Current("strong-2p");
+        var weights = preset.ForRound(3);
+        var rules = Rules.NewGame(2,75);
+        var state = rules.State;
+        state.phase = Phase.Playing;
+        state.round = 3;
+        state.turn = 4;
+        state.active = state.order[0];
+        state.upcomingDice.Clear();
+        foreach (var player in state.players) player.actionCard = 301;
+        var current = rules.Current;
+        current.resources = new[]{5,5,2,4,0,0,0};
+        current.courtiers[0] = 1;
+        current.courtiers[1] = 2;
+        state.yards = new[]{15,12,2,15};
+        state.gardens = new[]{1,7,2,6,3,8};
+        state.rooms = new[]{103,102,105,203,201};
+        state.well = new[]{1,1};
+        var die = rules.Ends().First(die => !rules.IsLow(die));
+        die.value = state.spaces[6].value = 5;
+        var placement = new CastleMove($"place:{die.id}:6");
+        var scoring = new CastleHeuristics(rules,preset,2);
+        var replay = new CastleSimulation(2,preset);
+        var score = new Score();
+
+        int Play(IEnumerable<string> commands, bool complete)
+        {
+            replay.State.CopyFrom(state);
+            foreach (string id in commands)
+                Require(replay.TryApply(new CastleMove(id),out _),"Illegal chain step: "+id);
+            Require((replay.State.tasks.Count == 0) == complete,"Unexpected pending tasks in chain replay.");
+            replay.Score(state.active,score);
+            return score.total;
+        }
+
+        int ProjectedScore(bool thorough)
+        {
+            rules.ScorePlayer(state.active,score);
+            scoring.MoveValue(placement,out double estimate);
+            double adjustment = scoring.ContinuationAdjustment(placement,thorough);
+            return (int)Math.Round(score.total + estimate + adjustment/(weights.actionChain*weights.immediate));
+        }
+
+        string[] shortLine = {placement.Id,"principal:warrior","yard:2","garden:2","pay","garden:1","yard:3"};
+        string[] paidLine = {placement.Id,"principal:warrior","yard:2","garden:0","tile:4:0","climb:0:4",
+            "light:1","resource:0","resource:0","skip","yard:3"};
+        string before = Encode(state);
+        Require(Play(shortLine,complete:true) == 20 && Play(paidLine,complete:true) == 26 &&
+            ProjectedScore(thorough:false) == 20 && ProjectedScore(thorough:true) >= 26,
+            "The refinement missed the better 5-iron, 4-coin garden and courtier chain.");
+        var plan = shortLine.Append("confirm").Select(id => new CastleMove(id)).ToList();
+        scoring.ReviewFinalChain(plan);
+        Require(plan[0].Equals(placement) && plan[^1].Is("confirm") &&
+            Play(plan.Take(plan.Count-1).Select(move => move.Id),complete:true) >= 26 && Encode(state) == before,
+            "Final-turn review failed to carry a better settled chain into the actual plan.");
+
+        current.gardeners = new[]{1,2,3,4,-1};
+        current.courtiers[1] = 6;
+        current.resources[(int)Resource.Iron] = 6;
+        state.rooms = new[]{101,102,107,203,201};
+        state.yards[0] = 8;
+        string[] longLine = {placement.Id,"principal:warrior","yard:3","yard:2","garden:0","tile:3:0",
+            "climb:0:4","light:1","resource:1","resource:1","skip"};
+        Require(Play(longLine.Take(9),complete:false) == 49 && Play(longLine,complete:true) == 50 &&
+            ProjectedScore(thorough:true) >= 50,
+            "The refinement dropped a resource that scores after the old eight-step horizon.");
+        Console.WriteLine("PASS complete chains: +12 to +18 on the same placement, and final settlement past eight steps.");
     }
 
     static void CheckActionRanking()

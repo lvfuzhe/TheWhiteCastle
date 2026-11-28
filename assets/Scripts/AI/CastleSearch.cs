@@ -87,6 +87,7 @@ namespace WhiteCastle
                 EndsTurn, (simulation, choice, alternative) => choice.Is("confirm") && alternative.Is("trade") &&
                     turnPlan.CanDeferAtConfirmation(simulation, alternative, choice),
                 (simulation, rollout) => simulation.HasContinuation(rollout),
+                (simulation, move) => simulation.ContinuationAdjustment(move, thorough:false),
                 (simulation, move) => simulation.ContinuationAdjustment(move));
         }
 
@@ -162,6 +163,8 @@ namespace WhiteCastle
                             turnReview.Review(snapshot, plan, weights, seed, reviewDeadline, cancellation,
                                 finalPlacement || reviewWarriors, reviewWarriors);
                         }
+                        if (finalPlacement && Stopwatch.GetTimestamp() < deadline)
+                            snapshot.ReviewFinalChain(plan);
                     }
                     CompletedIterations = search.CompletedIterations;
                     return;
@@ -254,7 +257,9 @@ namespace WhiteCastle
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
         internal CastleMove PreferOpeningWellIncome(CastleMove move) => estimates.PreferOpeningWellIncome(move);
-        internal double ContinuationAdjustment(CastleMove move) => estimates.ContinuationAdjustment(move);
+        internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
+            estimates.ContinuationAdjustment(move, thorough);
+        internal void ReviewFinalChain(List<CastleMove> plan) => estimates.ReviewFinalChain(plan);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
     }

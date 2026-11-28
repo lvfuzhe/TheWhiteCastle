@@ -42,6 +42,7 @@ namespace PortableBoardAi
         private readonly Func<TState, TMove, TMove, bool> preferWhenClose;
         private readonly Func<TState, bool, bool> canRefine;
         private readonly Func<TState, TMove, double> refineMove;
+        private readonly Func<TState, TMove, double> refineRootMove;
         private readonly Dictionary<(int Scope, int Depth, object Position), int> transpositions =
             new Dictionary<(int Scope, int Depth, object Position), int>();
         private readonly double[] utilities;
@@ -60,7 +61,8 @@ namespace PortableBoardAi
             double noiseProbability = 0.10, double noiseAmplitude = 0.5,
             Func<TState, object> positionKey = null, Func<TMove, bool> endsTurn = null,
             Func<TState, TMove, TMove, bool> preferWhenClose = null,
-            Func<TState, bool, bool> canRefine = null, Func<TState, TMove, double> refineMove = null)
+            Func<TState, bool, bool> canRefine = null, Func<TState, TMove, double> refineMove = null,
+            Func<TState, TMove, double> refineRootMove = null)
         {
             if (createBuffer == null) throw new ArgumentNullException(nameof(createBuffer));
             if (playerCount < 2) throw new ArgumentOutOfRangeException(nameof(playerCount));
@@ -86,6 +88,7 @@ namespace PortableBoardAi
             this.preferWhenClose = preferWhenClose;
             this.canRefine = canRefine;
             this.refineMove = refineMove;
+            this.refineRootMove = refineRootMove;
             moves = new TMove[maxMoves];
             path = new int[checked(treeDepth + 1)];
             utilities = new double[playerCount];
@@ -285,11 +288,12 @@ namespace PortableBoardAi
             if (shortlisted == 0) return -1;
             int bestIndex = indices[0];
             if (limit == 1 || shortlisted == 1) return bestIndex;
+            var refine = !rollout && parent <= 0 && refineRootMove != null ? refineRootMove : refineMove;
             double bestValue = double.NegativeInfinity;
             for (int slot = 0; slot < shortlisted; slot++)
             {
                 int index = indices[slot];
-                double value = values[slot] + refineMove(simulation, moves[index]);
+                double value = values[slot] + refine(simulation, moves[index]);
                 if (value <= bestValue) continue;
                 bestValue = value;
                 bestIndex = index;

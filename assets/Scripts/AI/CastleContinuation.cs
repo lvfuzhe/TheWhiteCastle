@@ -10,11 +10,25 @@ namespace WhiteCastle
             const int FollowUpSteps = 2;
             const int InvestmentFollowUpSteps = 6;
             const int PaymentFollowUpSteps = 8;
+            const int SettlementDepth = 16, SettlementWidth = 4;
             readonly Rules probe;
             readonly CastleHeuristics scoring;
             readonly Score score = new Score();
             readonly List<Choice> options = new List<Choice>(32);
             readonly List<Choice> paymentOptions = new List<Choice>(32);
+            Route[] frontier, next;
+            readonly CastleMove[] bestMoves = new CastleMove[SettlementDepth];
+            int bestMoveCount;
+
+            sealed class Route
+            {
+                internal readonly State State;
+                internal readonly CastleMove[] Moves = new CastleMove[SettlementDepth];
+                internal bool Blocked;
+                internal double Rank;
+
+                internal Route(int players) => State = WhiteCastle.State.CreateBuffer(players);
+            }
 
             internal CastleContinuation(AiPreset preset, int count)
             {
@@ -22,7 +36,7 @@ namespace WhiteCastle
                 scoring = new CastleHeuristics(probe, preset, count);
             }
 
-            internal double Adjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights)
+            internal double Adjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights, bool thorough)
             {
                 var state = source.S;
                 if (weights.actionChain == 0) return PaymentAdjustment(state, move, weights);
@@ -41,11 +55,18 @@ namespace WhiteCastle
                 double initial = Material(seat,weights);
                 if (settle && rankDeployment)
                 {
-                    double penalty = ProjectPayment(state, move, weights, weights, out double settled);
+                    double cost = weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
+                    double settled = 0;
+                    bool blocked = false;
+                    bool completed = thorough && scoring.preset.Duel && scoring.preset.Omniscient &&
+                        TrySettleBranches(move, weights, cost, out settled, out blocked);
+                    double penalty = completed ? (blocked ? -cost : 0) :
+                        ProjectPayment(state, move, weights, weights, out settled);
                     Estimate(source, move, weights, out double gain, out double development);
                     double net = weights.immediate*(settled-initial-gain)-development;
                     double limit = (2+weights.inventoryUse*2)*weights.immediate;
-                    return penalty + weights.actionChain*Math.Max(-limit, Math.Min(limit, net));
+                    bool allowFullGain = completed && state.round == State.RoundCount;
+                    return penalty + weights.actionChain*Math.Max(-limit, allowFullGain ? net : Math.Min(limit, net));
                 }
                 probe.ApplySimulation(move.Id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
                 double immediate = settle ? 0 : Material(seat,weights);
@@ -144,6 +165,143 @@ namespace WhiteCastle
                 return -weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
             }
 
+            internal void ReviewFinalChain(State state, List<CastleMove> plan, AiRoundWeights weights)
+            {
+                if (plan.Count < 3 || !plan[plan.Count-1].Is("confirm")) return;
+                int placement = plan.FindIndex(move => move.Is("place"));
+                if (placement < 0) return;
+
+                probe.State.CopyFrom(state);
+                for (int index = 0; index < plan.Count-1; index++)
+                    probe.ApplySimulation(plan[index].Id, stopAtChance:false);
+                double original = Material(state.active,weights);
+
+                probe.State.CopyFrom(state);
+                for (int index = 0; index < placement; index++)
+                    probe.ApplySimulation(plan[index].Id, stopAtChance:false);
+                if (!TrySettleBranches(plan[placement],weights,weights.chainPaymentPenalty,out double settled,
+                    out _, retainMoves:true) || settled <= original) return;
+
+                var confirm = plan[plan.Count-1];
+                plan.RemoveRange(placement+1,plan.Count-placement-1);
+                for (int index = 0; index < bestMoveCount; index++) plan.Add(bestMoves[index]);
+                plan.Add(confirm);
+            }
+
+            bool TrySettleBranches(CastleMove move, AiRoundWeights weights, double penalty,
+                out double value, out bool blocked, bool retainMoves = false)
+            {
+                int seat = probe.State.active;
+                int players = probe.State.players.Length;
+                bestMoveCount = 0;
+                probe.ApplySimulation(move.Id, stopAtChance:false);
+                value = 0;
+                blocked = false;
+                if (probe.State.active != seat || probe.State.tasks.Count == 0)
+                {
+                    value = Material(seat,weights);
+                    return true;
+                }
+                if (frontier == null)
+                {
+                    frontier = new Route[SettlementWidth];
+                    next = new Route[SettlementWidth];
+                    for (int index = 0; index < SettlementWidth; index++)
+                    {
+                        frontier[index] = new Route(players);
+                        next[index] = new Route(players);
+                    }
+                }
+                double penaltyInMaterial = penalty/(weights.actionChain*weights.immediate);
+                double best = double.NegativeInfinity;
+                frontier[0].State.CopyFrom(probe.State);
+                frontier[0].Blocked = false;
+                int count = 1;
+                Span<int> candidates = stackalloc int[SettlementWidth];
+                Span<double> grades = stackalloc double[SettlementWidth];
+                for (int depth = 0; depth < SettlementDepth && count > 0; depth++)
+                {
+                    int nextCount = 0;
+                    for (int path = 0; path < count; path++)
+                    {
+                        var route = frontier[path];
+                        probe.State.CopyFrom(route.State);
+                        probe.FillTaskChoices(options,probe.State.tasks[0]);
+                        int selected = RankOptions(candidates,grades);
+                        for (int index = 0; index < selected; index++)
+                        {
+                            if (index > 0) probe.State.CopyFrom(route.State);
+                            var choice = new CastleMove(options[candidates[index]]);
+                            bool lostPayment = ResolveChoice(choice,out string exchange);
+                            bool routeBlocked = route.Blocked || lostPayment;
+                            if (exchange != null) choice = new CastleMove(exchange);
+                            probe.ApplySimulation(choice.Id, stopAtChance:false);
+                            double settled = Material(seat,weights);
+                            double rank = settled - (routeBlocked ? penaltyInMaterial : 0);
+                            if (probe.State.active != seat || probe.State.tasks.Count == 0)
+                            {
+                                if (rank > best)
+                                {
+                                    best = rank;
+                                    value = settled;
+                                    blocked = routeBlocked;
+                                    if (retainMoves)
+                                    {
+                                        Array.Copy(route.Moves,bestMoves,depth);
+                                        bestMoves[depth] = choice;
+                                        bestMoveCount = depth+1;
+                                    }
+                                }
+                                continue;
+                            }
+                            // Pending rewards guide pruning. Only settled material scores a completed route.
+                            rank += .65*scoring.Reward(probe.State.tasks[0],probe.Current);
+                            int slot = nextCount;
+                            if (nextCount == SettlementWidth)
+                            {
+                                slot = 0;
+                                for (int other = 1; other < nextCount; other++)
+                                    if (next[other].Rank < next[slot].Rank) slot = other;
+                                if (rank <= next[slot].Rank) continue;
+                            }
+                            else nextCount++;
+                            next[slot].State.CopyFrom(probe.State);
+                            next[slot].Blocked = routeBlocked;
+                            next[slot].Rank = rank;
+                            if (retainMoves)
+                            {
+                                Array.Copy(route.Moves,next[slot].Moves,depth);
+                                next[slot].Moves[depth] = choice;
+                            }
+                        }
+                    }
+                    (frontier,next) = (next,frontier);
+                    count = nextCount;
+                }
+                return !double.IsNegativeInfinity(best);
+            }
+
+            int RankOptions(Span<int> candidates, Span<double> grades)
+            {
+                int count = 0;
+                for (int index = 0; index < options.Count; index++)
+                {
+                    double grade = scoring.MoveValue(new CastleMove(options[index]));
+                    int slot = Math.Min(count,candidates.Length-1);
+                    if (count == candidates.Length && grade <= grades[slot]) continue;
+                    while (slot > 0 && grade > grades[slot-1])
+                    {
+                        grades[slot] = grades[slot-1];
+                        candidates[slot] = candidates[slot-1];
+                        slot--;
+                    }
+                    grades[slot] = grade;
+                    candidates[slot] = index;
+                    count = Math.Min(count+1,candidates.Length);
+                }
+                return count;
+            }
+
             bool LosesPayment(State state, CastleMove move, int preferredResource,
                 AiRoundWeights materialWeights, out bool flexible, out double value)
             {
@@ -160,15 +318,7 @@ namespace WhiteCastle
                     probe.FillTaskChoices(options, task);
                     if (options.Count == 0) break;
                     var choice = BestChoice(preferredResource, ref flexible);
-                    Effect skipped = null;
-                    if (choice.Is("skip-effect"))
-                    {
-                        skipped = task.children[choice.First];
-                        if (task.kind == "round-gardens") skipped = Gardens[probe.State.gardens[skipped.arg]-1];
-                    }
-                    else if (choice.Is("skip")) skipped = task;
-                    string exchange = null;
-                    if (skipped != null && PaymentBlocked(skipped, out exchange))
+                    if (ResolveChoice(choice,out string exchange))
                     {
                         blocked = true;
                         if (materialWeights == null) return true;
@@ -177,6 +327,17 @@ namespace WhiteCastle
                 }
                 if (materialWeights != null) value = Material(seat, materialWeights);
                 return blocked;
+            }
+
+            bool ResolveChoice(CastleMove choice, out string exchange)
+            {
+                exchange = null;
+                var task = probe.State.tasks[0];
+                if (choice.Is("skip")) return PaymentBlocked(task,out exchange);
+                if (!choice.Is("skip-effect")) return false;
+                var skipped = task.children[choice.First];
+                if (task.kind == "round-gardens") skipped = Gardens[probe.State.gardens[skipped.arg]-1];
+                return PaymentBlocked(skipped,out exchange);
             }
 
             CastleMove BestChoice(int preferredResource, ref bool flexible)

@@ -249,11 +249,19 @@ namespace WhiteCastle
             return S.tasks.Count > 1 && S.tasks[0].kind == "gain" && S.tasks[0].arg == (int)Resource.Any;
         }
 
-        internal double ContinuationAdjustment(CastleMove move)
+        internal double ContinuationAdjustment(CastleMove move, bool thorough = true)
         {
             continuation ??= new CastleContinuation(preset, S.players.Length);
             var weights = preset.ForRound(S.round);
-            return continuation.Adjustment(this, move, weights);
+            return continuation.Adjustment(this, move, weights, thorough);
+        }
+
+        internal void ReviewFinalChain(List<CastleMove> plan)
+        {
+            var weights = preset.ForRound(S.round);
+            if (weights.actionChain == 0 || weights.deployment == 0 || weights.inventoryUse == 0) return;
+            continuation ??= new CastleContinuation(preset, S.players.Length);
+            continuation.ReviewFinalChain(S,plan,weights);
         }
 
         static int PendingSealOverflow(Player player, Effect task) =>
