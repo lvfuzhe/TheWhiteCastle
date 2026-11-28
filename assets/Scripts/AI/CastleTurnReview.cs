@@ -7,7 +7,7 @@ namespace WhiteCastle
 {
     internal sealed class CastleTurnReview
     {
-        const int PathsPerPlacement = 4, FollowUpSteps = 6, AlternativeCount = 2, ReplySamples = 8;
+        const int PathsPerPlacement = 4, FollowUpSteps = 6, FinalFollowUpSteps = 10, AlternativeCount = 2, ReplySamples = 8;
         readonly CastleSimulation probe;
         readonly CastlePositionKeys keys;
         readonly AiPreset preset;
@@ -38,10 +38,10 @@ namespace WhiteCastle
         }
 
         internal void Review(CastleSimulation root, List<CastleMove> plan, AiRoundWeights weights, int seed,
-            long deadline, CancellationToken cancellation)
+            long deadline, CancellationToken cancellation, bool endgame = false, bool requireWarriorUpgrade = false)
         {
             int placement = plan.FindIndex(move=>move.Is("place"));
-            if (placement < 0 || plan[placement].Second != 7 || Expired(deadline,cancellation)) return;
+            if (placement < 0 || (!endgame && plan[placement].Second != 7) || Expired(deadline,cancellation)) return;
             int seat = root.PlayerToMove;
             probe.CopyFrom(root);
             Line original = null;
@@ -57,7 +57,9 @@ namespace WhiteCastle
                 }
             }
             if (original == null) return;
-            var candidates = FindTurns(root.State, false, AlternativeCount, weights.gardenIncome, deadline, cancellation);
+            int trainingRequired = requireWarriorUpgrade ? TrainingValue(original.State.players[seat])+1 : 0;
+            var candidates = FindTurns(root.State, endgame, AlternativeCount, weights.gardenIncome,
+                deadline, cancellation, endgame, trainingRequired);
             if (candidates.Count == 0) return;
 
             var reference = weights.reviewNextTurn ? NextTurn(original,seat,deadline,cancellation) : original;
@@ -67,7 +69,7 @@ namespace WhiteCastle
             foreach (var candidate in candidates)
             {
                 var continuation = weights.reviewNextTurn ? NextTurn(candidate,seat,deadline,cancellation) : candidate;
-                if (continuation == null || continuation.Value - reference.Value < weights.turnReviewMinGain) continue;
+                if (continuation == null || continuation.Value - reference.Value < (endgame ? 1 : weights.turnReviewMinGain)) continue;
                 if (TryCompareReplies(reference.State,continuation.State,seat,seed,deadline,cancellation,out double advantage)
                     && advantage > bestAdvantage)
                 {
@@ -83,7 +85,7 @@ namespace WhiteCastle
         }
 
         List<Line> FindTurns(State start, bool includeWell, int limit, double gardenWeight,
-            long deadline, CancellationToken cancellation)
+            long deadline, CancellationToken cancellation, bool endgame = false, int trainingRequired = 0)
         {
             probe.State.CopyFrom(start);
             int moveCount = probe.WriteMoves(hints);
@@ -96,13 +98,14 @@ namespace WhiteCastle
             foreach (var placement in placements)
             {
                 if (Expired(deadline,cancellation)) break;
-                var complete = FindTurn(start,placement,gardenWeight,deadline,cancellation);
+                var complete = FindTurn(start,placement,gardenWeight,deadline,cancellation,endgame,trainingRequired);
                 if (complete != null) KeepBest(best,complete,limit);
             }
             return best;
         }
 
-        Line FindTurn(State start, CastleMove placement, double gardenWeight, long deadline, CancellationToken cancellation)
+        Line FindTurn(State start, CastleMove placement, double gardenWeight, long deadline,
+            CancellationToken cancellation, bool endgame, int trainingRequired)
         {
             probe.State.CopyFrom(start);
             probe.Apply(placement);
@@ -110,7 +113,8 @@ namespace WhiteCastle
             var next = new List<Line>(PathsPerPlacement);
             var seen = new HashSet<CastlePosition>();
             Line complete = null;
-            for (int depth = 0; depth <= FollowUpSteps && paths.Count > 0; depth++)
+            int followUpSteps = endgame ? FinalFollowUpSteps : FollowUpSteps;
+            for (int depth = 0; depth <= followUpSteps && paths.Count > 0; depth++)
             {
                 foreach (var path in paths)
                 {
@@ -120,20 +124,22 @@ namespace WhiteCastle
                     {
                         if (Expired(deadline,cancellation)) return null;
                         var move = moves[index];
-                        if (move.Is("trade")) continue;
+                        if (move.Is("trade") && !endgame) continue;
                         probe.State.CopyFrom(path.State);
                         if (move.Is("confirm"))
                         {
+                            if (trainingRequired > 0 && TrainingValue(probe.State.players[start.active]) < trainingRequired)
+                                continue;
                             double value = TurnValue(start.active,gardenWeight);
                             if (complete != null && complete.Value >= value) continue;
                             probe.Apply(move);
                             complete = Extend(path,move,value);
                         }
-                        else if (depth < FollowUpSteps)
+                        else if (depth < followUpSteps)
                         {
                             probe.Apply(move);
                             if (!seen.Add(keys.Read(probe.State,includeHidden:true))) continue;
-                            double value = TurnValue(start.active,gardenWeight) + Hint();
+                            double value = TurnValue(start.active,gardenWeight) + Hint(endgame);
                             if (next.Count < PathsPerPlacement || value > next[next.Count-1].Value)
                                 KeepBest(next,Extend(path,move,value),PathsPerPlacement);
                         }
@@ -146,7 +152,14 @@ namespace WhiteCastle
             return complete;
         }
 
-        double Hint()
+        static int TrainingValue(Player player)
+        {
+            int value = 0;
+            foreach (int yard in player.warriors) value += Math.Max(0,yard);
+            return value;
+        }
+
+        double Hint(bool endgame)
         {
             if (probe.State.tasks.Count == 0) return 0;
             int count = probe.WriteMoves(hints);
@@ -154,7 +167,7 @@ namespace WhiteCastle
             for (int index = 0; index < count; index++)
                 if (!hints[index].Is("trade"))
                     best = Math.Max(best,probe.MoveValue(hints[index]));
-            return .35*Math.Min(4,best);
+            return endgame ? .7*Math.Min(6,best) : .35*Math.Min(4,best);
         }
 
         Line Extend(Line path, CastleMove move, double value)

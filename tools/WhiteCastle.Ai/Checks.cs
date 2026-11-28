@@ -35,6 +35,7 @@ static class Checks
         CheckOpeningDevelopment();
         CheckChainPayment();
         CheckActionRanking();
+        CheckLanternPlacementAndFinalWarriors();
         CheckTurnReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -736,6 +737,70 @@ static class Checks
         Require(Rank(whiteScroll) == simulation.MoveValue(whiteScroll),
             "A white scroll gained an independent deployment bonus.");
         Console.WriteLine("PASS action ranking: current strong duel preset, 3/5-iron chains, gardens and resource actions.");
+    }
+
+    static void CheckLanternPlacementAndFinalWarriors()
+    {
+        var rules = Rules.NewGame(2,75);
+        var state = rules.State;
+        state.phase = Phase.Playing;
+        state.round = State.RoundCount;
+        foreach (var seat in state.players) seat.actionCard = 301;
+        var player = rules.Current;
+        Array.Clear(player.resources,0,player.resources.Length);
+        player.courtiers[0] = 1;
+        player.courtiers[1] = 2;
+        player.resources[(int)Resource.Iron] = 4;
+        state.yards[0] = 9;
+        state.yards[1] = state.yards[2] = state.yards[3] = 15;
+        foreach (var die in state.bridge.Where(die => die.color == 0)) die.value = 5;
+        var left = rules.Ends().First(die => die.color == 0 && rules.IsLow(die));
+        var right = rules.Ends().First(die => die.color == 0 && !rules.IsLow(die));
+        player.lantern.Add(Catalog.Gain(Resource.Iron));
+        var preset = Program.Current("strong-2p");
+        var scoring = new CastleHeuristics(rules,preset,2);
+        string unchanged = Encode(state);
+        scoring.MoveValue(new CastleMove($"place:{left.id}:6"), out double leftGain);
+        scoring.MoveValue(new CastleMove($"place:{right.id}:6"), out double rightGain);
+        Require(leftGain-rightGain > 2 && Encode(state) == unchanged,
+            "The left die was credited for iron without using it to unlock the 5-iron field.");
+
+        state.active = state.order[0];
+        player = rules.Current;
+        player.resources[(int)Resource.Iron] = 5;
+        state.placed = true;
+        state.tasks.Add(Catalog.Do("warrior"));
+        var warrior = new CastleMove("yard:2");
+        state.turn = 2;
+        scoring.MoveValue(warrior, out double beforeLast);
+        state.turn = 4;
+        scoring.MoveValue(warrior, out double last);
+        Require(Math.Abs(last-beforeLast-(5*.64-1)) < 1e-9,
+            "The last move valued five unused iron above the one point it actually scores.");
+
+        state.active = state.order[1];
+        state.turn = 5;
+        state.placed = false;
+        state.tasks.Clear();
+        state.well = new[]{2,2};
+        player = rules.Current;
+        Array.Clear(player.resources,0,player.resources.Length);
+        player.resources[(int)Resource.Iron] = 4;
+        player.courtiers[0] = 1;
+        player.courtiers[1] = 2;
+        player.lantern.Add(Catalog.Gain(Resource.Iron));
+        var simulation = new CastleSimulation(2,preset);
+        simulation.State.CopyFrom(state);
+        var plan = new List<CastleMove> { new CastleMove($"place:{right.id}:7"), new CastleMove("confirm") };
+        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
+        review.Review(simulation,plan,preset.ForRound(state.round),75,long.MaxValue,default,endgame:true);
+        Require(plan.Any(move => move.Is("yard") && move.First >= 2) &&
+            rules.IsLow(state.bridge.Find(die => die.id == plan[0].First)),
+            "The final placement review missed the lantern-funded 5-iron deployment.");
+        foreach (var move in plan)
+            Require(simulation.TryApply(move,out _),"The final placement review returned an illegal move.");
+        Require(simulation.IsTerminal,"The final placement review returned an incomplete turn.");
+        Console.WriteLine("PASS lantern placement and final warriors: funded 5-iron route and exact leftover score.");
     }
 
     static void CheckEconomyOutlook()

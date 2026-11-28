@@ -254,6 +254,8 @@ namespace WhiteCastle
             double Material(int seat, AiRoundWeights weights)
             {
                 probe.ScorePlayer(seat, score);
+                if (weights.inventoryUse > 0 && weights.chainPaymentPenalty > 0 && scoring.IsLastPlacement(seat))
+                    return score.total;
                 var player = probe.State.players[seat];
                 double value = score.total - score.resources;
                 for (int index = 0; index <= (int)Resource.Seal; index++)

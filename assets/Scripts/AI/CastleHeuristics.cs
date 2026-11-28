@@ -129,7 +129,7 @@ namespace WhiteCastle
                 {
                     int castle = Count(p.courtiers,1);
                     gain += (1+weights.warrior*(1-weights.warriorPotential))*castle*(yard == 2 ? 2 : 1) -
-                        Rules.YardCost(yard)*Unit(p,Resource.Iron);
+                        WarriorIronCost(p,Rules.YardCost(yard),weights);
                     opportunity = (1-weights.warriorPotential)*.4*(3-S.round)*(yard+1);
                     if (weights.warriorPotential > 0)
                         strategic = weights.warriorPotential*WarriorOutlookChange(p, yard:yard);
@@ -179,26 +179,39 @@ namespace WhiteCastle
         {
             bool left = rules.IsLow(die);
             double deployment = preset.ForRound(S.round).deployment;
-            double gain = coins*Unit(player,Resource.Coin) + PlacementDestination(player,die,space,coins,left,deployment);
-            if (left) gain += Lantern(player);
-            return gain;
+            double coinGain = coins*Unit(player,Resource.Coin);
+            if (deployment == 0)
+                return coinGain + Destination(player,die.color,space.id,coins,left) + (left ? Lantern(player) : 0);
+
+            double original = deployment < 1
+                ? Destination(player,die.color,space.id,coins,left) + (left ? Lantern(player) : 0) : 0;
+            var stock = player.resources.AsSpan(0,(int)Resource.Seal+1);
+            Span<int> previous = stackalloc int[stock.Length];
+            stock.CopyTo(previous);
+            try
+            {
+                stock[(int)Resource.Coin] += coins;
+                double lantern = 0;
+                if (left)
+                    foreach (var effect in player.lantern)
+                    {
+                        if (effect.kind == "gain" && effect.arg <= (int)Resource.Seal)
+                        {
+                            var resource = (Resource)effect.arg;
+                            int amount = Math.Min(effect.amount,Rules.ResourceLimit(resource)-stock[effect.arg]);
+                            lantern += InventoryReward(player,resource,amount,stock[effect.arg]);
+                            stock[effect.arg] += amount;
+                        }
+                        else lantern += Reward(effect,player);
+                    }
+                return coinGain + (1-deployment)*original + deployment*(lantern+Destination(player,die.color,space.id));
+            }
+            finally { previous.CopyTo(stock); }
         }
 
         double PlacementGardenValue(Player player, Die die, int coins, AiRoundWeights weights) =>
             weights.inventoryUse > 0 && weights.gardenIncome > 0
                 ? weights.inventoryUse*weights.gardenIncome*GardenPickChange(player,die.color,coins,rules.IsLow(die)) : 0;
-
-        double PlacementDestination(Player player, Die die, Space space, int coins, bool left, double deployment)
-        {
-            if (space.id == 7 || deployment == 0 || coins == 0)
-                return Destination(player,die.color,space.id,coins,left);
-
-            double original = deployment < 1 ? Destination(player,die.color,space.id) : 0;
-            int cash = player.Get(Resource.Coin);
-            player.resources[(int)Resource.Coin] = Math.Max(0,cash+coins);
-            try { return (1-deployment)*original + deployment*Destination(player,die.color,space.id); }
-            finally { player.resources[(int)Resource.Coin] = cash; }
-        }
 
         internal bool HasContinuation(bool rollout)
         {
@@ -610,7 +623,7 @@ namespace WhiteCastle
                     if (yard == 2) reward += Reward(Yards[S.yards[tile == 2 ? 3 : 2]],player,false);
                     if (yard == 0 && weights.openingCheapWarriorCost > 0)
                         reward -= weights.openingCheapWarriorCost*CheapWarriorCost(CheapWarriors(player));
-                    best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-cost*Unit(player,Resource.Iron));
+                    best = Math.Max(best,reward+(yard == 2 ? 2 : 1)*promotions-WarriorIronCost(player,cost,weights));
                 }
                 return best;
             }
@@ -656,6 +669,14 @@ namespace WhiteCastle
             double value = 0;
             foreach (var effect in p.lantern) value += Reward(effect,p,deployment);
             return value;
+        }
+
+        double WarriorIronCost(Player player, int cost, AiRoundWeights weights)
+        {
+            int stock = player.Get(Resource.Iron);
+            if (weights.inventoryUse > 0 && ReferenceEquals(player,rules.Current) && IsLastPlacement(S.active))
+                return Rules.BasicResourcePoints(stock) - Rules.BasicResourcePoints(stock-cost);
+            return cost*Unit(Resource.Iron,stock);
         }
         double WellValue(Player player, int coins = 0, bool left = false, int sealsSpent = 0)
         {

@@ -788,6 +788,7 @@ namespace WhiteCastle
             return result.OrderByDescending(x=>x.total).ThenBy(x=>Array.IndexOf(s.order,x.player)).ToArray();
         }
         public static int InfluencePoints(int influence) => influence < 6 ? 0 : influence < 11 ? 3 : influence < 15 ? 6 : influence-5;
+        internal static int BasicResourcePoints(int amount) => amount == 7 ? 2 : amount >= 3 ? 1 : 0;
         static readonly int[] CastlePoints = { 1,3,6,10 };
         internal static int CourtierPoints(int room) => room < 0 ? 0 : CastlePoints[Floor(room)];
 
@@ -798,7 +799,7 @@ namespace WhiteCastle
             score.resources=(p.Get(Resource.Coin)+p.Get(Resource.Seal))/5;
             score.influence=InfluencePoints(p.Get(Resource.Influence));
             score.castle=score.garden=score.warrior=0;
-            for(int r=0;r<3;r++) score.resources+=p.resources[r]==7?2:p.resources[r]>=3?1:0;
+            for(int r=0;r<3;r++) score.resources+=BasicResourcePoints(p.resources[r]);
             int promotions=0;
             foreach(int room in p.courtiers)
             {

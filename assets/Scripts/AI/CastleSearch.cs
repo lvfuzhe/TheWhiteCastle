@@ -75,7 +75,8 @@ namespace WhiteCastle
             snapshot = new CastleSimulation(players, this.preset);
             planningRoot = new CastleSimulation(players, this.preset);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
-            if (Array.Exists(this.preset.rounds, weights => weights.turnReviewMinGain > 0))
+            if (Array.Exists(this.preset.rounds, weights => weights.turnReviewMinGain > 0) ||
+                this.preset.Duel && this.preset.Omniscient && this.preset.ForRound(State.RoundCount).chainPaymentPenalty > 0)
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
@@ -129,9 +130,12 @@ namespace WhiteCastle
             int time = milliseconds ?? preset.milliseconds;
             int visits = iterations ?? preset.iterations;
             var weights = preset.ForRound(snapshot.State.round);
-            bool canReview = turnReview != null && weights.turnReviewMinGain > 0 && visits > 0 &&
+            bool reviewEndgame = preset.Duel && preset.Omniscient && weights.chainPaymentPenalty > 0;
+            bool finalPlacement = reviewEndgame && snapshot.IsLastPlacement;
+            bool reviewWarriors = reviewEndgame && snapshot.CanReviewWarriorDeployment;
+            bool canReview = turnReview != null && (weights.turnReviewMinGain > 0 || finalPlacement || reviewWarriors) && visits > 0 &&
                 snapshot.State.phase == Phase.Playing && !snapshot.State.placed && snapshot.State.tasks.Count == 0;
-            int reviewTime = canReview ? Math.Min(100, time/10) : 0;
+            int reviewTime = canReview ? Math.Min(finalPlacement || reviewWarriors ? 160 : 100, time/10) : 0;
             long deadline = canReview && time > 0
                 ? Stopwatch.GetTimestamp() + (long)(time * (Stopwatch.Frequency/1000.0)) : long.MaxValue;
             CompletedIterations = 0;
@@ -152,7 +156,8 @@ namespace WhiteCastle
                         {
                             long reviewDeadline = time == 0 ? deadline : Math.Min(deadline,
                                 Stopwatch.GetTimestamp() + (long)(reviewTime * (Stopwatch.Frequency/1000.0)));
-                            turnReview.Review(snapshot, plan, weights, seed, reviewDeadline, cancellation);
+                            turnReview.Review(snapshot, plan, weights, seed, reviewDeadline, cancellation,
+                                finalPlacement || reviewWarriors, reviewWarriors);
                         }
                     }
                     CompletedIterations = search.CompletedIterations;
@@ -176,6 +181,8 @@ namespace WhiteCastle
         public int PlayerToMove => State.active;
         public bool IsTerminal => State.phase == Phase.Finished;
         public bool IsChance => rules.PendingChance;
+        internal bool IsLastPlacement => estimates.IsLastPlacement(PlayerToMove);
+        internal bool CanReviewWarriorDeployment => estimates.CanReviewWarriorDeployment();
 
         internal CastleSimulation(int count, AiPreset preset)
         {
