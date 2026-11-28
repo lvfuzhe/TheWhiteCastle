@@ -30,6 +30,7 @@ static class Checks
         CheckExchangeDeferral();
         CheckSealRetention();
         CheckWellRewards();
+        CheckOpeningWellIncome();
         CheckDeploymentRewards();
         CheckEconomyOutlook();
         CheckOpeningDevelopment();
@@ -530,6 +531,45 @@ static class Checks
             state.players[seat].Get(Resource.Coin) == coins + left.value,
             "The search must still be able to recover a seal through an exchange.");
         Console.WriteLine("PASS well rewards: caps, shared inventory space, lantern order and legal seal exchange.");
+    }
+
+    static void CheckOpeningWellIncome()
+    {
+        const int seed = 1560813519;
+        var rules = Rules.NewGame(2,seed);
+        var opening = new[]{"draft:1","confirm","draft:2","confirm","place:2:0","card-row:2","skip","confirm"};
+        foreach (var id in opening) rules.Apply(id);
+        int seat = rules.State.active;
+        int decisionSeed = unchecked(seed*397 + opening.Length*7919 + seat);
+        var preset = Program.Current("strong-2p");
+        var search = new CastleSearch(preset,2);
+        search.Capture(rules.State);
+        var plan = new List<CastleMove>();
+        search.PlanTurn(decisionSeed,plan,iterations:256,milliseconds:0);
+        Require(plan[0].Id == "place:8:7" && plan[0].ActionIndex >= 0 && plan[^1].Is("confirm"),
+            "The opening replay still took a 1 at the well with a better 6 available.");
+        Require(search.TryFindMove(decisionSeed,out var selected,iterations:256,milliseconds:0) && selected.Equals(plan[0]),
+            "The single move API and the turn plan disagreed on the preferred opening well die.");
+        var position = rules.State.Copy();
+        int coins = rules.Current.Get(Resource.Coin);
+        foreach (var move in plan) rules.Apply(move.Id);
+        Require(rules.State.players[seat].Get(Resource.Coin) >= coins+5,
+            "The replacement well plan did not collect the placement coins.");
+
+        var scoring = new CastleSimulation(2,preset);
+        var one = new CastleMove("place:3:7");
+        scoring.State.CopyFrom(position);
+        scoring.State.players[seat].lantern.Add(Catalog.Gain(Resource.Point,5));
+        Require(scoring.PreferOpeningWellIncome(one).Equals(one),
+            "An opening 6 overrode a more valuable lantern.");
+        scoring.State.CopyFrom(position);
+        foreach (var die in scoring.State.bridge)
+            if (die.value == 6) die.value = 5;
+        Require(scoring.PreferOpeningWellIncome(one).Equals(one),"The well review invented an unavailable 6.");
+        scoring.State.CopyFrom(position);
+        scoring.State.round = 2;
+        Require(scoring.PreferOpeningWellIncome(one).Equals(one),"The opening well review ran in round two.");
+        Console.WriteLine("PASS opening well: replay, legal planned settlement, valuable lantern and unavailable six.");
     }
 
     static void CheckDeploymentRewards()

@@ -213,6 +213,30 @@ namespace WhiteCastle
             weights.inventoryUse > 0 && weights.gardenIncome > 0
                 ? weights.inventoryUse*weights.gardenIncome*GardenPickChange(player,die.color,coins,rules.IsLow(die)) : 0;
 
+        internal CastleMove PreferOpeningWellIncome(CastleMove move)
+        {
+            if (S.round != 1 || !move.Is("place") || move.Second != 7 ||
+                !preset.Duel || !preset.Omniscient || preset.ForRound(1).openingGarden == 0) return move;
+            var die = S.bridge.Find(value => value.id == move.First);
+            if (die.value != 1) return move;
+
+            var well = S.spaces[7];
+            var player = rules.Current;
+            double best = PlacementGain(player,die,well,rules.Difference(die,well));
+            foreach (var candidate in rules.Ends())
+            {
+                if (candidate.value != 6 || !rules.CanPlace(candidate,well)) continue;
+                double gain = PlacementGain(player,candidate,well,rules.Difference(candidate,well));
+                if (gain <= best) continue;
+                best = gain;
+                move = new CastleMove(new Choice($"place:{candidate.id}:7","",target:7)
+                {
+                    bridgeEndpoint = 2*candidate.color + (rules.IsLow(candidate) ? 0 : 1)
+                });
+            }
+            return move;
+        }
+
         internal bool HasContinuation(bool rollout)
         {
             var weights = preset.ForRound(S.round);

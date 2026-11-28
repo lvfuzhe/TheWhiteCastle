@@ -65,6 +65,8 @@ namespace WhiteCastle
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
+        static readonly Func<CastleSimulation,CastleMove,CastleMove> ReviewPlacement =
+            (simulation, move) => simulation.PreferOpeningWellIncome(move);
 
         public CastleSearch(AiPreset preset, int players) : this(preset, players, true) { }
 
@@ -100,6 +102,7 @@ namespace WhiteCastle
         {
             bool found = search.TryFindMove(snapshot, iterations ?? preset.iterations, seed, out move,
                 !preset.Omniscient, milliseconds ?? preset.milliseconds, cancellation);
+            if (found) move = snapshot.PreferOpeningWellIncome(move);
             CompletedIterations = search.CompletedIterations;
             return found;
         }
@@ -150,7 +153,7 @@ namespace WhiteCastle
                     if (search.TryFindMove(planningRoot, visits, seed, out var first,
                         !preset.Omniscient, time - reviewTime, cancellation))
                     {
-                        search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
+                        search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation, ReviewPlacement);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
                         if (canReview && (reviewTime > 0 || time == 0))
                         {
@@ -250,6 +253,7 @@ namespace WhiteCastle
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
+        internal CastleMove PreferOpeningWellIncome(CastleMove move) => estimates.PreferOpeningWellIncome(move);
         internal double ContinuationAdjustment(CastleMove move) => estimates.ContinuationAdjustment(move);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
