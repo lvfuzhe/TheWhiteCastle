@@ -30,15 +30,38 @@ namespace WhiteCastle
 
         internal CastlePosition Read(State state, bool includeHidden) => Read(state,includeHidden,-1);
 
-        internal CastlePosition ReadPromotionBoard(State state)
+        internal CastlePosition ReadFinalReplyBoard(State state, int responder)
         {
+            // This key is scoped to one penultimate hand. The responder's inventory and the
+            // fixed parts of the board stay the same. The previous player's score is ranked separately.
             fields.Clear();
+            int blocked = 0;
+            foreach (var space in state.spaces)
+                if (space.id != 7 && (space.owner < 0 || space.owner == responder) && space.dice.Count > 0)
+                    blocked |= 1 << space.id;
+            fields.Add(blocked);
+
+            for (int color = 0; color < 3; color++)
+            {
+                int lowest = 7, highest = 0, count = 0;
+                foreach (var die in state.bridge)
+                {
+                    if (die.color != color) continue;
+                    lowest = Math.Min(lowest,die.value);
+                    highest = Math.Max(highest,die.value);
+                    count++;
+                }
+                bool right = count == 1 && state.SingleBridgeDieOnRight(color);
+                fields.Add(count == 0 || right ? 0 : lowest);
+                fields.Add(count >= 2 || right ? highest : 0);
+            }
             Add(state.rooms);
             Add(state.stewardDeck);
             Add(state.diplomatDeck);
-            Add(state.favorOwners);
-            Add(state.favorPieces);
-            Add(state.daimyoArrivals);
+            int occupiedFavors = 0;
+            for (int slot = 0; slot < state.favorOwners.Length; slot++)
+                if (state.favorOwners[slot] >= 0) occupiedFavors |= 1 << slot;
+            fields.Add(occupiedFavors);
             return new CastlePosition(fields);
         }
 

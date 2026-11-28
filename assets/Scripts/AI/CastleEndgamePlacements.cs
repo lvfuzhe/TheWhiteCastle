@@ -42,9 +42,9 @@ namespace WhiteCastle
                     return;
                 }
 
-                var placements = new Dictionary<(string Placement, CastlePosition PromotionBoard), PlacementLine>();
-                CollectPlacements(0,actor,string.Empty,new HashSet<CastlePosition>(),new List<CastleMove>(),placements);
-                var candidates = new List<PlacementLine>(placements.Values);
+                var replies = new Dictionary<CastlePosition, PlacementLine>();
+                CollectReplyBoards(0,actor,new HashSet<CastlePosition>(),new List<CastleMove>(),replies);
+                var candidates = new List<PlacementLine>(replies.Values);
                 candidates.Sort((left,right) => right.Score.CompareTo(left.Score));
                 int best = int.MinValue;
                 int bestMargin = 0;
@@ -76,8 +76,8 @@ namespace WhiteCastle
             finally { Array.Clear(exactTable,0,exactTable.Length); }
         }
 
-        void CollectPlacements(int index, int actor, string placement, HashSet<CastlePosition> seen, List<CastleMove> prefix,
-            Dictionary<(string Placement, CastlePosition PromotionBoard), PlacementLine> placements)
+        void CollectReplyBoards(int index, int actor, HashSet<CastlePosition> seen, List<CastleMove> prefix,
+            Dictionary<CastlePosition, PlacementLine> replies)
         {
             cancellation.ThrowIfCancellationRequested();
             Nodes++;
@@ -92,22 +92,22 @@ namespace WhiteCastle
                 prefix.Add(move);
                 if (move.Is("confirm"))
                 {
-                    // The die placement and the board left by promotions determine the reply's options.
-                    // Within that group, only the actor's points and heron can improve the result.
-                    var key = (placement,keys.ReadPromotionBoard(state));
+                    // Confirmation hands off the board and resets the personal domain bonus mask.
+                    // Among identical reply boards, only the actor's points and heron improve the result.
+                    var key = keys.ReadFinalReplyBoard(state,1-actor);
                     int score = SettledScore(level.Rules,actor);
-                    if (!placements.TryGetValue(key,out var previous) || score > previous.Score)
+                    if (!replies.TryGetValue(key,out var previous) || score > previous.Score)
                     {
                         next.Rules.State.CopyFrom(state);
                         next.Rules.ApplySimulation(move.Id,stopAtChance:false);
-                        placements[key] = new PlacementLine(score,next.Rules.State.Copy(),new List<CastleMove>(prefix));
+                        replies[key] = new PlacementLine(score,next.Rules.State.Copy(),new List<CastleMove>(prefix));
                     }
                 }
                 else
                 {
                     next.Rules.State.CopyFrom(state);
                     next.Rules.ApplySimulation(move.Id,stopAtChance:false);
-                    CollectPlacements(index+1,actor,move.Is("place") ? move.Id : placement,seen,prefix,placements);
+                    CollectReplyBoards(index+1,actor,seen,prefix,replies);
                 }
                 prefix.RemoveAt(prefix.Count-1);
             }

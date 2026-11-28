@@ -1213,6 +1213,22 @@ static class Checks
             Array.Clear(player.resources,0,player.resources.Length);
             player.lantern.Clear();
         }
+        var boardKeys = new CastlePositionKeys();
+        var wellBoard = fifth.Copy();
+        var taken = wellBoard.bridge[0];
+        wellBoard.bridge.RemoveAt(0);
+        wellBoard.spaces[7].dice.Add(taken);
+        var personalBoard = wellBoard.Copy();
+        personalBoard.spaces[8+3*fifth.active+taken.color].dice.Add(personalBoard.spaces[7].dice[^1]);
+        personalBoard.spaces[7].dice.RemoveAt(personalBoard.spaces[7].dice.Count-1);
+        var sharedBoard = wellBoard.Copy();
+        sharedBoard.spaces.First(space=>space.id<7 && space.dice.Count==0).dice.Add(sharedBoard.spaces[7].dice[^1]);
+        sharedBoard.spaces[7].dice.RemoveAt(sharedBoard.spaces[7].dice.Count-1);
+        int responder = 1-fifth.active;
+        var wellKey = boardKeys.ReadFinalReplyBoard(wellBoard,responder);
+        Require(wellKey.Equals(boardKeys.ReadFinalReplyBoard(personalBoard,responder)) &&
+            !wellKey.Equals(boardKeys.ReadFinalReplyBoard(sharedBoard,responder)),
+            "Reply boards must merge well and private occupancy but preserve blocked public spaces.");
         normal.Capture(fifth);
         normal.PlanTurn(42,plan,iterations:0,milliseconds:1);
         var fifthResult = new Rules(fifth.Copy());
