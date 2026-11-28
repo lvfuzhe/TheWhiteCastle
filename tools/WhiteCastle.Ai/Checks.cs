@@ -43,6 +43,7 @@ static class Checks
         CheckLanternPlacementAndFinalWarriors();
         CheckTurnReview();
         CheckResourcePreparation();
+        CheckDevelopmentPreparation();
         CheckTrainingReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
@@ -1243,6 +1244,12 @@ static class Checks
         var well = new CastleMove("place:6:7");
         var confirm = new CastleMove("confirm");
         var plan = new List<CastleMove> {well,confirm};
+        var opening = new List<CastleMove>(plan);
+        Require(!review.ReviewDevelopment(root,opening,preset.ForRound(1),decisionSeed,0,default) &&
+            opening.SequenceEqual(plan),"Expired opening review changed the plan.");
+        Require(review.ReviewDevelopment(root,opening,preset.ForRound(1),decisionSeed,long.MaxValue,default) &&
+            opening.Any(move => move.Is("garden") && move.First%2 == 1) && opening[^1].Is("confirm"),
+            "Opening review failed to replace the surplus well with a complete free-garden line.");
         review.ReviewResourceUse(root,plan,preset.ForRound(1),decisionSeed,0,default);
         Require(plan.SequenceEqual(new[]{well,confirm}),"Expired preparation review changed the plan.");
         review.ReviewResourceUse(root,plan,preset.ForRound(1),decisionSeed,long.MaxValue,default);
@@ -1284,6 +1291,62 @@ static class Checks
         Require(Gain(4) >= 2 && Gain(5) == 0,
             "Preparation value did not distinguish the iron that unlocks training from surplus iron.");
         Console.WriteLine("PASS resource preparation: surplus well replaced, a binding iron payment rewarded, and surplus iron ignored.");
+    }
+
+    static void CheckDevelopmentPreparation()
+    {
+        var preset = Program.Current("strong-2p");
+        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
+        var next = Rules.NewGame(2,75).State;
+        next.phase = Phase.Playing;
+        foreach (var player in next.players) player.actionCard = 303;
+        next.gardens = new[]{3,7,2,6,4,8};
+        next.well = new[]{4,4};
+        Array.Clear(next.rooms,0,next.rooms.Length);
+        var seat = next.active;
+        var playerAtStart = next.players[seat];
+        playerAtStart.resources[(int)Resource.Coin] = 5;
+        playerAtStart.resources[(int)Resource.Food] = 1;
+
+        double Gain(State start, State settled, Resource resource, int referenceAmount)
+        {
+            var reference = settled.players[seat].Copy();
+            reference.resources[(int)resource] = referenceAmount;
+            string before = Encode(settled);
+            double result = review.DevelopmentPreparationGain(start,settled,reference,long.MaxValue,default,out _);
+            Require(Encode(settled) == before,"Development review mutated the match state.");
+            return result;
+        }
+
+        Require(Gain(next,next,Resource.Food,0) >= 1 && Gain(next,next,Resource.Food,1) == 0,
+            "Development review did not distinguish the food that unlocks a gardener from stocked food.");
+
+        playerAtStart.actionCard = 301;
+        playerAtStart.gardeners = new[]{0,1,2,3,5};
+        playerAtStart.courtiers[0] = 0;
+        playerAtStart.warriors = new[]{2,2,1,-1,-1};
+        playerAtStart.resources[(int)Resource.Pearl] = 2;
+        next.rooms[0] = 102;
+        next.bridge.RemoveAll(die => die.color == 2); // A black domain placement would supply its own pearls.
+        double pearlGain = Gain(next,next,Resource.Pearl,1);
+        Require(pearlGain >= 2 && Gain(next,next,Resource.Pearl,2) == 0,
+            $"Development review did not recognize the pearl that unlocks a promotion: {pearlGain}.");
+
+        var beforeRoundEnd = next.Copy();
+        beforeRoundEnd.turn = 5;
+        next.turn = 6;
+        next.phase = Phase.RoundEnd;
+        next.placed = true;
+        next.gardens[0] = 2; // Spend three coins to plant another gardener before round two.
+        next.gardens[4] = 1;
+        next.tasks.Add(new Effect("round-gardens",1,0,new[]{new Effect("garden-repeat",1,0)}));
+        playerAtStart.gardeners[3] = -1;
+        playerAtStart.resources[(int)Resource.Food] = 5;
+        playerAtStart.resources[(int)Resource.Coin] = 3;
+        double coinGain = Gain(beforeRoundEnd,next,Resource.Coin,2);
+        Require(coinGain >= 1 && Gain(beforeRoundEnd,next,Resource.Coin,3) == 0,
+            $"Development review missed a binding right-side garden payment before the next placement: {coinGain}.");
+        Console.WriteLine("PASS development preparation: binding food, promotion pearl and round-end coins without surplus credit.");
     }
 
     static void CheckOpeningTraining()

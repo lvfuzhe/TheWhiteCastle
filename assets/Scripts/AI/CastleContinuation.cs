@@ -21,6 +21,7 @@ namespace WhiteCastle
             State openingTrainingStart;
             readonly CastleMove[] bestMoves = new CastleMove[SettlementDepth];
             int bestMoveCount;
+            bool settledDeploymentChain;
 
             sealed class Route
             {
@@ -64,14 +65,17 @@ namespace WhiteCastle
                     double cost = weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
                     double settled = 0;
                     bool blocked = false;
+                    var openingPlayer = move.Is("place") && source.UsesOpeningTraining(weights) ?
+                        state.players[seat] : null;
                     bool completed = thorough && scoring.preset.Duel && scoring.preset.Omniscient &&
-                        TrySettleBranches(move, weights, cost, out settled, out blocked);
+                        TrySettleBranches(move, weights, cost, out settled, out blocked, openingPlayer:openingPlayer);
                     double penalty = completed ? (blocked ? -cost : 0) :
                         ProjectPayment(state, move, weights, weights, out settled);
                     Estimate(source, move, weights, out double gain, out double development);
                     double net = weights.immediate*(settled-initial-gain)-development;
                     double limit = (2+weights.inventoryUse*2)*weights.immediate;
                     bool allowFullGain = completed && (state.round == State.RoundCount ||
+                        openingPlayer != null && settledDeploymentChain ||
                         source.UsesOpeningTraining(weights) && state.tasks.Count > 0 &&
                         state.tasks[0].kind == "warrior" && move.Is("yard"));
                     return penalty + weights.actionChain*Math.Max(-limit, allowFullGain ? net : Math.Min(limit, net));
@@ -228,11 +232,12 @@ namespace WhiteCastle
             }
 
             bool TrySettleBranches(CastleMove move, AiRoundWeights weights, double penalty,
-                out double value, out bool blocked, bool retainMoves = false)
+                out double value, out bool blocked, bool retainMoves = false, Player openingPlayer = null)
             {
                 int seat = probe.State.active;
                 int players = probe.State.players.Length;
                 bestMoveCount = 0;
+                settledDeploymentChain = false;
                 probe.ApplySimulation(move.Id, stopAtChance:false);
                 value = 0;
                 blocked = false;
@@ -286,6 +291,14 @@ namespace WhiteCastle
                                     best = rank;
                                     value = settled;
                                     blocked = routeBlocked;
+                                    if (openingPlayer != null)
+                                    {
+                                        var player = probe.State.players[seat];
+                                        int deployments = (openingPlayer.courtiers.AsSpan().SequenceEqual(player.courtiers) ? 0 : 1) +
+                                            (openingPlayer.gardeners.AsSpan().SequenceEqual(player.gardeners) ? 0 : 1) +
+                                            (openingPlayer.warriors.AsSpan().SequenceEqual(player.warriors) ? 0 : 1);
+                                        settledDeploymentChain = deployments > 1;
+                                    }
                                     if (retainMoves)
                                     {
                                         Array.Copy(route.Moves,bestMoves,depth);

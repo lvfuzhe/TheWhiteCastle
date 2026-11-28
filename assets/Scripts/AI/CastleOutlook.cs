@@ -296,6 +296,15 @@ namespace WhiteCastle
             return future*WarriorMultiplier(player) + Count(player.warriors,2)*OpeningTrainingPremium(player,turns,future);
         }
 
+        internal double DevelopmentOutlook(int seat)
+        {
+            var player = S.players[seat];
+            int turns = RemainingPlacements(seat);
+            var weights = preset.ForRound(S.round);
+            return TrainingOutlook(seat) + .45*turns*weights.lanternGrowth*Lantern(player,false) +
+                OpeningPosition(player,seat,weights,includeFoodStock:false);
+        }
+
         bool UsesOpeningTraining(AiRoundWeights weights) => S.round == 1 && preset.PlansResourceUse(weights);
 
         double OpeningTrainingValue(Player player, int yard, AiRoundWeights weights)

@@ -59,7 +59,7 @@ namespace WhiteCastle
             int seat = root.PlayerToMove;
             var start = root.State.players[seat];
             if (FreeWarriorSlots(start) == 0 || Expired(directDeadline,cancellation)) return false;
-            var original = ReadTrainingPlan(root,plan,weights.gardenIncome,directDeadline,cancellation);
+            var original = ReadPlan(root,plan,weights.gardenIncome,directDeadline,cancellation);
             if (original == null) return false;
 
             var settled = original.State.players[seat];
@@ -95,15 +95,16 @@ namespace WhiteCastle
             return count;
         }
 
-        Line ReadTrainingPlan(CastleSimulation root, List<CastleMove> plan, double gardenWeight, long deadline,
-            CancellationToken cancellation)
+        Line ReadPlan(CastleSimulation root, List<CastleMove> plan, double gardenWeight, long deadline,
+            CancellationToken cancellation, bool priceDevelopment = false)
         {
             probe.CopyFrom(root);
             int seat = root.PlayerToMove;
             foreach (var move in plan)
             {
                 if (Expired(deadline,cancellation) || probe.PlayerToMove != seat) return null;
-                double value = move.Is("confirm") ? TurnValue(seat,gardenWeight,priceTraining:true) : 0;
+                double value = move.Is("confirm") ? TurnValue(seat,gardenWeight,priceTraining:!priceDevelopment,
+                    priceDevelopment:priceDevelopment) : 0;
                 if (!probe.TryApply(move,out _)) return null;
                 if (move.Is("confirm")) return new Line(probe.State.Copy(),plan,value);
             }
