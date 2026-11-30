@@ -355,6 +355,23 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-compare -
 
 五处来自三个试跑种子，续跑统一使用基线接手，所得分差衡量的是从单个局面换一条计划后的结果。`1158227424` 的首手在八次续跑都改善，该种子的实战换座平均分差为 −1。结果保留作离线回归材料。
 
+#### 多玩家先验独立实战筛选
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 8 --jobs 4 --seed 1857706093 --preset Logs/bga-training/multiplayer/strong-2p-bga.json --preset current --output Logs/bga-training/multiplayer/live-independent.json
+```
+
+筛选使用八个新种子，每个种子换座一次，沿用试跑的两套预设、实战预算和并发数。终测筛选条件是这批对局单独计算的配对混合回报区间下界超过 50%。
+
+候选 8 胜 8 负，配对平均分差 +2.94，95% 区间为 −1.87 至 +7.74。配对混合回报为 52.7%，95% 区间为 38.9% 至 66.6%，这一轮停在筛选阶段。正式强双人档继续使用现行配置。
+
+| 预设 | 平均每次计划耗时 | 平均完成迭代数 |
+| --- | ---: | ---: |
+| 多玩家候选 | 12.65 秒 | 2727.3 |
+| 正式强双人档 | 12.54 秒 | 2692.6 |
+
+试跑与独立筛选合计 12 对、24 局，候选 13 胜 11 负，配对平均分差 +2.29，95% 区间为 −0.98 至 +5.57。合计仅用于汇总两轮表现，筛选判定取独立批次。
+
 #### 放骰根节点对照
 
 ```powershell
