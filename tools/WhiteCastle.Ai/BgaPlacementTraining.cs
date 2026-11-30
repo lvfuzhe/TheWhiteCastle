@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
@@ -8,21 +9,31 @@ static class BgaPlacementTraining
 {
     const int Features = CastlePlacementPolicy.FeatureCount;
     const double L2 = .04;
+    const double Strength = .75;
     sealed record Candidate(int Die, string Space, double[] Features);
     sealed record Decision(string Table, string Packet, string Uid, string Player, int Round,
         Candidate[] Legal, int Chosen);
     sealed record Preference(string Table, string Uid, int DieA, string SpaceA, int DieB, string SpaceB, string Result);
     sealed record TrainingExample(Candidate[] Choices, int Chosen, int Tied = -1);
-    sealed record Table(string Id, Decision[] Decisions, string Skipped);
+    sealed record Table(string Id, Decision[] Decisions, string Skipped, string[] Seats = null);
     sealed record Metrics(int Positions, double LogLoss, double Top1, double Top3);
     sealed record HoldoutMetrics(Metrics Model, Metrics CoinBaseline, Metrics UniformBaseline);
     sealed record ScoredCandidate(int Die, string Space, double Score);
     sealed record RankedDecision(string Table, string Packet, string Uid, string Player, int Round, string Split,
         string Chosen, int ChosenDie, ScoredCandidate[] Candidates);
     sealed record SkippedTable(string Id, string Reason);
-    sealed record Report(int Version, int Seed, string[] Players, double Regularization, string[] TrainingTables,
+    sealed record PlayerHoldout(string Player, string[] Tables);
+    sealed record FrozenSplit(int Version, string[] TrainingPlayers, string[] TrainingTables,
+        string[] HoldoutTables, PlayerHoldout PlayerHoldout);
+    sealed record BaselineTraining(int Version, string[] Players, double Regularization, string[] TrainingTables);
+    sealed record ModelComparison(Metrics SinglePlayer, Metrics Multiplayer);
+    sealed record FrozenComparison(string BaselinePlayer, string[] BaselineTrainingTables, string HeldOutPlayer,
+        string[] PlayerHoldoutTables, ModelComparison TableHoldout, ModelComparison PlayerHoldout);
+    sealed record Report(int Version, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Seed,
+        string[] Players, double Regularization, string[] TrainingTables,
         string[] HoldoutTables, int TrainingPositions, int TrainingPreferences, int ExcludedUncertain,
-        SkippedTable[] Skipped, HoldoutMetrics Holdout, RankedDecision[] Decisions);
+        SkippedTable[] Skipped, HoldoutMetrics Holdout, RankedDecision[] Decisions,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FrozenComparison Comparison);
     sealed record PlayerInventory(string Player, int IndexedTables, int UsableTables, int Placements);
     sealed record TableInventory(string Id, string ReplayUrl, string[] Players,
         Dictionary<string,int> Placements, string Skipped);
@@ -67,23 +78,40 @@ static class BgaPlacementTraining
     public static void Run(Arguments args)
     {
         string indexPath = args.Text("index",Path.Combine(Program.Root,"Logs","bga-replays","index.json"));
-        string output = Path.GetFullPath(args.Text("output",Path.Combine(Program.Root,"Logs","bga-training")));
-        int seed = args.Int("seed",471029,int.MinValue,int.MaxValue);
+        string splitPath = args.Text("split");
+        string trainingFolder = Path.Combine(Program.Root,"Logs","bga-training");
+        string output = Path.GetFullPath(args.Text("output",splitPath == null ? trainingFolder : Path.Combine(trainingFolder,"multiplayer")));
+        string baselineFolder = splitPath == null ? null : Path.GetFullPath(args.Text("baseline",trainingFolder));
+        int? seed = splitPath == null ? args.Int("seed",471029,int.MinValue,int.MaxValue) : null;
         string labelsPath = args.Text("labels");
         var players = args.Many("player").ToHashSet();
         if (players.Any(player=>!PositiveId(player))) throw new ArgumentException("Use numeric BGA player IDs.");
         args.Done();
+        if (splitPath != null && players.Count > 0)
+            throw new ArgumentException("Use the player IDs from --split without --player.");
+        if (baselineFolder != null && Path.GetRelativePath(baselineFolder,output) == ".")
+            throw new ArgumentException("Choose an output directory separate from the baseline files.");
 
         var index = ReadIndex(indexPath);
-        var tables = ReadTables(index,Path.GetDirectoryName(Path.GetFullPath(indexPath))!,players);
-        var usable = tables.Where(table=>table.Decisions.Length > 0).OrderBy(table=>table.Id,StringComparer.Ordinal).ToArray();
-        if (usable.Length < 5) throw new InvalidDataException("Need at least five complete tables with usable decisions.");
-        new Random(seed).Shuffle(usable.AsSpan());
-        int holdoutCount = Math.Max(1,usable.Length/4);
-        var holdout = usable.Take(holdoutCount).ToArray();
-        var training = usable.Skip(holdoutCount).ToArray();
+        string replayFolder = Path.GetDirectoryName(Path.GetFullPath(indexPath))!;
+        var frozen = splitPath == null ? null : Program.Read<FrozenSplit>(splitPath);
+        List<Table> tables;
+        Table[] training, holdout, playerHoldout = Array.Empty<Table>();
+        if (frozen == null)
+        {
+            tables = ReadTables(index,replayFolder,players);
+            var usable = tables.Where(table=>table.Decisions.Length > 0).OrderBy(table=>table.Id,StringComparer.Ordinal).ToArray();
+            if (usable.Length < 5) throw new InvalidDataException("Need at least five complete tables with usable decisions.");
+            new Random(seed.Value).Shuffle(usable.AsSpan());
+            int holdoutCount = Math.Max(1,usable.Length/4);
+            holdout = usable.Take(holdoutCount).ToArray();
+            training = usable.Skip(holdoutCount).ToArray();
+        }
+        else
+            (tables,training,holdout,playerHoldout) = ReadFrozenTables(index,replayFolder,frozen);
         var trainDecisions = training.SelectMany(table=>table.Decisions).ToArray();
         var testDecisions = holdout.SelectMany(table=>table.Decisions).ToArray();
+        var playerTestDecisions = playerHoldout.SelectMany(table=>table.Decisions).ToArray();
         var preferences = labelsPath == null ? Array.Empty<Preference>() : Program.Read<Preference[]>(labelsPath);
         var labels = preferences.ToDictionary(label=>(label.Table,label.Uid));
         var examples = new List<TrainingExample>();
@@ -105,7 +133,7 @@ static class BgaPlacementTraining
             }
         }
         if (labels.Count > 0)
-            throw new InvalidDataException("Labels must match a decision in the training split. Use the same seed, source and player filter.");
+            throw new InvalidDataException("Labels must match a decision in the training split. Use the original data and split options.");
         if (examples.Count == 0) throw new InvalidDataException("No training decisions remain.");
         double[] weights = Fit(examples);
         double[] coins = new double[Features];
@@ -113,32 +141,104 @@ static class BgaPlacementTraining
         var measured = Measure(testDecisions,weights);
         var simple = Measure(testDecisions,coins);
         var uniform = Measure(testDecisions,new double[Features]);
+        var comparison = frozen == null ? null : CompareBaseline(baselineFolder,frozen,testDecisions,playerTestDecisions,measured,weights);
 
         var preset = Program.Current("strong-2p");
         preset.placementPolicy = new CastlePlacementPolicy {
-            version = CastlePlacementPolicy.Version, strength = .75, coefficients = weights
+            version = CastlePlacementPolicy.Version, strength = Strength, coefficients = weights
         };
         preset.Validate(preset.id);
         Directory.CreateDirectory(output);
         var presetPath = Path.Combine(output,"strong-2p-bga.json");
         Program.AtomicWrite(presetPath,preset);
         var holdoutIds = holdout.Select(table=>table.Id).ToHashSet();
+        var playerHoldoutIds = playerHoldout.Select(table=>table.Id).ToHashSet();
         var report = new Report(1,seed,trainDecisions.Select(d=>d.Player).Distinct().OrderBy(player=>player).ToArray(),
             L2,training.Select(table=>table.Id).ToArray(),holdout.Select(table=>table.Id).ToArray(),examples.Count,
             usedPreferences,excludedUncertain,
             tables.Where(table=>table.Skipped != null).Select(table=>new SkippedTable(table.Id,table.Skipped)).ToArray(),
-            new HoldoutMetrics(measured,simple,uniform),trainDecisions.Concat(testDecisions).Select(decision=>new RankedDecision(
+            new HoldoutMetrics(measured,simple,uniform),trainDecisions.Concat(testDecisions).Concat(playerTestDecisions).Select(decision=>new RankedDecision(
                 decision.Table,decision.Packet,decision.Uid,decision.Player,decision.Round,
-                holdoutIds.Contains(decision.Table) ? "holdout" : "training",decision.Legal[decision.Chosen].Space,
+                playerHoldoutIds.Contains(decision.Table) ? "player-holdout" : holdoutIds.Contains(decision.Table) ? "holdout" : "training",
+                decision.Legal[decision.Chosen].Space,
                 decision.Legal[decision.Chosen].Die,decision.Legal.Select(candidate=>new ScoredCandidate(candidate.Die,
                     candidate.Space,CastlePlacementPolicy.Logit(candidate.Features,weights)))
-                    .OrderByDescending(candidate=>candidate.Score).ToArray())).ToArray());
+                    .OrderByDescending(candidate=>candidate.Score).ToArray())).ToArray(),comparison);
         var reportPath = Path.Combine(output,"report.json");
         Program.AtomicWrite(reportPath,report);
         Console.WriteLine($"Training: {training.Length} tables, {examples.Count} placements, {usedPreferences} reviewed pairs. Held out: {holdout.Length} tables, {testDecisions.Length} placements.");
-        Console.WriteLine($"Holdout policy: top-1 {measured.Top1:P1}, top-3 {measured.Top3:P1}, log loss {measured.LogLoss:F3}. Coin baseline: {simple.Top1:P1}, {simple.Top3:P1}, {simple.LogLoss:F3}.");
+        if (comparison == null)
+            Console.WriteLine($"Holdout policy: top-1 {measured.Top1:P1}, top-3 {measured.Top3:P1}, log loss {measured.LogLoss:F3}. Coin baseline: {simple.Top1:P1}, {simple.Top3:P1}, {simple.LogLoss:F3}.");
+        else
+        {
+            PrintComparison("Table holdout",comparison.TableHoldout);
+            PrintComparison($"Player {comparison.HeldOutPlayer} holdout",comparison.PlayerHoldout);
+        }
         Console.WriteLine($"Candidate: {presetPath}");
         Console.WriteLine($"Report: {reportPath}");
+    }
+
+    static (List<Table> Tables, Table[] Training, Table[] Holdout, Table[] PlayerHoldout)
+        ReadFrozenTables(JsonElement index, string folder, FrozenSplit split)
+    {
+        if (split.Version != 1 || split.TrainingPlayers is not { Length: > 0 } ||
+            split.TrainingPlayers.Any(player=>!PositiveId(player)) ||
+            split.TrainingPlayers.Distinct().Count() != split.TrainingPlayers.Length ||
+            !PositiveId(split.PlayerHoldout?.Player) || split.TrainingPlayers.Contains(split.PlayerHoldout.Player) ||
+            split.TrainingTables is not { Length: > 0 } || split.HoldoutTables is not { Length: > 0 } ||
+            split.PlayerHoldout.Tables is not { Length: > 0 })
+            throw new InvalidDataException("Expected a version 1 frozen split with training players and three nonempty table groups.");
+        var ids = split.TrainingTables.Concat(split.HoldoutTables).Concat(split.PlayerHoldout.Tables).ToArray();
+        var unique = ids.ToHashSet();
+        if (unique.Count != ids.Length || ids.Any(id=>!PositiveId(id)))
+            throw new InvalidDataException("Frozen split table IDs must be valid and unique across all groups.");
+
+        var tables = ReadTables(index,folder,split.TrainingPlayers.Append(split.PlayerHoldout.Player).ToHashSet(),unique);
+        var byId = tables.ToDictionary(table=>table.Id);
+        Table[] Select(string[] selected, bool playerHoldout)
+        {
+            return selected.Select(id=>
+            {
+                if (!byId.TryGetValue(id,out var table))
+                    throw new InvalidDataException($"Frozen table {id} is missing from the replay index.");
+                if (table.Skipped != null)
+                    throw new InvalidDataException($"Frozen table {id} could not be used: {table.Skipped}");
+                string heldOutPlayer = split.PlayerHoldout.Player;
+                if (table.Seats.Contains(heldOutPlayer) != playerHoldout)
+                    throw new InvalidDataException($"Frozen table {id} violates the player holdout for {heldOutPlayer}.");
+                var decisions = table.Decisions.Where(decision=>(decision.Player == heldOutPlayer) == playerHoldout).ToArray();
+                if (decisions.Length == 0)
+                    throw new InvalidDataException($"Frozen table {id} has no placements for its assigned players.");
+                return table with { Decisions = decisions };
+            }).ToArray();
+        }
+        return (tables,Select(split.TrainingTables,false),Select(split.HoldoutTables,false),Select(split.PlayerHoldout.Tables,true));
+    }
+
+    static FrozenComparison CompareBaseline(string folder, FrozenSplit split, Decision[] holdout, Decision[] playerHoldout,
+        Metrics model, double[] weights)
+    {
+        var baseline = Program.Read<BaselineTraining>(Path.Combine(folder,"report.json"));
+        var trainingIds = split.TrainingTables.ToHashSet();
+        if (baseline.Version != 1 || baseline.Regularization != L2 || baseline.Players is not { Length: 1 } ||
+            !split.TrainingPlayers.Contains(baseline.Players[0]) || baseline.TrainingTables is not { Length: > 0 } ||
+            baseline.TrainingTables.Distinct().Count() != baseline.TrainingTables.Length ||
+            baseline.TrainingTables.Any(id=>!trainingIds.Contains(id)))
+            throw new InvalidDataException("Baseline must be a matching single-player model trained on a subset of the frozen training tables.");
+        var preset = Program.ReadPreset(File.ReadAllText(Path.Combine(folder,"strong-2p-bga.json")),"strong-2p");
+        if (preset.placementPolicy?.strength != Strength)
+            throw new InvalidDataException("Baseline placement policy must use the same root prior strength.");
+        var baselineWeights = preset.placementPolicy.coefficients;
+        return new FrozenComparison(baseline.Players[0],baseline.TrainingTables,split.PlayerHoldout.Player,split.PlayerHoldout.Tables,
+            new ModelComparison(Measure(holdout,baselineWeights),model),
+            new ModelComparison(Measure(playerHoldout,baselineWeights),Measure(playerHoldout,weights)));
+    }
+
+    static void PrintComparison(string label, ModelComparison comparison)
+    {
+        var single = comparison.SinglePlayer;
+        var multi = comparison.Multiplayer;
+        Console.WriteLine($"{label} ({single.Positions} placements): log loss {single.LogLoss:F4} -> {multi.LogLoss:F4}, top-3 {single.Top3:P2} -> {multi.Top3:P2}.");
     }
 
     static JsonElement ReadIndex(string path)
@@ -149,7 +249,7 @@ static class BgaPlacementTraining
         return index;
     }
 
-    static List<Table> ReadTables(JsonElement index, string folder, HashSet<string> players)
+    static List<Table> ReadTables(JsonElement index, string folder, HashSet<string> players, HashSet<string> selected = null)
     {
         var tables = new List<Table>();
         var seen = new HashSet<string>();
@@ -158,6 +258,7 @@ static class BgaPlacementTraining
             Program.Stop.Token.ThrowIfCancellationRequested();
             string id = Scalar(row.GetProperty("table_id"));
             if (!PositiveId(id) || !seen.Add(id)) throw new InvalidDataException("Invalid or repeated BGA table ID: "+id);
+            if (selected != null && !selected.Contains(id)) continue;
             if (!row.TryGetProperty("file",out var file) || Scalar(file) != id+".json")
             {
                 tables.Add(new Table(id,Array.Empty<Decision>(),"Replay file is missing from the index."));
@@ -167,8 +268,8 @@ static class BgaPlacementTraining
             {
                 var replay = Program.Read<JsonElement>(Path.Combine(folder,id+".json"));
                 string subject = SourcePlayer(Scalar(row.GetProperty("source_url")));
-                var labels = ReadReplay(replay,id,players.Count > 0 ? players.Contains : player=>player == subject);
-                tables.Add(new Table(id,labels,labels.Length == 0 ? "No matching player placements." : null));
+                var labels = ReadReplay(replay,id,players.Count > 0 ? players.Contains : player=>player == subject,out var seats);
+                tables.Add(new Table(id,labels,labels.Length == 0 ? "No matching player placements." : null,seats));
             }
             catch (Exception error) when (error is InvalidDataException or IOException or JsonException or
                 KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
@@ -190,10 +291,10 @@ static class BgaPlacementTraining
     static bool PositiveId(string value) =>
         long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out long id) && id > 0;
 
-    static Decision[] ReadReplay(JsonElement replay, string table, Func<string,bool> include)
+    static Decision[] ReadReplay(JsonElement replay, string table, Func<string,bool> include, out string[] players)
     {
         var match = replay.GetProperty("match");
-        var players = Scalar(match.GetProperty("players")).Split(',');
+        players = Scalar(match.GetProperty("players")).Split(',');
         if (Number(replay.GetProperty("version")) != 1 || Scalar(replay.GetProperty("table_id")) != table ||
             Scalar(match.GetProperty("table_id")) != table || Number(match.GetProperty("game_id")) != 2242 ||
             match.GetProperty("arena_win").ValueKind == JsonValueKind.Null || Number(match.GetProperty("normalend")) != 1 ||

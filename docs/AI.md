@@ -292,6 +292,23 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players
 
 强度 `0.75` 用独立种子 `91083271` 并行跑 8 对实战预算对局，每手上限为 3200 次迭代和 30 秒。候选胜 9/16 局，均分差 +0.50，配对分差区间为 −1.00 至 +2.00。候选与基线的平均计划耗时分别为 19.36 秒和 18.57 秒，平均迭代分别为 2750 和 2734 次。这轮试跑尚未确认实战收益，强度 `0.75` 保留为实验候选。实战报告位于 `Logs/bga-training/strength-sweep/live.json`。
 
+#### 多玩家放骰排序对照
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga --split docs/bga-multiplayer-split.json
+```
+
+`--split` 从冻结清单读取玩家和桌号。`--baseline` 指向包含首版 `strong-2p-bga.json` 和 `report.json` 的目录，默认为 `Logs/bga-training`。输出默认写入 `Logs/bga-training/multiplayer`。工具会追踪原模型的训练桌，并验证留出玩家未出现在训练或整桌留出的任一席位。若用 `--labels` 加入人工偏好，标注只接受冻结训练桌的局面。
+
+多玩家模型用 58 桌、522 手实际落骰训练，沿用 13 项特征和正则化参数 `0.04`。候选从当前正式强双人预设生成，根节点先验强度沿用 `0.75`。离线比较直接用两套模型的放骰分数计算对数损失和命中率。 [冻结桌号](bga-multiplayer-split.json)
+
+| 留出集 | 桌数 / 手数 | 对数损失（单玩家 → 多玩家） | 前三命中率（单玩家 → 多玩家） |
+| --- | ---: | ---: | ---: |
+| 整桌 | 19 / 171 | 2.9610 → 2.9404 | 32.88% → 39.22% |
+| 整位玩家 `100745631` | 16 / 144 | 2.9348 → 2.9142 | 31.25% → 31.83% |
+
+`report.json` 的 `Comparison` 记录两套模型在两个留出集上的指标。整位玩家留出来自同一人的 16 桌，首位命中率由 18.06% 降至 16.32%。实战强度仍待换座验证。
+
 #### 放骰根节点对照
 
 ```powershell
