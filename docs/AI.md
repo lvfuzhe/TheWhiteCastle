@@ -323,6 +323,22 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- review-bga
 dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga --split docs/bga-multiplayer-split.json --labels <导出的JSON路径> --output Logs/bga-training/multiplayer-reviewed
 ```
 
+#### 高手实战选择的成对训练对照
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- review-bga --observed
+dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga --split docs/bga-multiplayer-split.json --labels Logs/bga-training/multiplayer/observed-preferences.json --output Logs/bga-training/multiplayer-observed
+```
+
+`--observed` 用 BGA 复盘中已确认的实际落骰为同一批 24 对生成偏好。训练仍用同样的 58 桌、522 手，只有这 24 手改为在实际走法与模型首选之间训练，其余 498 手继续使用全部合法落骰。模型特征、正则化、先验强度和留出局面均沿用首版多玩家对照。
+
+| 留出集 | 对数损失（原模型 → 成对训练） | 首位命中率 | 前三命中率 |
+| --- | ---: | ---: | ---: |
+| 整桌，171 手 | 2.9404 → 2.9505 | 18.91% → 20.08% | 39.22% → 40.93% |
+| 整位玩家，144 手 | 2.9142 → 2.9234 | 16.32% → 15.63% | 31.83% → 34.95% |
+
+两个留出集的前三命中率均提高，对数损失也均上升。此轮记录的是改用成对训练的效果，依据仍是同一批实战落骰。成对候选保留作离线对照。
+
 #### 多玩家先验实战预算试跑
 
 ```powershell

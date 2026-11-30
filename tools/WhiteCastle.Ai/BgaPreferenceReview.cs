@@ -20,10 +20,15 @@ static partial class BgaPlacementTraining
         string reportPath = args.Text("report",Path.Combine(folder,"report.json"));
         string splitPath = args.Text("split",Path.Combine(Program.Root,"docs","bga-multiplayer-split.json"));
         string indexPath = args.Text("index",Path.Combine(Program.Root,"Logs","bga-replays","index.json"));
-        string output = Path.GetFullPath(args.Text("output",Path.Combine(folder,"preference-review.html")));
+        bool observed = args.Flag("observed");
+        string name = observed ? "observed-preferences.json" : "preference-review.html";
+        string output = Path.GetFullPath(args.Text("output",Path.Combine(folder,name)));
         args.Done();
-        if (!output.EndsWith(".html",StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Review output must be an HTML file.");
+        string extension = Path.GetExtension(name);
+        if (!output.EndsWith(extension,StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Review output must use the {extension} extension.");
+        if (new[] {reportPath,splitPath,indexPath}.Any(path=>Path.GetRelativePath(output,Path.GetFullPath(path)) == "."))
+            throw new ArgumentException("Review output must be separate from its inputs.");
 
         var split = Program.Read<FrozenSplit>(splitPath);
         var report = Program.Read<Report>(reportPath);
@@ -96,6 +101,19 @@ static partial class BgaPlacementTraining
 
         var payload = JsonSerializer.Serialize(positions);
         string batchId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)))[..12].ToLowerInvariant();
+        if (observed)
+        {
+            var actualMoves = selected.ToDictionary(pair=>(pair.Decision.Table,pair.Decision.Uid),pair=>pair.Actual);
+            var labels = positions.Select(position=>
+            {
+                var actual = actualMoves[(position.Table,position.Uid)];
+                string result = position.A.Die == actual.Die && position.A.Space == actual.Space ? "a" : "b";
+                return new Preference(position.Table,position.Uid,position.A.Die,position.A.Space,position.B.Die,position.B.Space,result);
+            }).ToArray();
+            Console.WriteLine($"Review batch {batchId}: {labels.Length} pairs labeled from confirmed replay moves.");
+            Program.Save(labels,"bga-training","observed-preferences",output);
+            return;
+        }
         using var reader = new StreamReader(typeof(BgaPlacementTraining).Assembly.GetManifestResourceStream("BgaPreferenceReview.html")!);
         string html = reader.ReadToEnd().Replace("<!-- REVIEW_BATCH -->",batchId).Replace("<!-- REVIEW_DATA -->",payload);
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
