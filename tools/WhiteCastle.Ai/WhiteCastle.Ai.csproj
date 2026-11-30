@@ -10,5 +10,6 @@
     <Compile Include="../../assets/Scripts/AI/*.cs" />
     <EmbeddedResource Include="MatchTrace.html" LogicalName="MatchTrace.html" />
     <EmbeddedResource Include="MatchTraceBoard.js" LogicalName="MatchTraceBoard.js" />
+    <EmbeddedResource Include="BgaPreferenceReview.html" LogicalName="BgaPreferenceReview.html" />
   </ItemGroup>
 </Project>

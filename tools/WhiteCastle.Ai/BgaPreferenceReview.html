@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="batch" content="<!-- REVIEW_BATCH -->">
+  <title>BGA 落骰盲评</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color-scheme: light; color: #202822; background: #f5f6f1; }
+    body { margin: 0 auto; max-width: 52rem; padding: 1.25rem; line-height: 1.6; }
+    h1 { margin: 0; }
+    p { margin: .5rem 0; }
+    a { color: #234f39; }
+    header { margin-bottom: 1rem; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1rem;
+      position: sticky; top: 0; z-index: 1; background: #f5f6f1; border-bottom: 1px solid #c6d0c4; padding: .6rem 0; }
+    button { color: white; background: #234f39; border: 0; border-radius: .4rem; padding: .55rem .85rem;
+      font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    fieldset { margin: 1rem 0; padding: .7rem 1rem 1rem; border: 1px solid #c6d0c4; border-radius: .55rem; background: white; }
+    legend { font-weight: 650; padding: 0 .4rem; }
+    .options { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; margin-top: .75rem; }
+    label { display: flex; align-items: baseline; gap: .45rem; padding: .5rem; border: 1px solid #e0e4dc; border-radius: .35rem; cursor: pointer; }
+    label:has(input:checked) { border-color: #234f39; background: #eef4ed; }
+    input { margin: 0; accent-color: #234f39; }
+    @media (max-width: 34rem) { .options { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BGA 落骰盲评</h1>
+    <p>在原复盘中定位到指定落骰前，比较 A 和 B 的整手机会。建议先作答，再查看实际选择和后续走势。</p>
+    <p>判断两手价值接近时选「相当」，信息不足时选「不确定」。可以分批导出，导出文件包含本页所有已作答局面。</p>
+  </header>
+  <div class="toolbar">
+    <span id="progress" role="status"></span>
+    <button id="download" type="button" disabled>导出已作答 JSON</button>
+  </div>
+  <main id="positions"></main>
+  <noscript>此页面需要 JavaScript 显示局面并导出标注。</noscript>
+  <script id="review-data" type="application/json"><!-- REVIEW_DATA --></script>
+  <script>
+    const positions = JSON.parse(document.getElementById('review-data').textContent);
+    const batch = document.querySelector('meta[name="batch"]').content;
+    const storageKey = `white-castle-bga-review-${batch}`;
+    const answers = new Map();
+    const validAnswers = new Set(['a', 'b', 'tie', 'uncertain']);
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      for (const [index, value] of saved) {
+        if (Number.isInteger(index) && index >= 0 && index < positions.length && validAnswers.has(value)) {
+          answers.set(index, value);
+        }
+      }
+    } catch {
+      // Local storage may be unavailable for a local file.
+    }
+    const download = document.getElementById('download');
+    const progress = document.getElementById('progress');
+    const container = document.getElementById('positions');
+
+    function updateProgress() {
+      progress.textContent = `已作答 ${answers.size} / ${positions.length}`;
+      download.disabled = answers.size === 0;
+    }
+    function element(tag, text) {
+      const item = document.createElement(tag);
+      item.textContent = text;
+      return item;
+    }
+    positions.forEach((position, index) => {
+      const card = document.createElement('fieldset');
+      card.append(element('legend', `第 ${position.Round} 轮 · 第 ${position.Hand} 手`));
+      card.append(element('p', `行动玩家 ${position.Player} · ${position.Coins} 钱币 · ${position.Lantern} 格灯笼奖励`));
+      const reference = element('p', `BGA 记录步 ${position.Move} · `);
+      const replay = element('a', `打开棋桌 ${position.Table}`);
+      replay.href = `https://boardgamearena.com/gamereview?table=${encodeURIComponent(position.Table)}`;
+      replay.target = '_blank';
+      replay.rel = 'noopener noreferrer';
+      reference.append(replay);
+      card.append(reference);
+      const choices = document.createElement('div');
+      choices.className = 'options';
+      const options = [
+        ['a', `A · ${position.A.Description}`], ['b', `B · ${position.B.Description}`],
+        ['tie', '相当'], ['uncertain', '不确定']
+      ];
+      for (const [value, text] of options) {
+        const label = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = `position-${index}`;
+        radio.value = value;
+        radio.checked = answers.get(index) === value;
+        radio.addEventListener('change', () => {
+          answers.set(index, value);
+          try { localStorage.setItem(storageKey, JSON.stringify([...answers])); } catch { /* Export stays available. */ }
+          updateProgress();
+        });
+        label.append(radio, element('span', text));
+        choices.append(label);
+      }
+      card.append(choices);
+      container.append(card);
+    });
+    download.addEventListener('click', () => {
+      const labels = positions.flatMap(({Table, Uid, A, B}, index) => answers.has(index) ? [{
+        Table, Uid, DieA: A.Die, SpaceA: A.Space, DieB: B.Die, SpaceB: B.Space, Result: answers.get(index)
+      }] : []);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(labels, null, 2) + '\n'], {type: 'application/json'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `bga-preferences-${batch}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    updateProgress();
+  </script>
+</body>
+</html>

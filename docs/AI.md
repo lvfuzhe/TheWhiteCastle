@@ -309,6 +309,20 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga --split docs/b
 
 `report.json` 的 `Comparison` 记录两套模型在两个留出集上的指标。整位玩家留出来自同一人的 16 桌，首位命中率由 18.06% 降至 16.32%。
 
+#### BGA 落骰盲评
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- review-bga
+```
+
+打开 `Logs/bga-training/multiplayer/preference-review.html`。首批 24 题来自 24 张冻结训练桌，四位训练玩家每轮各两题。每题比较实际选择和得分更高的模型首选，优先抽取分歧大的局面。页面将两种来源均匀分配到 A、B，并打乱题序。通过 BGA 链接定位到指定落骰前，可结合棋盘和下一步行动空间判断。
+
+页面允许选 A、B、相当或不确定，并导出已作答局面的 JSON。留空的局面继续采用实际落骰，不确定的局面从训练样本排除。收到人工标注后，用同一冻结清单复训，并与当前多玩家模型对照两个留出集。输出写到独立目录，便于配对比较。
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga --split docs/bga-multiplayer-split.json --labels <导出的JSON路径> --output Logs/bga-training/multiplayer-reviewed
+```
+
 #### 多玩家先验实战预算试跑
 
 ```powershell

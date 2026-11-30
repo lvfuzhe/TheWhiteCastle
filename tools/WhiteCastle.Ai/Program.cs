@@ -38,13 +38,16 @@ static class Program
                 case "inventory-bga":
                     BgaPlacementTraining.Inventory(args);
                     break;
+                case "review-bga":
+                    BgaPlacementTraining.Review(args);
+                    break;
                 case "apply":
                     string path = args.RequiredPosition("report path");
                     args.Done();
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|chain-compare|chain-review|chain-recheck|arena|ablate | inventory-bga | train-bga | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|chain-compare|chain-review|chain-recheck|arena|ablate | inventory-bga | train-bga | review-bga | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;

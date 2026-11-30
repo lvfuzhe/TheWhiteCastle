@@ -5,7 +5,7 @@ using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
 
-static class BgaPlacementTraining
+static partial class BgaPlacementTraining
 {
     const int Features = CastlePlacementPolicy.FeatureCount;
     const double L2 = .04;
@@ -249,7 +249,8 @@ static class BgaPlacementTraining
         return index;
     }
 
-    static List<Table> ReadTables(JsonElement index, string folder, HashSet<string> players, HashSet<string> selected = null)
+    static List<Table> ReadTables(JsonElement index, string folder, HashSet<string> players, HashSet<string> selected = null,
+        Action<Decision,PlacementContext> capture = null)
     {
         var tables = new List<Table>();
         var seen = new HashSet<string>();
@@ -268,7 +269,7 @@ static class BgaPlacementTraining
             {
                 var replay = Program.Read<JsonElement>(Path.Combine(folder,id+".json"));
                 string subject = SourcePlayer(Scalar(row.GetProperty("source_url")));
-                var labels = ReadReplay(replay,id,players.Count > 0 ? players.Contains : player=>player == subject,out var seats);
+                var labels = ReadReplay(replay,id,players.Count > 0 ? players.Contains : player=>player == subject,out var seats,capture);
                 tables.Add(new Table(id,labels,labels.Length == 0 ? "No matching player placements." : null,seats));
             }
             catch (Exception error) when (error is InvalidDataException or IOException or JsonException or
@@ -291,7 +292,8 @@ static class BgaPlacementTraining
     static bool PositiveId(string value) =>
         long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out long id) && id > 0;
 
-    static Decision[] ReadReplay(JsonElement replay, string table, Func<string,bool> include, out string[] players)
+    static Decision[] ReadReplay(JsonElement replay, string table, Func<string,bool> include, out string[] players,
+        Action<Decision,PlacementContext> capture)
     {
         var match = replay.GetProperty("match");
         players = Scalar(match.GetProperty("players")).Split(',');
@@ -360,11 +362,16 @@ static class BgaPlacementTraining
                         {
                             if (active != player || observation.ValueKind != JsonValueKind.Object || round < 1 || round > State.RoundCount)
                                 throw new InvalidDataException("A placement has no matching pre-placement observation.");
-                            var legal = Candidates(observation,player,coins[player],lanterns[player].Values.Sum());
+                            int lantern = lanterns[player].Values.Sum();
+                            var legal = Candidates(observation,player,coins[player],lantern);
                             int selected = Array.FindIndex(legal,candidate=>candidate.Die == die && candidate.Space == space);
                             if (selected < 0) throw new InvalidDataException("The recorded placement was not in the server's candidates.");
-                            placed.Add(new Decision(table,Scalar(packet.GetProperty("packet_id")),Scalar(entry.GetProperty("uid")),
-                                player,round,legal,selected));
+                            var decision = new Decision(table,Scalar(packet.GetProperty("packet_id")),Scalar(entry.GetProperty("uid")),
+                                player,round,legal,selected);
+                            if (capture != null && include(player) && legal.Length > 1)
+                                capture(decision,new PlacementContext(observation,coins[player],lantern,
+                                    placed.Count(move=>move.Round == round)+1,Scalar(packet.GetProperty("move_id"))));
+                            placed.Add(decision);
                         }
                         observation = default;
                     }
