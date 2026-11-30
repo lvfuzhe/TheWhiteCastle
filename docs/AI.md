@@ -356,6 +356,8 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players
 
 已回放核验 16 局，报告位于 `Logs/bga-training/multiplayer-observed/fixed-head-to-head.json`。
 
+下一轮从三对两局皆负的复盘入手，比较首次分歧前同一局面的根节点排序和完整行动链。具体步骤和可复制的开场提示词见交接文档。 [后续步骤](AI-HANDOFF.md#后续步骤) · [新会话提示词](AI-HANDOFF.md#新会话提示词)
+
 #### 多玩家先验实战预算试跑
 
 ```powershell
