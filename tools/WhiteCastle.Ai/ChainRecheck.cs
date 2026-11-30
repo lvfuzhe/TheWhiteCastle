@@ -9,13 +9,14 @@ static class ChainRecheck
     const int Hands = 2;
     static readonly int[] Seeds = { 1390757, 2136769, 2831981, 3667619 };
 
-    sealed record Sample(int Seed,double OriginalUtility,double AlternativeUtility);
+    sealed record Sample(int Seed,double OriginalUtility,double AlternativeUtility,int? OriginalMargin,int? AlternativeMargin);
     sealed record Alternative(int Rank,string[] Plan,double GreedyAdvantage,double SearchAdvantage,
-        double TerminalMarginChange,Sample[] Samples);
+        double? TerminalAdvantage,double TerminalMarginChange,Sample[] Samples);
     sealed record Result(int GameSeed,int ActionIndex,string Game,Alternative[] Alternatives,int? GreedyRank,
-        int? SearchRank,double GreedyMarginChange,double SearchMarginChange,double SearchMilliseconds);
+        int? SearchRank,int? TerminalRank,double GreedyMarginChange,double SearchMarginChange,double? TerminalMarginChange,
+        double SearchMilliseconds,double? AdditionalTerminalMilliseconds);
     sealed record Summary(string Method,int Replacements,int Improved,int Equal,int Worsened,double MeanMarginChange);
-    sealed record Report(int Version,string Source,string Roots,int Iterations,int Hands,int[] Seeds,
+    sealed record Report(int Version,string Source,string Roots,int Iterations,int Hands,int[] Seeds,bool Terminal,
         int ContinuationIterations,int[] ContinuationSeeds,Summary[] Summary,Result[] Positions);
 
     internal static int Run(Arguments args)
@@ -24,6 +25,7 @@ static class ChainRecheck
         string output = args.Text("output");
         string roots = args.Text("roots");
         int jobs = args.Int("jobs",1,1,64);
+        bool terminal = args.Flag("terminal");
         args.Done();
         var review = Program.Read<ChainReview.Report>(source);
         if (review.Version != 2 || review.Positions.Length == 0 || review.Seeds.Length == 0 ||
@@ -44,41 +46,47 @@ static class ChainRecheck
         {
             var item = review.Positions[i];
             var position = positions[(item.GameSeed,item.ActionIndex,item.Game)];
-            var result = Compare(item,position,review.SearchIterations,original.Baseline,review.Seeds);
+            var result = Compare(item,position,review.SearchIterations,original.Baseline,review.Seeds,terminal);
             results[i] = result;
             Console.WriteLine($"{Interlocked.Increment(ref completed)}/{results.Length}: {result.GameSeed}/{result.ActionIndex}, " +
                 $"{result.Alternatives.Length} alternatives, greedy {result.GreedyRank?.ToString() ?? "original"}, " +
-                $"search {result.SearchRank?.ToString() ?? "original"}.");
+                $"search {result.SearchRank?.ToString() ?? "original"}" +
+                (terminal ? $", terminal {result.TerminalRank?.ToString() ?? "original"}." : "."));
         });
-        var summaries = new[]
+        var summaries = new List<Summary>
         {
             Summarize("greedy",results.Select(item=>(item.GreedyRank,item.GreedyMarginChange))),
             Summarize("search",results.Select(item=>(item.SearchRank,item.SearchMarginChange)))
         };
+        if (terminal)
+            summaries.Add(Summarize("terminal",results.Select(item=>(item.TerminalRank,item.TerminalMarginChange.Value))));
         foreach (var summary in summaries)
             Console.WriteLine($"{summary.Method}: {summary.Replacements} replacements, " +
                 $"{summary.Improved}/{summary.Equal}/{summary.Worsened} improved/equal/worsened, " +
                 $"{summary.MeanMarginChange:+0.00;-0.00;0.00} mean terminal margin.");
-        Program.Save(new Report(1,source,roots,Iterations,Hands,Seeds,review.ContinuationIterations,review.Seeds,summaries,results),
+        Program.Save(new Report(2,source,roots,Iterations,Hands,Seeds,terminal,
+            review.ContinuationIterations,review.Seeds,summaries.ToArray(),results),
             "ai-diagnostics","chain-recheck",output);
         return 0;
     }
 
     static Result Compare(ChainReview.Result item,RootComparison.PositionResult entry,int iterations,AiPreset baseline,
-        int[] continuationSeeds)
+        int[] continuationSeeds,bool terminal)
     {
         var run = entry.Runs.Single(run=>run.Budget == iterations);
         if (!item.Original.SequenceEqual(run.Prior.Plan) || !item.Reference.SequenceEqual(run.Baseline.Plan))
             throw new InvalidDataException("The reviewed plans do not match the source position.");
         if (item.Alternatives.Length == 0)
-            return new Result(item.GameSeed,item.ActionIndex,item.Game,Array.Empty<Alternative>(),null,null,0,0,0);
+            return new Result(item.GameSeed,item.ActionIndex,item.Game,Array.Empty<Alternative>(),null,null,null,
+                0,0,terminal ? 0 : null,0,terminal ? 0 : null);
 
         var state = entry.Position.State;
         var original = ChainComparison.Settle(state,item.Original);
         var search = new CastleSearch(baseline,2);
         var evaluation = new CastleSimulation(2,baseline);
         var started = Stopwatch.GetTimestamp();
-        var originalScores = Seeds.Select(seed=>ReplyUtility(original,state.active,seed,search,evaluation)).ToArray();
+        double extraMs = 0;
+        var originalScores = Seeds.Select(seed=>PlayReplies(original,seed)).ToArray();
         var alternatives = new Alternative[item.Alternatives.Length];
         var placement = RootComparison.Placement(item.Original);
         for (int i=0; i<alternatives.Length; i++)
@@ -88,18 +96,36 @@ static class ChainRecheck
                 !alt.Continuations.Select(result=>result.Seed).SequenceEqual(continuationSeeds))
                 throw new InvalidDataException("The reviewed alternative does not have the same placement and continuation seeds.");
             var settled = ChainComparison.Settle(state,alt.Plan);
-            var samples = Seeds.Select((seed,index)=>new Sample(seed,originalScores[index],
-                ReplyUtility(settled,state.active,seed,search,evaluation))).ToArray();
+            var samples = Seeds.Select((seed,index)=>
+            {
+                var before = originalScores[index];
+                var after = PlayReplies(settled,seed);
+                return new Sample(seed,before.Utility,after.Utility,before.Margin,after.Margin);
+            }).ToArray();
             alternatives[i] = new Alternative(i+1,alt.Plan,alt.ReplyAdvantage,
                 samples.Average(sample=>sample.AlternativeUtility-sample.OriginalUtility),
+                terminal ? samples.Average(sample=>sample.AlternativeMargin.Value-sample.OriginalMargin.Value) : null,
                 alt.Continuations.Average(result=>result.AlternativeMargin-result.OriginalMargin),samples);
         }
         var greedy = Best(alternatives,alt=>alt.GreedyAdvantage);
         var searched = Best(alternatives,alt=>alt.SearchAdvantage);
+        var finished = terminal ? Best(alternatives,alt=>alt.TerminalAdvantage.Value) : null;
         if (item.Selections[^1].SelectedRank != greedy?.Rank)
             throw new InvalidDataException("The greedy comparison did not reproduce the saved selection.");
-        return new Result(item.GameSeed,item.ActionIndex,item.Game,alternatives,greedy?.Rank,searched?.Rank,
-            greedy?.TerminalMarginChange ?? 0,searched?.TerminalMarginChange ?? 0,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        return new Result(item.GameSeed,item.ActionIndex,item.Game,alternatives,greedy?.Rank,searched?.Rank,finished?.Rank,
+            greedy?.TerminalMarginChange ?? 0,searched?.TerminalMarginChange ?? 0,terminal ? finished?.TerminalMarginChange ?? 0 : null,
+            Stopwatch.GetElapsedTime(started).TotalMilliseconds-extraMs,terminal ? extraMs : null);
+
+        (double Utility,int? Margin) PlayReplies(State start,int seed)
+        {
+            var rules = new Rules(start);
+            double utility = ReplyUtility(rules,state.active,seed,search,evaluation);
+            if (!terminal) return (utility,null);
+            long continued = Stopwatch.GetTimestamp();
+            int margin = RootComparison.PlayToFinish(rules,state.active,search,seed,Iterations);
+            extraMs += Stopwatch.GetElapsedTime(continued).TotalMilliseconds;
+            return (utility,margin);
+        }
     }
 
     static Alternative Best(Alternative[] alternatives,Func<Alternative,double> advantage)
@@ -116,9 +142,8 @@ static class ChainRecheck
         return best;
     }
 
-    static double ReplyUtility(State start,int seat,int seed,CastleSearch search,CastleSimulation evaluation)
+    static double ReplyUtility(Rules rules,int seat,int seed,CastleSearch search,CastleSimulation evaluation)
     {
-        var rules = new Rules(start);
         var plan = new List<CastleMove>();
         int hands = 0, actions = 0;
         while (rules.State.phase != Phase.Finished)
