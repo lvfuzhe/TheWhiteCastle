@@ -232,6 +232,24 @@ dotnet run --project $aiProject -c Release -- autotune arena --preset $economyPr
 
 ### 人工分歧诊断与特征验证
 
+#### 抓取 BGA 竞技场复盘
+
+```powershell
+python tools/fetch_bga_replays.py
+```
+
+省略 `--username` 时交互输入用户名，密码输入时不回显。批处理可从环境变量 `BGA_USERNAME` 和 `BGA_PASSWORD` 读取凭据。会话仅在本次运行中保存在内存。
+
+默认从给定玩家的姬路城历史抓取最多 30 局。可通过一个或多个 `--stats-url` 更换玩家列表，`--limit 0` 扫完所选列表，`--list-only` 只列桌号和复盘链接。工具按 BGA 的竞技场计分字段筛选，要求两名真人玩家和正常结束，并按桌号去重。 [默认对局列表](https://boardgamearena.com/gamestats?player=98231251&game_id=2242)
+
+```powershell
+python tools/fetch_bga_replays.py --stats-url 'https://boardgamearena.com/gamestats?player=98231251&game_id=2242' --limit 10
+```
+
+默认输出位于 `Logs/bga-replays/`。`index.json` 记录来源、桌号、官方复盘链接、对局元数据及下载结果。每局对应一个以桌号命名的 JSON，保留 BGA 的事件顺序和事件参数。可以直接用官方链接看棋盘回放。本地 JSON 是 BGA 原始事件记录，尚未转换为本项目的规则命令或逐步局面快照。尚未生成的复盘会请求 BGA 准备归档。重跑时复用已下载的复盘，`--refresh` 会重新下载。单桌失败会记入索引并继续抓取。
+
+#### 复盘 AI 分歧
+
 1. **准备材料。** 展开多个独立种子的分歧，保留种子、规则变体、席位、行动前局面、两种合法动作、执行结果、预设和相关估值源码。
 2. **提交给大模型分析。** 将材料与下方提示词一起提供给大模型。
 3. **人工审核。** 已有特征能表达该信号时回到步骤 2 调权重。证据不足时回到步骤 4 增加独立样本。只有同一盲点反复出现且现有特征无法表达时，本轮才新增一个特征。
