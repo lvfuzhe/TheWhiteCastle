@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
@@ -15,7 +16,8 @@ static class ChainComparison
     sealed record Result(int GameSeed, int ActionIndex, string Game, int Round, int Turn, int SearchSeed, string Placement,
         string[] CommonPrefix, string BaselineNext, string PriorNext, string FirstDifferentStage,
         Stage[] BaselineStages, Stage[] PriorStages, bool SameSettledPosition, string Method, Outcome[] Outcomes,
-        double MeanMarginChange);
+        double MeanMarginChange,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string PriorPlacement);
     sealed record Report(int Version, string Source, int RootIterations, int ContinuationIterations, int ExactNodeLimit,
         int ExactSeconds, int[] Seeds, Result[] Positions);
 
@@ -24,6 +26,7 @@ static class ChainComparison
         string source = Path.GetFullPath(args.Text("report") ?? throw new ArgumentException("Supply --report PATH."));
         string output = args.Text("output");
         int jobs = args.Int("jobs",1,1,64);
+        bool placementDifferences = args.Flag("placement-differences");
         args.Done();
         var original = Program.Read<RootComparison.Report>(source);
         if (original.Version != 1 || original.Baseline.id != "strong-2p" || original.Baseline.finalRoundSearch != "placement")
@@ -31,15 +34,18 @@ static class ChainComparison
         var cases = original.Positions.Where(entry=>
         {
             var run = entry.Runs.Single(result=>result.Budget == 3200);
-            string placement = RootComparison.Placement(run.Baseline.Plan);
-            return placement != null && placement == RootComparison.Placement(run.Prior.Plan) &&
+            string baselinePlacement = RootComparison.Placement(run.Baseline.Plan);
+            string priorPlacement = RootComparison.Placement(run.Prior.Plan);
+            return baselinePlacement != null && priorPlacement != null &&
+                (baselinePlacement != priorPlacement) == placementDifferences &&
                 !run.Baseline.Plan.SequenceEqual(run.Prior.Plan);
         }).ToArray();
-        if (cases.Length == 0) throw new InvalidDataException("No same-placement plan differences at 3200 iterations.");
+        string group = placementDifferences ? "placement" : "same-placement plan";
+        if (cases.Length == 0) throw new InvalidDataException($"No {group} differences at 3200 iterations.");
 
         int completed = 0;
         var results = new Result[cases.Length];
-        Console.WriteLine($"Reviewing {cases.Length} same-placement differences.");
+        Console.WriteLine($"Reviewing {cases.Length} {group} differences.");
         Parallel.For(0,cases.Length,new ParallelOptions {
             MaxDegreeOfParallelism=jobs, CancellationToken=Program.Stop.Token
         },i =>
@@ -67,6 +73,8 @@ static class ChainComparison
             !baseTrace[1].Plan.SequenceEqual(priorTrace[1].Plan) ? "exchange-deferral" : "turn-review";
         var a = run.Baseline.Plan;
         var b = run.Prior.Plan;
+        string placement = RootComparison.Placement(a);
+        string priorPlacement = RootComparison.Placement(b);
         int prefix = 0;
         while (prefix < Math.Min(a.Length,b.Length) && a[prefix] == b[prefix]) prefix++;
 
@@ -86,9 +94,9 @@ static class ChainComparison
             return new Outcome(seed,marginA,marginB);
         }).ToArray();
         return new Result(position.GameSeed,position.ActionIndex,position.Game,state.round,state.turn,entry.SearchSeed,
-            RootComparison.Placement(a),a[..prefix],a.ElementAtOrDefault(prefix),b.ElementAtOrDefault(prefix),stage,
+            placement,a[..prefix],a.ElementAtOrDefault(prefix),b.ElementAtOrDefault(prefix),stage,
             baseTrace,priorTrace,same,exact ? "exact" : "matched-continuation",outcomes,
-            outcomes.Average(outcome=>outcome.PriorMargin-outcome.BaselineMargin));
+            outcomes.Average(outcome=>outcome.PriorMargin-outcome.BaselineMargin),placement == priorPlacement ? null : priorPlacement);
     }
 
     static Stage[] Trace(CastleSearch search,State state,int seed,RootComparison.SearchResult original)

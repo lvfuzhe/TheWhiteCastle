@@ -6,6 +6,7 @@
 - 首版 BGA 动作先验用同一位玩家的 22 桌、198 手训练，另留 7 桌、63 手验证，前三命中率为 34.1%。人工偏好训练入口已接入，首版使用实际放骰选择。强度 `0.75` 在 8 对实战预算对局中胜 9/16 局，平均分差 +0.50，配对区间 −1.00 至 +2.00。
 - 多玩家模型已用四位玩家的 58 桌、522 手实战落骰训练。整桌和整位玩家留出的对数损失均下降约 0.021，前三命中率分别提高 6.34 和 0.58 个百分点。 [离线对照](AI.md#多玩家放骰排序对照)
 - 多玩家候选的 4 对实战预算试跑胜 5/8 局，配对均分 +1.00，95% 区间为 −1.65 至 +3.65。配对混合回报区间下界为 42.1%，本轮停在试跑阶段。 [实战预算试跑](AI.md#多玩家先验实战预算试跑)
+- 试跑抽出的 32 个局面中，3200 次固定迭代复现了三处实战首次分歧，并发现 5 处落骰变化。每处用 8 个种子、每手 512 次迭代由基线续跑，平均分差有 4 处增加、1 处下降。局面来自三个试跑种子，保留为离线回归材料。 [落骰分歧复核](AI.md#多玩家先验落骰分歧复核)
 - 最近几轮集中在离线诊断。已比较同落骰续招、一条和两条备选、贪心复核、两手搜索以及终局复核。独立的 15 个局面上，64 次迭代的终局复核平均 +1.16 分，有备选时平均用时 49.41 秒。0 次与 16 次终局复核分别为 −0.38 和 −1.05 分。现有结果适合保留为离线回归材料。先暂停继续扫这些预算和备选数量。
 
 ## 多玩家 BGA 清单
@@ -43,5 +44,5 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- inventory-bga
 
 - 正式基线在 [strong-2p.json](../assets/Resources/AI/strong-2p.json)，抓取、训练和偏好标注见 [AI.md](AI.md#抓取-bga-竞技场复盘)。
 - 本地索引为 `Logs/bga-replays/index.json`，首版模型在 `Logs/bga-training/strong-2p-bga.json`，旧实验报告在 `Logs/bga-training/strength-sweep/`。这些文件由 Git 忽略。新会话优先读取报告的摘要，具体局面按种子查阅。
-- `Logs/bga-training/multiplayer/` 含多玩家候选 `strong-2p-bga.json`、离线报告 `report.json` 和实战试跑报告 `live-pilot.json`。
+- `Logs/bga-training/multiplayer/` 含多玩家候选 `strong-2p-bga.json`、离线报告 `report.json`、实战试跑报告 `live-pilot.json`、固定迭代对照 `root-comparison.json` 和终局续跑报告 `placement-continuations.json`。
 - 低预算实验提交为 `7110ad8`。构建和提交遵循仓库的 [AGENTS.md](../AGENTS.md)。

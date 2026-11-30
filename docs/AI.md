@@ -326,6 +326,35 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players
 
 耗时来自同一台 Windows 主机的 4 路并行试跑。逐局动作、得分和搜索统计见本地 `Logs/bga-training/multiplayer/live-pilot.json`。
 
+#### 多玩家先验落骰分歧复核
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune root-compare --report Logs/bga-training/multiplayer/live-pilot.json --positions 32 --jobs 4 --output Logs/bga-training/multiplayer/root-comparison.json
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-compare --report Logs/bga-training/multiplayer/root-comparison.json --placement-differences --jobs 4 --output Logs/bga-training/multiplayer/placement-continuations.json
+```
+
+从四对试跑中取 32 个落骰前局面，用相同局面和搜索种子比较两套预设。样本包括 2 处首次落骰分歧、1 处相同落骰后的首次行动分歧、10 处共同计划和 19 处分歧后的局面。
+
+| 每手固定迭代 | 扩展顺序变化 | 落骰变化 | 完整计划变化 |
+| --- | ---: | ---: | ---: |
+| 64 | 32 | 3 | 7 |
+| 512 | 32 | 8 | 10 |
+| 3200 | 32 | 5 | 9 |
+
+3200 次迭代复现了三处实战首次分歧的完整计划。种子 `429722180` 首手从白 2 落一层房间 2 改为红 4 落一层房间 1，种子 `1158227424` 首手从黑 6 落一层房间 1 改为二层房间 1。种子 `386681210` 的首次分歧是相同落骰后的家臣选择，三次配对续跑分差均持平。种子 `45118664` 的原始换座两局全程行动一致。
+
+五处落骰变化都始于 MCTS。把每处的两套完整计划各执行一次，再由基线替双方每手搜索 512 次，用另外 8 个相同种子分别续跑至终局。四处平均分差改善，一处下降，五个局面等权平均 +6.35 分。
+
+| 对局种子 | 轮次 / 放骰序号 | 候选相对基线的平均终局分差 | 8 次续跑的分差变化范围 |
+| --- | ---: | ---: | ---: |
+| `429722180` | 1 / 1 | +4.63 | −22 至 +25 |
+| `1158227424` | 1 / 1 | +13.13 | +7 至 +21 |
+| `1158227424` | 1 / 2 | +4.00 | −10 至 +11 |
+| `1158227424` | 3 / 3 | −0.50 | −1 至 0 |
+| `386681210` | 2 / 6 | +10.50 | −2 至 +14 |
+
+五处来自三个试跑种子，续跑统一使用基线接手，所得分差衡量的是从单个局面换一条计划后的结果。`1158227424` 的首手在八次续跑都改善，该种子的实战换座平均分差为 −1。结果保留作离线回归材料。
+
 #### 放骰根节点对照
 
 ```powershell
@@ -345,6 +374,8 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-compare -
 ```
 
 工具筛出 3200 次迭代时落骰相同而完整计划不同的局面，按原搜索种子复跑并逐条核对计划。报告记录共同动作前缀、首次分歧，以及 MCTS 生成、兑换后移、回合复核各阶段的计划。两边都能精确求解时直接比较终局分。第三轮第 4 手的精确求解上限为 100 万节点和 20 秒。未能精确求解的局面各用 8 个相同种子，由基线替双方每手搜索 512 次并续跑至终局。
+
+加上 `--placement-differences` 可用同一流程复核改变落骰的局面。报告的 `Placement` 为基线落骰，`PriorPlacement` 为候选落骰。
 
 此轮 7 个局面的首次分歧均来自 MCTS 的后续动作。7 个局面均采用成对续跑。先验相对基线的平均终局分差在 3 个局面下降、3 个持平、1 个上升。三处下降分别是白底奖励 −5.13、园丁选择 −1.63 和主行动选择 −6.00 分。园丁局面在每手 64 次迭代的三次续跑里平均增加 11 分，提高续跑预算并换用 8 个种子后转为下降。当前样本尚未定位到同一种反复漏选的行动链。
 
