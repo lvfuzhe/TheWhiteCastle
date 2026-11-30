@@ -240,6 +240,8 @@ python tools/fetch_bga_replays.py
 
 省略 `--username` 时交互输入用户名，密码输入时不回显。批处理可从环境变量 `BGA_USERNAME` 和 `BGA_PASSWORD` 读取凭据。会话仅在本次运行中保存在内存。
 
+抓取账号见 [BGA 复盘工具登录资料](../tools/bga-replay-login.md)。
+
 默认从给定玩家的姬路城历史抓取最多 30 局。可通过一个或多个 `--stats-url` 更换玩家列表，`--limit 0` 取消扫描总量上限，`--per-source-limit` 限制每份历史的桌数，`--list-only` 只列桌号和复盘链接。工具按 BGA 的竞技场计分字段筛选，只取两名真人正常打完的对局，跳过认输，并按桌号去重。共同对局计入双方的来源额度，复盘只抓取一次。 [默认对局列表](https://boardgamearena.com/gamestats?player=98231251&game_id=2242)
 
 ```powershell
