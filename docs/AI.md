@@ -372,6 +372,27 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players
 
 试跑与独立筛选合计 12 对、24 局，候选 13 胜 11 负，配对平均分差 +2.29，95% 区间为 −0.98 至 +5.57。合计仅用于汇总两轮表现，筛选判定取独立批次。
 
+#### 独立局面的落骰复核
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune root-compare --report Logs/bga-training/multiplayer/live-independent.json --positions 32 --jobs 4 --output Logs/bga-training/multiplayer/root-comparison-independent.json
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-compare --report Logs/bga-training/multiplayer/root-comparison-independent.json --placement-differences --jobs 4 --output Logs/bga-training/multiplayer/placement-continuations-independent.json
+```
+
+在未参与上一轮局面复核的八个对局种子上，沿用相同的局面抽取规则和固定迭代预算。对 3200 次迭代时改变落骰的全部局面，再用第一轮复核的八个续跑种子、每手 512 次迭代成对续跑。按首轮和后两轮分别查看分差变化，以检验首轮收益是否能在新局面复现。
+
+抽取的 32 个局面包含 5 处首次落骰分歧、3 处首次后续行动分歧、10 处共同计划和 14 处分歧后的局面。3200 次迭代复现了八对实战局的首次完整计划分歧，样本中共改变 8 处落骰和 13 条完整计划。64 和 512 次迭代下分别改变 9 处和 4 处落骰。
+
+| 落骰变化所在轮次 | 原试跑局面数 | 原试跑续跑平均分差 | 独立局面数 | 独立续跑平均分差 | 独立局面改善 / 下降 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 第一轮 | 3 | +7.25 | 4 | −0.84 | 2 / 2 |
+| 第二、三轮 | 2 | +5.00 | 4 | +8.63 | 4 / 0 |
+| 合计 | 5 | +6.35 | 8 | +3.89 | 6 / 2 |
+
+独立样本中第一轮的四处落骰变化在第 2 至第 4 手，抽到的 7 个首手局面均保留原落骰。原试跑中的两处首手续跑改善因此缺少同类独立样本。三个实战配对分差为负的种子都先在第一轮落骰处分歧，按种子 `70512283`、`1314375016`、`1870288005` 排列，首次不同计划的续跑均分分别为 +7.25、−5.25、−6.25。
+
+第二、三轮在两个样本中的平均分差均为正，可作为后续按轮次做消融的依据。独立的 8 处落骰变化来自 6 个实战种子，续跑统一由基线接手，整局实战是否受益仍取决于独立换座结果。
+
 #### 放骰根节点对照
 
 ```powershell
