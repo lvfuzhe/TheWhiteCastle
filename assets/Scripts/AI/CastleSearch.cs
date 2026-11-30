@@ -57,6 +57,8 @@ namespace WhiteCastle
 
     public sealed class CastleSearch
     {
+        internal enum PlanStage { Mcts, ExchangeDeferral, DevelopmentReview, ResourceReview }
+
         const int MaxPlanMoves = 128;
         const int FourthHandMctsMilliseconds = 2500;
         readonly AiPreset preset;
@@ -122,6 +124,7 @@ namespace WhiteCastle
 
         public int CompletedIterations { get; private set; }
         internal CastleMove LastMctsMove { get; private set; }
+        internal Action<PlanStage, IReadOnlyList<CastleMove>> PlanObserver { get; set; }
         internal MctsSearch<CastleSimulation,CastleMove>.RootCandidate[] ReadPlannedTurnRoot() =>
             LastMctsMove.Id == null ? Array.Empty<MctsSearch<CastleSimulation,CastleMove>.RootCandidate>() :
                 search.ReadRoot(planningRoot);
@@ -196,7 +199,9 @@ namespace WhiteCastle
                     {
                         LastMctsMove = first;
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
+                        PlanObserver?.Invoke(PlanStage.Mcts,plan);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
+                        PlanObserver?.Invoke(PlanStage.ExchangeDeferral,plan);
                         if (canReview && (reviewTime > 0 || time == 0))
                         {
                             long reviewDeadline = time == 0 ? deadline : Math.Min(deadline,
@@ -205,8 +210,13 @@ namespace WhiteCastle
                                 Stopwatch.GetTimestamp() + (long)(reviewTime*.9*(Stopwatch.Frequency/1000.0)));
                             bool changed = reviewDevelopment && turnReview.ReviewDevelopment(snapshot,plan,weights,seed,
                                 developmentDeadline,cancellation);
-                            if (!changed)
+                            if (changed)
+                                PlanObserver?.Invoke(PlanStage.DevelopmentReview,plan);
+                            else
+                            {
                                 turnReview.ReviewResourceUse(snapshot,plan,weights,seed,reviewDeadline,cancellation);
+                                PlanObserver?.Invoke(PlanStage.ResourceReview,plan);
+                            }
                         }
                     }
                     CompletedIterations = search.CompletedIterations;

@@ -9,17 +9,17 @@ static class RootComparison
     static readonly int[] Budgets = { 64, 512, 3200 };
     static readonly int[] ContinuationSeeds = { 143431, 295937, 806873 };
 
-    sealed record Case(int GameSeed, int ActionIndex, string Game, string Group, State State,
+    internal sealed record Case(int GameSeed, int ActionIndex, string Game, string Group, State State,
         string[] RecordedPlan, string[] OtherRecordedPlan);
-    sealed record Candidate(string Move, double Heuristic, double Prior, int? ExpansionOrder, int Visits, double? MeanReturn);
-    sealed record SearchResult(int Iterations, double Milliseconds, string MctsMove, string[] Plan, string Endgame,
+    internal sealed record Candidate(string Move, double Heuristic, double Prior, int? ExpansionOrder, int Visits, double? MeanReturn);
+    internal sealed record SearchResult(int Iterations, double Milliseconds, string MctsMove, string[] Plan, string Endgame,
         Candidate[] Candidates);
-    sealed record ComparisonAtBudget(int Budget, SearchResult Baseline, SearchResult Prior);
-    sealed record Continuation(int Seed, int BaselineMargin, int PriorMargin);
-    sealed record PositionResult(Case Position, int SearchSeed, ComparisonAtBudget[] Runs, Continuation[] Continuations);
-    sealed record Summary(int Budget, int MctsMoveChanges, int PlacementChanges, int PlanChanges,
+    internal sealed record ComparisonAtBudget(int Budget, SearchResult Baseline, SearchResult Prior);
+    internal sealed record Continuation(int Seed, int BaselineMargin, int PriorMargin);
+    internal sealed record PositionResult(Case Position, int SearchSeed, ComparisonAtBudget[] Runs, Continuation[] Continuations);
+    internal sealed record Summary(int Budget, int MctsMoveChanges, int PlacementChanges, int PlanChanges,
         int ExpansionChanges, double BaselineMeanMs, double PriorMeanMs);
-    sealed record Report(int Version, string Source, int Comparison, int Jobs, AiPreset Baseline, AiPreset Prior,
+    internal sealed record Report(int Version, string Source, int Comparison, int Jobs, AiPreset Baseline, AiPreset Prior,
         int ContinuationIterations, Summary[] Summary, PositionResult[] Positions);
 
     internal static int Run(Arguments args)
@@ -147,7 +147,7 @@ static class RootComparison
         return moves[start..end].Select(move=>move.Move).ToArray();
     }
 
-    static string Placement(string[] plan) => plan.FirstOrDefault(move=>move.StartsWith("place:",StringComparison.Ordinal));
+    internal static string Placement(string[] plan) => plan.FirstOrDefault(move=>move.StartsWith("place:",StringComparison.Ordinal));
     static IEnumerable<string> Expansion(SearchResult search) => search.Candidates.Where(move=>move.ExpansionOrder.HasValue)
         .OrderBy(move=>move.ExpansionOrder).Select(move=>move.Move);
 
@@ -194,6 +194,11 @@ static class RootComparison
     {
         var rules = new Rules(start);
         foreach (var id in plan) rules.Apply(id);
+        return PlayToFinish(rules,start.active,baseline,seed,ContinuationIterations);
+    }
+
+    internal static int PlayToFinish(Rules rules,int seat,CastleSearch baseline,int seed,int iterations)
+    {
         var moves = new List<CastleMove>();
         int actions = 0;
         while (rules.State.phase != Phase.Finished)
@@ -201,12 +206,12 @@ static class RootComparison
             var state = rules.State;
             baseline.Capture(state);
             int turnSeed = Matches.DecisionSeed(seed,state.round*32+state.turn,state.active);
-            baseline.PlanTurn(turnSeed,moves,Program.Stop.Token,iterations:ContinuationIterations,milliseconds:0);
+            baseline.PlanTurn(turnSeed,moves,Program.Stop.Token,iterations:iterations,milliseconds:0);
             if (moves.Count == 0 || (actions += moves.Count) > 3500)
                 throw new InvalidDataException("The continuation did not reach a terminal position.");
             foreach (var move in moves) rules.Apply(move.Id);
         }
         var scores = rules.Scores();
-        return scores.Single(score=>score.player == start.active).total - scores.Single(score=>score.player != start.active).total;
+        return scores.Single(score=>score.player == seat).total - scores.Single(score=>score.player != seat).total;
     }
 }

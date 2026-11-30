@@ -41,7 +41,7 @@ static class Program
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|arena|ablate | train-bga | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|chain-compare|arena|ablate | train-bga | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
