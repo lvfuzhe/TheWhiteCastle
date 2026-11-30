@@ -45,6 +45,7 @@ static class Checks
         CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
+        CheckReplayPlacementPolicy();
         int movesChecked=0, rolls=0, draws=0;
         State benchmark=null;
         foreach(int count in new[]{2,3,4})
@@ -1767,6 +1768,46 @@ static class Checks
         Require(engine.TryFindMove(root,128,17,out int best) && best==1 && root.Remaining==4,"MCTS failed forced win.");
         root.Remaining=0;
         Require(!engine.TryFindMove(root,128,17,out _),"Terminal states must not return a move.");
+    }
+
+    static void CheckReplayPlacementPolicy()
+    {
+        var root = new Stones();
+        int rootCalls = 0;
+        var engine = new MctsSearch<Stones,int>(()=>new Stones(),2,2,
+            orderRootMove:(state,move)=>
+            {
+                Require(state.Remaining == root.Remaining,"The placement policy leaked past the root.");
+                rootCalls++;
+                return move == 1 ? 3 : 0;
+            });
+        Require(engine.TryFindMove(root,0,17,out int greedy) && greedy == 2 && rootCalls == 0,
+            "The placement policy changed the no-search fallback.");
+        Require(engine.TryFindMove(root,1,17,out int first) && first == 1 && rootCalls == 2,
+            "The placement policy did not affect root expansion.");
+
+        var preset = Program.Current("strong-2p");
+        preset.placementPolicy = new CastlePlacementPolicy { version=1, strength=.75, coefficients=new double[13] };
+        preset.placementPolicy.coefficients[1] = 1;
+        var roundTrip = Program.ReadPreset(JsonSerializer.Serialize(preset,Program.Json),preset.id);
+        var copied = roundTrip.Copy();
+        copied.placementPolicy.coefficients[1] = -1;
+        Require(roundTrip.placementPolicy.coefficients[1] == 1,"A copied preset shared the fitted model array.");
+
+        var rules = Rules.NewGame(2,71);
+        while (rules.State.phase == Phase.Draft)
+            rules.Apply(rules.Choices()[0].id);
+        var simulation = new CastleSimulation(2,roundTrip);
+        simulation.State.CopyFrom(rules.State);
+        var choices = new CastleMove[128];
+        var placements = choices.Take(simulation.WriteMoves(choices)).Where(move=>move.Is("place")).ToArray();
+        var expected = .75*Math.Tanh(1);
+        Require(placements.Any(move=>move.IsLeftEndpoint) && placements.Any(move=>!move.IsLeftEndpoint) &&
+            placements.All(move=>simulation.PlacementOrderBonus(move) == (move.IsLeftEndpoint ? expected : 0)),
+            "The live policy did not use the legal move's bridge endpoint.");
+        Require(simulation.PlacementOrderBonus(new CastleMove("trade:3")) == 0,
+            "The placement policy altered a resource exchange.");
+        Console.WriteLine("PASS BGA placement policy: root ordering, legal endpoints, preset round trip and model isolation.");
     }
 
     sealed class Stones : IMctsState<Stones,int>

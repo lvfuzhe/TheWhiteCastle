@@ -37,6 +37,7 @@ namespace WhiteCastle
 
         // Follow-up choices other than trades use their rule command IDs.
         public int ActionIndex => indexPlusOne - 1;
+        internal bool IsLeftEndpoint => (ActionIndex / PlacementSlots & 1) == 0;
         static int Read(string id, ref int index)
         {
             if (index == id.Length) return -1;
@@ -89,7 +90,8 @@ namespace WhiteCastle
                     turnPlan.CanDeferAtConfirmation(simulation, alternative, choice),
                 (simulation, rollout) => simulation.HasContinuation(rollout),
                 (simulation, move) => simulation.ContinuationAdjustment(move, thorough:false),
-                (simulation, move) => simulation.ContinuationAdjustment(move));
+                (simulation, move) => simulation.ContinuationAdjustment(move),
+                this.preset.placementPolicy?.strength > 0 ? (simulation, move) => simulation.PlacementOrderBonus(move) : null);
         }
 
         // Call on the owner thread. Search only touches its private copy thereafter.
@@ -373,6 +375,18 @@ namespace WhiteCastle
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
+
+        internal double PlacementOrderBonus(CastleMove move)
+        {
+            if (!move.Is("place")) return 0;
+            foreach (var die in State.bridge)
+                if (die.id == move.First)
+                {
+                    var space = State.spaces[move.Second];
+                    return preset.placementPolicy.Bonus(space.id,rules.Difference(die,space),move.IsLeftEndpoint,rules.Current);
+                }
+            return 0;
+        }
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
     }
 }

@@ -248,6 +248,38 @@ python tools/fetch_bga_replays.py --stats-url 'https://boardgamearena.com/gamest
 
 默认输出位于 `Logs/bga-replays/`。`index.json` 记录来源、桌号、官方复盘链接、对局元数据及下载结果。每局对应一个以桌号命名的 JSON，保留 BGA 的事件顺序和事件参数。可以直接用官方链接看棋盘回放。本地 JSON 是 BGA 原始事件记录，尚未转换为本项目的规则命令或逐步局面快照。尚未生成的复盘会请求 BGA 准备归档。重跑时复用已下载的复盘，`--refresh` 会重新下载。单桌失败会记入索引并继续抓取。
 
+#### 用复盘训练放骰排序
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga
+```
+
+训练器读取 `Logs/bga-replays/index.json`，按事件还原每次落骰前的 BGA 合法候选、钱币和灯笼，剔除撤销的走法及未打完整的对局。默认学习来源网址指定玩家的已确认落骰，可用 `--player` 显式指定一个或多个玩家。留出集按整桌切分，`--seed` 控制切分。用 `--index` 和 `--output` 可更换输入和输出目录。
+
+输出 `Logs/bga-training/strong-2p-bga.json` 和 `report.json`。候选预设只给强双人 MCTS 的根节点放骰扩展排序加上有界模型分。测试报告记录留出集命中率、对数损失，以及训练和留出局面的候选分数。完整行动链、模拟回报和终局求解沿用现有搜索。
+
+复盘人员可以从报告中挑选标记为 `training` 的局面。标注文件是 JSON 数组，每条记录使用报告的桌号、事件 UID，以及两个合法候选的骰子 ID 和落点 ID。 `Result` 可填 `a`、`b`、`tie` 或 `uncertain`。成对偏好替换该手的实战走法标签，`uncertain` 跳过该手。用同一个索引、玩家筛选和种子运行 `train-bga --labels 路径`，留出桌的标注会被拒绝。
+
+```json
+[
+  {
+    "Table": "桌号",
+    "Uid": "事件 UID",
+    "DieA": 1,
+    "SpaceA": "action-space-main-board-well",
+    "DieB": 2,
+    "SpaceB": "action-space-main-board-steward-1",
+    "Result": "a"
+  }
+]
+```
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --preset current --preset Logs/bga-training/strong-2p-bga.json --pairs 48 --iterations 64 --milliseconds 0 --seed 129173017 --jobs 6
+```
+
+首批复盘用 22 桌 198 手训练，剩余 7 桌 63 手的前三命中率为 34.1%。64 次固定迭代对打中候选胜 57/96 局，平均分差为 +0.72，配对区间为 −1.07 至 +2.50。现有强双人预设继续作为正式配置。按实战预算验证时，可用 `preset-match --budget live --promotion-report` 生成应用报告，并沿用现有应用门槛。
+
 #### 复盘 AI 分歧
 
 1. **准备材料。** 展开多个独立种子的分歧，保留种子、规则变体、席位、行动前局面、两种合法动作、执行结果、预设和相关估值源码。

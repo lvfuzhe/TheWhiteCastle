@@ -2,6 +2,53 @@ using System;
 
 namespace WhiteCastle
 {
+
+    [Serializable]
+    public sealed class CastlePlacementPolicy
+    {
+        internal const int Version = 1;
+        internal const int FeatureCount = 13;
+        public int version;
+        public double strength;
+        public double[] coefficients;
+
+        internal bool IsValid() => version == Version && AiPreset.Between(strength,0,2) &&
+            coefficients != null && coefficients.Length == FeatureCount &&
+            Array.TrueForAll(coefficients,value => AiPreset.Between(value,-16,16));
+
+        internal CastlePlacementPolicy Copy() => new CastlePlacementPolicy
+        {
+            version = version, strength = strength, coefficients = (double[])coefficients.Clone()
+        };
+
+        // The offline trainer and live search both use these public, pre-placement values.
+        internal static void Encode(Span<double> features, int space, int coinChange, bool left, int coins, int lantern)
+        {
+            features.Clear();
+            features[0] = coinChange/5.0;
+            features[1] = left ? 1 : 0;
+            features[2] = left ? Math.Min(8,lantern)/8.0 : 0;
+            features[3] = Math.Max(0,-coinChange)/(double)Math.Max(1,coins);
+            features[4] = Math.Max(0,coinChange)/5.0 * (1-Math.Min(10,coins)/10.0);
+            int destination = space < 3 ? 0 : space < 5 ? 1 : space < 8 ? space-3 : 5+(space-8)%3;
+            features[5+destination] = 1;
+        }
+
+        internal static double Logit(ReadOnlySpan<double> features, double[] weights)
+        {
+            double value = 0;
+            for (int i = 0; i < features.Length; i++) value += features[i]*weights[i];
+            return value;
+        }
+
+        internal double Bonus(int space, int coinChange, bool left, Player player)
+        {
+            Span<double> features = stackalloc double[FeatureCount];
+            Encode(features,space,coinChange,left,player.Get(Resource.Coin),player.lantern.Count);
+            return strength*Math.Tanh(Logit(features,coefficients));
+        }
+    }
+
     [Serializable]
     public sealed class AiRoundWeights
     {
@@ -38,6 +85,7 @@ namespace WhiteCastle
         public string finalRoundSearch;
         public double exploration, noiseProbability, noiseAmplitude;
         public AiRoundWeights[] rounds;
+        public CastlePlacementPolicy placementPolicy;
 
         public bool Omniscient => id == "strong-2p" || id == "strong-multi";
         public bool Duel => id == "weak-2p" || id == "strong-2p";
@@ -50,6 +98,7 @@ namespace WhiteCastle
         {
             var copy = (AiPreset)MemberwiseClone();
             copy.rounds = Array.ConvertAll(rounds, round => round.Copy());
+            copy.placementPolicy = placementPolicy?.Copy();
             return copy;
         }
 
@@ -76,6 +125,7 @@ namespace WhiteCastle
                 (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "placement" && finalRoundSearch != "exact" &&
                     finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
                 (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||
+                (placementPolicy != null && (id != "strong-2p" || !placementPolicy.IsValid())) ||
                 treeDepth < 1 || treeDepth > 96 || rolloutSteps < 1 || rolloutSteps > 160 ||
                 !Between(exploration, .05, 4) || !Between(noiseProbability, 0, 1) || !Between(noiseAmplitude, 0, 4) ||
                 rounds == null || rounds.Length != State.RoundCount)

@@ -43,6 +43,7 @@ namespace PortableBoardAi
         private readonly Func<TState, bool, bool> canRefine;
         private readonly Func<TState, TMove, double> refineMove;
         private readonly Func<TState, TMove, double> refineRootMove;
+        private readonly Func<TState, TMove, double> orderRootMove;
         private readonly Dictionary<(int Scope, int Depth, object Position), int> transpositions =
             new Dictionary<(int Scope, int Depth, object Position), int>();
         private readonly double[] utilities;
@@ -62,7 +63,7 @@ namespace PortableBoardAi
             Func<TState, object> positionKey = null, Func<TMove, bool> endsTurn = null,
             Func<TState, TMove, TMove, bool> preferWhenClose = null,
             Func<TState, bool, bool> canRefine = null, Func<TState, TMove, double> refineMove = null,
-            Func<TState, TMove, double> refineRootMove = null)
+            Func<TState, TMove, double> refineRootMove = null, Func<TState, TMove, double> orderRootMove = null)
         {
             if (createBuffer == null) throw new ArgumentNullException(nameof(createBuffer));
             if (playerCount < 2) throw new ArgumentOutOfRangeException(nameof(playerCount));
@@ -89,6 +90,7 @@ namespace PortableBoardAi
             this.canRefine = canRefine;
             this.refineMove = refineMove;
             this.refineRootMove = refineRootMove;
+            this.orderRootMove = orderRootMove;
             moves = new TMove[maxMoves];
             path = new int[checked(treeDepth + 1)];
             utilities = new double[playerCount];
@@ -263,6 +265,8 @@ namespace PortableBoardAi
                 var move = moves[index];
                 if (parent >= 0 && FindEdge(parent, move) != 0) continue;
                 var value = simulation.MoveValue(move);
+                if (parent == 0 && orderRootMove != null)
+                    value += orderRootMove(simulation,move);
                 if (noise != null) value += noiseAmplitude * noise.NextDouble();
                 int slot = Math.Min(shortlisted, limit - 1);
                 if (shortlisted == limit && value <= values[slot]) continue;
