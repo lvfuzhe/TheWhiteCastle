@@ -11,16 +11,16 @@ static class ChainReview
     const int MinimumVisits = 8;
     static readonly int[] Seeds = { 173087, 318271, 480881, 652723, 811447, 912049, 1408121, 1630159 };
 
-    sealed record Edge(string Move,int Visits,double? MeanReturn);
-    sealed record Decision(string[] Prefix,string Chosen,Edge[] Choices);
-    sealed record Branch(Decision Decision,Edge Alternative,double VisitShare);
-    sealed record Continuation(int Seed,int OriginalMargin,int AlternativeMargin);
-    sealed record Alternative(Branch Branch,string[] Plan,double ReplyAdvantage,Continuation[] Continuations);
-    sealed record Selection(int AlternativeLimit,int? SelectedRank,double MeanMarginChange,double ReviewMilliseconds);
-    sealed record Result(int GameSeed,int ActionIndex,string Game,string[] Original,string[] Reference,
+    internal sealed record Edge(string Move,int Visits,double? MeanReturn);
+    internal sealed record Decision(string[] Prefix,string Chosen,Edge[] Choices);
+    internal sealed record Branch(Decision Decision,Edge Alternative,double VisitShare);
+    internal sealed record Continuation(int Seed,int OriginalMargin,int AlternativeMargin);
+    internal sealed record Alternative(Branch Branch,string[] Plan,double ReplyAdvantage,Continuation[] Continuations);
+    internal sealed record Selection(int AlternativeLimit,int? SelectedRank,double MeanMarginChange,double ReviewMilliseconds);
+    internal sealed record Result(int GameSeed,int ActionIndex,string Game,string[] Original,string[] Reference,
         Decision[] Decisions,Alternative[] Alternatives,Selection[] Selections);
-    sealed record Summary(int AlternativeLimit,int Replacements,int Improved,int Equal,int Worsened,double MeanMarginChange);
-    sealed record Report(int Version,string Source,bool IncludeAgreements,int SearchIterations,int ReplySamples,int MinimumVisits,
+    internal sealed record Summary(int AlternativeLimit,int Replacements,int Improved,int Equal,int Worsened,double MeanMarginChange);
+    internal sealed record Report(int Version,string Source,bool IncludeAgreements,int SearchIterations,int ReplySamples,int MinimumVisits,
         int ContinuationIterations,int[] Seeds,Summary[] Summary,Result[] Positions);
 
     internal static int Run(Arguments args)

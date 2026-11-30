@@ -20,6 +20,7 @@ static class AiDiagnostics
             "root-compare" => RootComparison.Run(new Arguments(args.Skip(1).ToArray())),
             "chain-compare" => ChainComparison.Run(new Arguments(args.Skip(1).ToArray())),
             "chain-review" => ChainReview.Run(new Arguments(args.Skip(1).ToArray())),
+            "chain-recheck" => ChainRecheck.Run(new Arguments(args.Skip(1).ToArray())),
             "arena" => RunArena(args),
             "ablate" => Ablate(args),
             "run" => RunTuning(args),
@@ -83,6 +84,7 @@ static class AiDiagnostics
         Console.WriteLine("autotune root-compare --report PATH [--comparison 1] [--positions 32] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune chain-compare --report PATH [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune chain-review --report PATH [--alternatives 1|2] [--include-agreements] [--jobs 1] [--output PATH]");
+        Console.WriteLine("autotune chain-recheck --report PATH [--roots PATH] [--jobs 1] [--output PATH]");
         return 0;
     }
     private static int RunTuning(string[] args)
