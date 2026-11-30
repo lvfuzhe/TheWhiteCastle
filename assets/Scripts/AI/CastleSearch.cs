@@ -128,6 +128,19 @@ namespace WhiteCastle
         internal MctsSearch<CastleSimulation,CastleMove>.RootCandidate[] ReadPlannedTurnRoot() =>
             LastMctsMove.Id == null ? Array.Empty<MctsSearch<CastleSimulation,CastleMove>.RootCandidate>() :
                 search.ReadRoot(planningRoot);
+        internal MctsSearch<CastleSimulation,CastleMove>.PlanChoice[] ReadPlannedTurnChoices(IReadOnlyList<CastleMove> prefix) =>
+            search.ReadPlanChoices(planningRoot,prefix);
+
+        internal bool TryPlanAlternative(IReadOnlyList<CastleMove> prefix,CastleMove alternative,List<CastleMove> plan,
+            CancellationToken cancellation)
+        {
+            plan.Clear();
+            plan.AddRange(prefix);
+            if (!search.TryAppendAlternative(planningRoot,prefix,alternative,plan,EndsTurn,MaxPlanMoves,cancellation) ||
+                !EndsTurn(plan[plan.Count-1])) return false;
+            turnPlan.DeferExchanges(snapshot,plan,cancellation);
+            return true;
+        }
         internal string EndgameAlgorithm { get; private set; }
         internal int EndgameNodes { get; private set; }
         internal int EndgameDepth { get; private set; }

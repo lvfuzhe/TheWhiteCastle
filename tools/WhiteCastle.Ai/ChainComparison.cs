@@ -108,7 +108,7 @@ static class ChainComparison
         return stages.ToArray();
     }
 
-    static State Settle(State start,string[] plan)
+    internal static State Settle(State start,string[] plan)
     {
         if (plan.Length == 0 || plan[^1] != "confirm" || plan.Count(move=>move.StartsWith("place:",StringComparison.Ordinal)) != 1)
             throw new InvalidDataException("Expected a complete plan through placement and confirmation.");

@@ -262,7 +262,7 @@ namespace WhiteCastle
             return null;
         }
 
-        bool TryCompareReplies(State original, State candidate, int seat, int seed, long deadline,
+        internal bool TryCompareReplies(State original, State candidate, int seat, int seed, long deadline,
             CancellationToken cancellation, out double advantage, int samples)
         {
             advantage = 0;

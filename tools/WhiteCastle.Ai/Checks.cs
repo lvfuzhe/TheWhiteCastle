@@ -1791,9 +1791,17 @@ static class Checks
             rootTrace[0].MeanReturn.HasValue && rootTrace[1].Move == 2 && !rootTrace[1].ExpansionOrder.HasValue &&
             rootTrace[1].Visits == 0 && !rootTrace[1].MeanReturn.HasValue,
             "Root diagnostics did not distinguish expanded and unexpanded legal moves.");
+        Require(!engine.TryAppendAlternative(root,Array.Empty<int>(),2,new List<int>(),_=>true,4,default),
+            "A review treated a legal but unvisited move as a visited edge.");
         Require(engine.TryFindMove(root,2,17,out _) &&
             engine.ReadRoot(root).Select(move=>move.ExpansionOrder).SequenceEqual(new int?[]{1,2}),
             "Root diagnostics did not preserve edge creation order.");
+        var choicesBefore = engine.ReadPlanChoices(root,Array.Empty<int>());
+        var alternate = new List<int>();
+        Require(engine.TryAppendAlternative(root,Array.Empty<int>(),2,alternate,_=>true,4,default) &&
+            alternate.SequenceEqual(new[]{2}) && choicesBefore.All(choice=>choice.Visits == 1) &&
+            engine.ReadPlanChoices(root,Array.Empty<int>()).Select(choice=>choice.Visits).SequenceEqual(new[]{1,1}),
+            "Reviewing a visited alternative changed the original search tree.");
         Require(engine.TryFindMove(root,0,17,out _) && engine.ReadRoot(root).All(move=>move.Visits == 0),
             "A new search exposed stale root visits.");
 
