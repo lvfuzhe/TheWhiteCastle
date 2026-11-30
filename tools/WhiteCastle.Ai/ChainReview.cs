@@ -15,17 +15,21 @@ static class ChainReview
     sealed record Decision(string[] Prefix,string Chosen,Edge[] Choices);
     sealed record Branch(Decision Decision,Edge Alternative,double VisitShare);
     sealed record Continuation(int Seed,int OriginalMargin,int AlternativeMargin);
+    sealed record Alternative(Branch Branch,string[] Plan,double ReplyAdvantage,Continuation[] Continuations);
+    sealed record Selection(int AlternativeLimit,int? SelectedRank,double MeanMarginChange,double ReviewMilliseconds);
     sealed record Result(int GameSeed,int ActionIndex,string Game,string[] Original,string[] Reference,
-        Decision[] Decisions,Branch Branch,string[] Alternative,double? ReplyAdvantage,bool Replaced,
-        double ReviewMilliseconds,Continuation[] Continuations);
-    sealed record Report(int Version,string Source,int SearchIterations,int ReplySamples,int MinimumVisits,
-        int ContinuationIterations,int[] Seeds,Result[] Positions);
+        Decision[] Decisions,Alternative[] Alternatives,Selection[] Selections);
+    sealed record Summary(int AlternativeLimit,int Replacements,int Improved,int Equal,int Worsened,double MeanMarginChange);
+    sealed record Report(int Version,string Source,bool IncludeAgreements,int SearchIterations,int ReplySamples,int MinimumVisits,
+        int ContinuationIterations,int[] Seeds,Summary[] Summary,Result[] Positions);
 
     internal static int Run(Arguments args)
     {
         string source = Path.GetFullPath(args.Text("report") ?? throw new ArgumentException("Supply --report PATH."));
         string output = args.Text("output");
         int jobs = args.Int("jobs",1,1,64);
+        int limit = args.Int("alternatives",1,1,2);
+        bool includeAgreements = args.Flag("include-agreements");
         args.Done();
         var report = Program.Read<RootComparison.Report>(source);
         if (report.Version != 1 || report.Prior.id != "strong-2p")
@@ -35,9 +39,9 @@ static class ChainReview
             var run = entry.Runs.Single(run=>run.Budget == SearchIterations);
             string placement = RootComparison.Placement(run.Baseline.Plan);
             return placement != null && placement == RootComparison.Placement(run.Prior.Plan) &&
-                !run.Baseline.Plan.SequenceEqual(run.Prior.Plan);
+                (includeAgreements || !run.Baseline.Plan.SequenceEqual(run.Prior.Plan));
         }).ToArray();
-        if (cases.Length == 0) throw new InvalidDataException("No same-placement differences to review.");
+        if (cases.Length == 0) throw new InvalidDataException("No applicable same-placement positions to review.");
 
         var results = new Result[cases.Length];
         int completed = 0;
@@ -46,17 +50,30 @@ static class ChainReview
             MaxDegreeOfParallelism=jobs, CancellationToken=Program.Stop.Token
         },i =>
         {
-            var result = Inspect(cases[i],report.Baseline,report.Prior);
+            var result = Inspect(cases[i],report.Baseline,report.Prior,limit);
             results[i] = result;
             Console.WriteLine($"{Interlocked.Increment(ref completed)}/{cases.Length}: {result.GameSeed}/{result.ActionIndex}, " +
-                $"{result.Branch?.Alternative.Move ?? "no alternative"}, replaced={result.Replaced}.");
+                $"{result.Alternatives.Length} alternatives, selections " +
+                string.Join(", ",result.Selections.Select(item=>item.SelectedRank?.ToString() ?? "original"))+".");
         });
-        Program.Save(new Report(1,source,SearchIterations,ReplySamples,MinimumVisits,ContinuationIterations,Seeds,results),
+        var summaries = Enumerable.Range(1,limit).Select(width=>
+        {
+            var selections = results.Select(result=>result.Selections[width-1]).ToArray();
+            return new Summary(width,selections.Count(item=>item.SelectedRank.HasValue),
+                selections.Count(item=>item.MeanMarginChange > 0),selections.Count(item=>item.MeanMarginChange == 0),
+                selections.Count(item=>item.MeanMarginChange < 0),selections.Average(item=>item.MeanMarginChange));
+        }).ToArray();
+        foreach (var summary in summaries)
+            Console.WriteLine($"Limit {summary.AlternativeLimit}: {summary.Replacements} replacements, " +
+                $"{summary.Improved}/{summary.Equal}/{summary.Worsened} improved/equal/worsened, " +
+                $"{summary.MeanMarginChange:+0.00;-0.00;0.00} mean terminal margin.");
+        Program.Save(new Report(2,source,includeAgreements,SearchIterations,ReplySamples,MinimumVisits,
+            ContinuationIterations,Seeds,summaries,results),
             "ai-diagnostics","chain-review",output);
         return 0;
     }
 
-    static Result Inspect(RootComparison.PositionResult entry,AiPreset baseline,AiPreset prior)
+    static Result Inspect(RootComparison.PositionResult entry,AiPreset baseline,AiPreset prior,int limit)
     {
         var position = entry.Position;
         var run = entry.Runs.Single(run=>run.Budget == SearchIterations);
@@ -77,7 +94,7 @@ static class ChainReview
         string[] original = run.Prior.Plan;
         var settled = ChainComparison.Settle(position.State,original);
         var keys = new CastlePositionKeys();
-        var originalKey = keys.Read(settled,includeHidden:true);
+        var settlements = new HashSet<CastlePosition> { keys.Read(settled,includeHidden:true) };
         long started = Stopwatch.GetTimestamp();
         var decisions = new List<Decision>();
         var branches = new List<Branch>();
@@ -97,10 +114,13 @@ static class ChainReview
                     branches.Add(new Branch(decision,edge,edge.Visits/(double)(visits+edge.Visits)));
         }
 
-        Branch selected = null;
-        State alternateState = null;
-        string[] alternative = null;
+        var alternatives = new List<Alternative>(limit);
+        var alternateStates = new List<State>(limit);
+        var selections = new Selection[limit];
+        int? selected = null;
+        double bestReply = 0;
         var candidate = new List<CastleMove>();
+        var review = new CastleTurnReview(2,baseline,keys);
         foreach (var branch in branches.OrderByDescending(item=>item.VisitShare)
             .ThenByDescending(item=>item.Alternative.Visits).ThenByDescending(item=>item.Alternative.MeanReturn))
         {
@@ -109,32 +129,42 @@ static class ChainReview
             var commands = candidate.Select(move=>move.Id).ToArray();
             if (RootComparison.Placement(commands) != RootComparison.Placement(original)) continue;
             var state = ChainComparison.Settle(position.State,commands);
-            if (originalKey.Equals(keys.Read(state,includeHidden:true))) continue;
-            selected = branch;
-            alternative = commands;
-            alternateState = state;
-            break;
-        }
-
-        double? advantage = null;
-        if (selected != null)
-        {
-            var review = new CastleTurnReview(2,baseline,keys);
-            if (!review.TryCompareReplies(settled,alternateState,position.State.active,entry.SearchSeed,long.MaxValue,
+            if (!settlements.Add(keys.Read(state,includeHidden:true))) continue;
+            if (!review.TryCompareReplies(settled,state,position.State.active,entry.SearchSeed,long.MaxValue,
                 token,out double reply,ReplySamples))
                 throw new InvalidDataException("The reply comparison stopped before finishing all samples.");
-            advantage = reply;
+            alternatives.Add(new Alternative(branch,commands,reply,null));
+            alternateStates.Add(state);
+            int rank = alternatives.Count;
+            if (reply > bestReply)
+            {
+                bestReply = reply;
+                selected = rank;
+            }
+            selections[rank-1] = new Selection(rank,selected,0,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (rank == limit) break;
         }
-        double milliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        var continuations = Array.Empty<Continuation>();
-        if (alternateState != null)
+        for (int i=alternatives.Count; i<limit; i++)
+            selections[i] = new Selection(i+1,selected,0,Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        if (alternatives.Count > 0)
         {
             var replySearch = new CastleSearch(baseline,2);
-            continuations = Seeds.Select(seed=>new Continuation(seed,
-                RootComparison.PlayToFinish(new Rules(settled),position.State.active,replySearch,seed,ContinuationIterations),
-                RootComparison.PlayToFinish(new Rules(alternateState),position.State.active,replySearch,seed,ContinuationIterations))).ToArray();
+            int seat = position.State.active;
+            var margins = Seeds.Select(seed=>RootComparison.PlayToFinish(new Rules(settled),seat,replySearch,
+                seed,ContinuationIterations)).ToArray();
+            for (int i=0; i<alternatives.Count; i++)
+            {
+                var state = alternateStates[i];
+                var continuations = Seeds.Select((seed,index)=>new Continuation(seed,margins[index],
+                    RootComparison.PlayToFinish(new Rules(state),seat,replySearch,seed,ContinuationIterations))).ToArray();
+                alternatives[i] = alternatives[i] with { Continuations=continuations };
+            }
+            for (int i=0; i<selections.Length; i++)
+                if (selections[i].SelectedRank is int rank)
+                    selections[i] = selections[i] with { MeanMarginChange=alternatives[rank-1].Continuations
+                        .Average(result=>result.AlternativeMargin-result.OriginalMargin) };
         }
         return new Result(position.GameSeed,position.ActionIndex,position.Game,original,run.Baseline.Plan,
-            decisions.ToArray(),selected,alternative,advantage,advantage > 0,milliseconds,continuations);
+            decisions.ToArray(),alternatives.ToArray(),selections);
     }
 }

@@ -165,7 +165,7 @@ sealed class Arguments
 {
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
-    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report" };
+    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","include-agreements" };
     public string Command { get; }
     public Arguments(string[] args)
     {

@@ -316,6 +316,14 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-review --
 
 原有 7 例中找到 6 条可复核路线，短续跑接受了两条。白底奖励和园丁路线的平均终局分差分别增加 5.13 和 1.63 分。主行动例的武士分支已访问 25 次，单条备选名额被另一条相对访问量更高的分支占用。独立种子 `163446889` 的 6 对换座局中，先验与现行配置各胜 6 局；这些对局用于提取局面。从中抽取 20 个放骰前局面，3200 次迭代下仅出现 1 处同落骰计划分歧。原型比较两条路线的短续跑得分相同，保留原计划。备选在 8 次终局续跑中平均多 1.13 分，单次分差变化介于 −4 和 +4 分。复核暂作为离线工具，独立样本还不足以支持接入实战或启动 48 对终测。
 
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-review --report Logs/bga-training/strength-sweep/root-comparison.json --alternatives 2 --jobs 4 --output Logs/bga-training/strength-sweep/chain-review-width-known.json
+```
+
+`--alternatives 2` 在同一次运行中比较一个和两个备选名额。相同落骰且结算局面重复的路线共用一个名额，短续跑评分相同时保留先比较的路线。两种名额设置共用原计划的终局续跑结果。`--include-agreements` 也复核基线与先验计划完全一致的局面。
+
+原有 7 例中，两个备选名额把平均终局分差收益从 +0.96 提高到 +1.82。新增的替换找回了访问 25 次的武士路线，8 次续跑都多 6 分。独立样本来自种子 `1072741187` 的 8 对换座对局。抽取的 16 个局面里有 15 个保持相同落骰，其中 13 个原计划一致。两个名额设置都只替换了同一条路线，终局分差收益均为 0。该并行试验中，平均离线复核耗时从 36.65 毫秒增加到 60.97 毫秒。结果记录在 `chain-review-width-known.json` 和 `chain-review-width-holdout.json`，双名额复核继续作为离线诊断。
+
 #### 复盘 AI 分歧
 
 1. **准备材料。** 展开多个独立种子的分歧，保留种子、规则变体、席位、行动前局面、两种合法动作、执行结果、预设和相关估值源码。
