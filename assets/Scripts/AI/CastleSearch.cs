@@ -408,12 +408,13 @@ namespace WhiteCastle
 
         internal double PlacementOrderBonus(CastleMove move)
         {
-            if (!move.Is("place")) return 0;
+            var policy = preset.placementPolicy;
+            if (policy == null || State.round < policy.startRound || !move.Is("place")) return 0;
             foreach (var die in State.bridge)
                 if (die.id == move.First)
                 {
                     var space = State.spaces[move.Second];
-                    return preset.placementPolicy.Bonus(space.id,rules.Difference(die,space),move.IsLeftEndpoint,rules.Current);
+                    return policy.Bonus(space.id,rules.Difference(die,space),move.IsLeftEndpoint,rules.Current);
                 }
             return 0;
         }

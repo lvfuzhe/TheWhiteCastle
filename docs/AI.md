@@ -393,6 +393,30 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-compare -
 
 第二、三轮在两个样本中的平均分差均为正，可作为后续按轮次做消融的依据。独立的 8 处落骰变化来自 6 个实战种子，续跑统一由基线接手，整局实战是否受益仍取决于独立换座结果。
 
+#### 多玩家先验按轮次消融
+
+强双人候选可在 `placementPolicy.startRound` 指定开始应用根节点先验的轮次。缺省、`0` 与 `1` 都从第一轮启用。该实验从多玩家候选复制预设，只将 `startRound` 设为 `2`，沿用原模型系数及强度 `0.75`。
+
+```powershell
+$multi = 'Logs/bga-training/multiplayer'
+$full = Join-Path $multi 'strong-2p-bga.json'
+$later = Join-Path $multi 'strong-2p-bga-rounds-2-3.json'
+$preset = Get-Content -Raw -Encoding UTF8 $full | ConvertFrom-Json
+$preset.placementPolicy | Add-Member -NotePropertyName startRound -NotePropertyValue 2 -Force
+$preset | ConvertTo-Json -Depth 32 | Set-Content -Encoding UTF8 $later
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --pairs 8 --jobs 4 --seed 1262816187 --iterations 512 --milliseconds 0 --preset $later --preset $full --preset current --output (Join-Path $multi 'round-ablation.json')
+```
+
+正式基线、全程先验及第二、三轮先验两两对打，每组共用八个新种子并逐个换座。每手使用 512 次固定迭代，便于在相同搜索量下比较。这一预算与实战档有所不同。
+
+| 比较（由左侧预设计分） | 胜负 | 配对均分差与 95% 区间 | 配对混合回报与 95% 区间 |
+| --- | ---: | ---: | ---: |
+| 第二、三轮先验对全程先验 | 8 胜 8 负 | +0.31 [−3.76, +4.39] | 50.6% [36.6%, 64.6%] |
+| 第二、三轮先验对正式基线 | 7 胜 9 负 | +0.81 [−5.26, +6.88] | 50.5% [32.6%, 68.4%] |
+| 全程先验对正式基线 | 9 胜 7 负 | +0.44 [−3.92, +4.80] | 54.9% [39.8%, 69.9%] |
+
+第二、三轮先验与正式基线的八对换座局均复现了相同的第一轮行动。关闭首轮先验对全程先验的直接比较接近持平，对正式基线的配对混合回报点估计低于全程先验。三组区间均跨过 50%，按轮次启用的配置保留作实验候选。已回放核验 48 局，报告位于 `Logs/bga-training/multiplayer/round-ablation.json`。
+
 #### 放骰根节点对照
 
 ```powershell

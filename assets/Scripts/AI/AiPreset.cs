@@ -11,14 +11,16 @@ namespace WhiteCastle
         public int version;
         public double strength;
         public double[] coefficients;
+        public int startRound;
 
         internal bool IsValid() => version == Version && AiPreset.Between(strength,0,2) &&
+            startRound >= 0 && startRound <= State.RoundCount &&
             coefficients != null && coefficients.Length == FeatureCount &&
             Array.TrueForAll(coefficients,value => AiPreset.Between(value,-16,16));
 
         internal CastlePlacementPolicy Copy() => new CastlePlacementPolicy
         {
-            version = version, strength = strength, coefficients = (double[])coefficients.Clone()
+            version = version, strength = strength, coefficients = (double[])coefficients.Clone(), startRound = startRound
         };
 
         // The offline trainer and live search both use these public, pre-placement values.

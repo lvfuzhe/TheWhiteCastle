@@ -1826,7 +1826,33 @@ static class Checks
             "The live policy did not use the legal move's bridge endpoint.");
         Require(simulation.PlacementOrderBonus(new CastleMove("trade:3")) == 0,
             "The placement policy altered a resource exchange.");
-        Console.WriteLine("PASS BGA placement policy: root ordering, legal endpoints, preset round trip and model isolation.");
+
+        var baseline = Program.Current("strong-2p");
+        var laterRounds = roundTrip.Copy();
+        laterRounds.placementPolicy.startRound = 2;
+        laterRounds = Program.ReadPreset(JsonSerializer.Serialize(laterRounds,Program.Json),preset.id);
+        var baselineSearch = new CastleSearch(baseline,2);
+        var fullSearch = new CastleSearch(roundTrip,2);
+        var laterSearch = new CastleSearch(laterRounds,2);
+        var state = rules.State.Copy();
+        var plan = new List<CastleMove>();
+        for (int round = 1; round <= State.RoundCount; round++)
+        {
+            state.round = round;
+            var full = SearchRoot(fullSearch);
+            var reference = round == 1 ? SearchRoot(baselineSearch) : full;
+            Require(full.Any(candidate=>candidate.OrderBonus != 0) && SearchRoot(laterSearch).SequenceEqual(reference),
+                $"The round-limited placement policy used the wrong root ordering in round {round}.");
+        }
+
+        MctsSearch<CastleSimulation,CastleMove>.RootCandidate[] SearchRoot(CastleSearch search)
+        {
+            search.Capture(state);
+            search.PlanTurn(91,plan,iterations:64,milliseconds:0);
+            return search.ReadPlannedTurnRoot();
+        }
+
+        Console.WriteLine("PASS BGA placement policy: root ordering, legal endpoints, round gating, preset round trip and model isolation.");
     }
 
     sealed class Stones : IMctsState<Stones,int>
