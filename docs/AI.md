@@ -417,6 +417,21 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players
 
 第二、三轮先验与正式基线的八对换座局均复现了相同的第一轮行动。关闭首轮先验对全程先验的直接比较接近持平，对正式基线的配对混合回报点估计低于全程先验。三组区间均跨过 50%，按轮次启用的配置保留作实验候选。已回放核验 48 局，报告位于 `Logs/bga-training/multiplayer/round-ablation.json`。
 
+#### 后两轮先验实战预算筛选
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 8 --jobs 4 --seed 1603746971 --preset Logs/bga-training/multiplayer/strong-2p-bga-rounds-2-3.json --preset current --output Logs/bga-training/multiplayer/live-rounds-2-3.json
+```
+
+复用按轮次消融的后两轮候选与正式基线，分别使用每手 3200 次迭代和 30 秒的上限。八个新种子各打两局并交换席位，本批次的配对混合回报区间下界超过 50% 才进入终测。
+
+后两轮候选 7 胜 9 负，配对平均分差 −1.31，95% 区间为 −5.02 至 +2.40。配对混合回报为 44.8%，95% 区间为 32.4% 至 57.1%。本轮停在筛选阶段，后两轮候选保留作实验配置。
+
+| 预设 | 平均每次计划耗时 | 平均完成迭代数 |
+| --- | ---: | ---: |
+| 后两轮候选 | 14.28 秒 | 2745.4 |
+| 正式强双人档 | 14.16 秒 | 2784.8 |
+
 #### 放骰根节点对照
 
 ```powershell
