@@ -12,6 +12,31 @@
 2. **用现有模型做对照。** 运行 `train-bga`，固定正式基线、模型结构和根节点先验强度。比较原单玩家模型和新多玩家模型的留出集对数损失及前三命中率。若有人工复盘，先收集一小批同一局面下的 A/B 偏好，并保留相当和不确定选项；训练和留出各自使用专属桌号。
 3. **用实战预算确认。** 在全新种子上做小规模换座试跑，同时记录胜负、配对分差、耗时和完成迭代数。结果支持继续时，再进至少 48 对的正式终测。现有应用门槛是配对混合回报区间下界超过 50%。
 
+## 多玩家 BGA 清单
+
+本地索引包含原玩家 `98231251` 的 30 桌，其中 29 桌可提取 261 手，该玩家的一桌认输对局 `953426620` 保留在索引中供核对。四个新增玩家的历史均要求登录 BGA，尚未取得新复盘。
+
+| BGA 玩家 | 已索引 | 可用桌数 | 可提取手数 |
+| --- | ---: | ---: | ---: |
+| [98231251](https://boardgamearena.com/gamestats?player=98231251&game_id=2242) | 30 | 29 | 261 |
+| [100834823](https://boardgamearena.com/gamestats?player=100834823&game_id=2242) | 待抓取 | 待核验 | 待核验 |
+| [98145473](https://boardgamearena.com/gamestats?player=98145473&game_id=2242) | 待抓取 | 待核验 | 待核验 |
+| [96797895](https://boardgamearena.com/gamestats?player=96797895&game_id=2242) | 待抓取 | 待核验 | 待核验 |
+| [100745631](https://boardgamearena.com/gamestats?player=100745631&game_id=2242) | 待抓取 | 待核验 | 待核验 |
+
+在仓库根目录的终端运行以下命令。抓取工具会提示登录，每位新增玩家先取最多 16 桌，保留原 30 桌并按桌号去重。
+
+```powershell
+python tools/fetch_bga_replays.py --append --limit 0 --per-source-limit 16 `
+  --stats-url 'https://boardgamearena.com/gamestats?player=100834823&game_id=2242' `
+  --stats-url 'https://boardgamearena.com/gamestats?player=98145473&game_id=2242' `
+  --stats-url 'https://boardgamearena.com/gamestats?player=96797895&game_id=2242' `
+  --stats-url 'https://boardgamearena.com/gamestats?player=100745631&game_id=2242'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- inventory-bga
+```
+
+`Logs/bga-training/inventory.json` 记录逐桌手数、跳过原因和各来源玩家小计。总体按桌号计数，共同对局会计入双方的玩家小计。如果首轮不足 60 张可用桌，可以逐步提高每位玩家的上限，重跑时复用已下载的复盘。数据齐备后冻结具体桌号，旧模型报告里的 22 张训练桌须从两个评估集排除。若安排整位玩家留出，该玩家参加过的所有桌都划入同一留出集。
+
 ## 入口与数据
 
 - 正式基线在 [strong-2p.json](../assets/Resources/AI/strong-2p.json)，抓取、训练和偏好标注见 [AI.md](AI.md#抓取-bga-竞技场复盘)。

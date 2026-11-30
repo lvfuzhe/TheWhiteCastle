@@ -23,6 +23,46 @@ static class BgaPlacementTraining
     sealed record Report(int Version, int Seed, string[] Players, double Regularization, string[] TrainingTables,
         string[] HoldoutTables, int TrainingPositions, int TrainingPreferences, int ExcludedUncertain,
         SkippedTable[] Skipped, HoldoutMetrics Holdout, RankedDecision[] Decisions);
+    sealed record PlayerInventory(string Player, int IndexedTables, int UsableTables, int Placements);
+    sealed record TableInventory(string Id, string ReplayUrl, string[] Players,
+        Dictionary<string,int> Placements, string Skipped);
+    sealed record ReplayInventory(int Version, bool IndexComplete, string[] Sources, int IndexedTables,
+        int UsableTables, int Placements, PlayerInventory[] Players, TableInventory[] Tables);
+
+    public static void Inventory(Arguments args)
+    {
+        string indexPath = args.Text("index",Path.Combine(Program.Root,"Logs","bga-replays","index.json"));
+        string output = args.Text("output",Path.Combine(Program.Root,"Logs","bga-training","inventory.json"));
+        var extraPlayers = args.Many("player");
+        if (extraPlayers.Any(player=>!PositiveId(player))) throw new ArgumentException("Use numeric BGA player IDs.");
+        args.Done();
+
+        var index = ReadIndex(indexPath);
+        var sources = index.GetProperty("sources").EnumerateArray().Select(Scalar).ToArray();
+        var players = sources.Select(SourcePlayer).Concat(extraPlayers).ToHashSet();
+        if (players.Count == 0) throw new InvalidDataException("Inventory needs a source or an explicit BGA player.");
+        var folder = Path.GetDirectoryName(Path.GetFullPath(indexPath))!;
+        var extracted = ReadTables(index,folder,players).ToDictionary(table=>table.Id);
+        var tables = index.GetProperty("tables").EnumerateArray().Select(row=>
+        {
+            var table = extracted[Scalar(row.GetProperty("table_id"))];
+            var seats = Scalar(row.GetProperty("match").GetProperty("players")).Split(',');
+            var placements = table.Decisions.GroupBy(decision=>decision.Player)
+                .ToDictionary(group=>group.Key,group=>group.Count());
+            string reason = row.TryGetProperty("error",out var error) && placements.Count == 0 ? Scalar(error) : table.Skipped;
+            return new TableInventory(table.Id,Scalar(row.GetProperty("replay_url")),seats,placements,reason);
+        }).OrderBy(table=>table.Id,StringComparer.Ordinal).ToArray();
+        var summaries = players.OrderBy(player=>player,StringComparer.Ordinal).Select(player=>new PlayerInventory(player,
+            tables.Count(table=>table.Players.Contains(player)),tables.Count(table=>table.Placements.ContainsKey(player)),
+            tables.Sum(table=>table.Placements.GetValueOrDefault(player)))).ToArray();
+        var inventory = new ReplayInventory(1,index.TryGetProperty("complete",out var complete) && complete.GetBoolean(),
+            sources,tables.Length,tables.Count(table=>table.Placements.Count > 0),
+            summaries.Sum(player=>player.Placements),summaries,tables);
+        Console.WriteLine($"{inventory.IndexedTables} indexed tables, {inventory.UsableTables} usable tables, {inventory.Placements} placements.");
+        foreach (var player in summaries)
+            Console.WriteLine($"{player.Player}: {player.UsableTables}/{player.IndexedTables} usable tables, {player.Placements} placements.");
+        Program.Save(inventory,"bga-training","inventory",output);
+    }
 
     public static void Run(Arguments args)
     {
@@ -34,9 +74,7 @@ static class BgaPlacementTraining
         if (players.Any(player=>!PositiveId(player))) throw new ArgumentException("Use numeric BGA player IDs.");
         args.Done();
 
-        var index = Program.Read<JsonElement>(indexPath);
-        if (Number(index.GetProperty("version")) != 1 || Number(index.GetProperty("game_id")) != 2242)
-            throw new InvalidDataException("Expected a White Castle BGA replay index.");
+        var index = ReadIndex(indexPath);
         var tables = ReadTables(index,Path.GetDirectoryName(Path.GetFullPath(indexPath))!,players);
         var usable = tables.Where(table=>table.Decisions.Length > 0).OrderBy(table=>table.Id,StringComparer.Ordinal).ToArray();
         if (usable.Length < 5) throw new InvalidDataException("Need at least five complete tables with usable decisions.");
@@ -101,6 +139,14 @@ static class BgaPlacementTraining
         Console.WriteLine($"Holdout policy: top-1 {measured.Top1:P1}, top-3 {measured.Top3:P1}, log loss {measured.LogLoss:F3}. Coin baseline: {simple.Top1:P1}, {simple.Top3:P1}, {simple.LogLoss:F3}.");
         Console.WriteLine($"Candidate: {presetPath}");
         Console.WriteLine($"Report: {reportPath}");
+    }
+
+    static JsonElement ReadIndex(string path)
+    {
+        var index = Program.Read<JsonElement>(path);
+        if (Number(index.GetProperty("version")) != 1 || Number(index.GetProperty("game_id")) != 2242)
+            throw new InvalidDataException("Expected a White Castle BGA replay index.");
+        return index;
     }
 
     static List<Table> ReadTables(JsonElement index, string folder, HashSet<string> players)

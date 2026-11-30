@@ -181,7 +181,8 @@ def arena_duel(row):
     players = str(row.get("players", "")).split(",")
     return (str(row.get("game_id")) == GAME_ID and row.get("game_name") == "thewhitecastle"
             and row.get("arena_win") is not None and str(row.get("cancelled")) == "0"
-            and str(row.get("normalend")) == "1" and not row.get("bot_player_ids")
+            and str(row.get("normalend")) == "1" and str(row.get("concede")) == "0"
+            and not row.get("bot_player_ids")
             and len(players) == len(set(players)) == 2
             and all(re.fullmatch(r"[1-9][0-9]*", player) for player in players)
             and re.fullmatch(r"[1-9][0-9]*", str(row.get("table_id"))) is not None)
@@ -214,42 +215,46 @@ def cached_replay(path, table_id):
     return None
 
 
-def collect(client, sources, output, limit, list_only, refresh):
+def collect(client, sources, output, limit, list_only, refresh, append=False, per_source_limit=0):
     output.mkdir(parents=True, exist_ok=True)
-    seen = set()
-    tables = []
-    failures = 0
     index_path = output / "index.json"
-    index = {"version": 1, "game_id": int(GAME_ID), "sources": [url for url, _ in sources],
-             "list_only": list_only, "complete": False, "tables": tables}
+    index = {"version": 1, "game_id": int(GAME_ID), "sources": [], "list_only": list_only, "tables": []}
+    if append and index_path.exists():
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        if index.get("version") != 1 or str(index.get("game_id")) != GAME_ID or index.get("list_only"):
+            raise BgaError("Appending requires a White Castle replay download index.")
+    tables = index["tables"]
+    entries = {entry["table_id"]: entry for entry in tables}
+    if len(entries) != len(tables):
+        raise BgaError("The existing index has repeated table IDs.")
+    index["sources"] = list(dict.fromkeys([*index["sources"], *(url for url, _ in sources)]))
+    index["complete"] = False
+    seen = set()
+    failures = 0
     try:
         for url, source in sources:
+            source_seen = set()
             for row in client.tables(source):
                 table_id = str(row.get("table_id"))
-                if table_id in seen or not arena_duel(row):
+                if table_id in source_seen or not arena_duel(row):
                     continue
-                seen.add(table_id)
-                replay_url = f"{BGA}/gamereview?table={table_id}"
-                entry = {"table_id": table_id, "source_url": url, "replay_url": replay_url, "match": row}
-                tables.append(entry)
-                if not list_only:
-                    path = output / f"{table_id}.json"
-                    try:
-                        counts = None if refresh else cached_replay(path, table_id)
-                        if counts is None:
-                            packets, events = client.logs(table_id)
-                            counts = len(packets), events
-                            save_json(path, {"version": 1, **entry, "event_count": events, "packets": packets})
-                        entry.update(file=path.name, packet_count=counts[0], event_count=counts[1])
-                    except (BgaError, OSError) as error:
-                        failures += 1
-                        entry["error"] = str(error)
-                        print(f"Table {table_id}: {error}", file=sys.stderr)
-                print(f"{len(tables)}. {replay_url}", flush=True)
-                if limit and len(tables) >= limit:
+                source_seen.add(table_id)
+                if table_id not in seen:
+                    seen.add(table_id)
+                    if table_id not in entries:
+                        entry = {"table_id": table_id, "source_url": url, "match": row,
+                                 "replay_url": f"{BGA}/gamereview?table={table_id}"}
+                        tables.append(entry)
+                        entries[table_id] = entry
+                    entry = entries[table_id]
+                    if not list_only:
+                        fetch_replay(client, output, entry, refresh)
+                    print(f"{len(seen)}. {entry['replay_url']}", flush=True)
+                if (limit and len(seen) >= limit) or (per_source_limit and len(source_seen) >= per_source_limit):
                     break
-            if limit and len(tables) >= limit:
+            if limit and len(seen) >= limit:
                 break
+        failures = sum("error" in entry for entry in tables)
         index["complete"] = failures == 0
     finally:
         save_json(index_path, index)
@@ -257,17 +262,38 @@ def collect(client, sources, output, limit, list_only, refresh):
     return int(failures > 0)
 
 
+def fetch_replay(client, output, entry, refresh):
+    table_id = entry["table_id"]
+    path = output / f"{table_id}.json"
+    try:
+        counts = None if refresh else cached_replay(path, table_id)
+        if counts is None:
+            packets, events = client.logs(table_id)
+            counts = len(packets), events
+            identity = {key: entry[key] for key in ("table_id", "source_url", "replay_url", "match")}
+            save_json(path, {"version": 1, **identity, "event_count": events, "packets": packets})
+        entry.update(file=path.name, packet_count=counts[0], event_count=counts[1])
+        entry.pop("error", None)
+    except (BgaError, OSError) as error:
+        entry["error"] = str(error)
+        print(f"Table {table_id}: {error}", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stats-url", action="append", help="BGA game history URL, repeatable")
     parser.add_argument("--username", help="BGA login name (default: BGA_USERNAME or prompt)")
-    parser.add_argument("--limit", type=int, default=30, help="maximum unique duels (default: 30, 0: all)")
+    parser.add_argument("--limit", type=int, default=30, help="maximum unique duels scanned (default: 30, 0: all)")
+    parser.add_argument("--per-source-limit", type=int, default=0, help="maximum duels per history (0: all)")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--append", action="store_true", help="keep entries from an existing download index")
     parser.add_argument("--list-only", action="store_true", help="write the index without fetching replay packets")
     parser.add_argument("--refresh", action="store_true", help="re-fetch saved replay files")
     args = parser.parse_args()
-    if args.limit < 0:
-        parser.error("--limit must be nonnegative.")
+    if args.limit < 0 or args.per_source_limit < 0:
+        parser.error("Replay limits must be nonnegative.")
+    if args.append and args.list_only:
+        parser.error("--append requires replay downloads.")
     try:
         sources = [(url, history_source(url)) for url in args.stats_url or [DEFAULT_STATS_URL]]
     except ValueError as error:
@@ -287,7 +313,8 @@ def main():
         print("Signing in to BGA.", flush=True)
         client.login(username, password)
         del password
-        return collect(client, sources, args.output, args.limit, args.list_only, args.refresh)
+        return collect(client, sources, args.output, args.limit, args.list_only, args.refresh,
+                       append=args.append, per_source_limit=args.per_source_limit)
     except (BgaError, OSError, ValueError, EOFError) as error:
         print(f"BGA replay download: {error}", file=sys.stderr)
         return 1

@@ -240,13 +240,19 @@ python tools/fetch_bga_replays.py
 
 省略 `--username` 时交互输入用户名，密码输入时不回显。批处理可从环境变量 `BGA_USERNAME` 和 `BGA_PASSWORD` 读取凭据。会话仅在本次运行中保存在内存。
 
-默认从给定玩家的姬路城历史抓取最多 30 局。可通过一个或多个 `--stats-url` 更换玩家列表，`--limit 0` 扫完所选列表，`--list-only` 只列桌号和复盘链接。工具按 BGA 的竞技场计分字段筛选，要求两名真人玩家和正常结束，并按桌号去重。 [默认对局列表](https://boardgamearena.com/gamestats?player=98231251&game_id=2242)
+默认从给定玩家的姬路城历史抓取最多 30 局。可通过一个或多个 `--stats-url` 更换玩家列表，`--limit 0` 取消扫描总量上限，`--per-source-limit` 限制每份历史的桌数，`--list-only` 只列桌号和复盘链接。工具按 BGA 的竞技场计分字段筛选，只取两名真人正常打完的对局，跳过认输，并按桌号去重。共同对局计入双方的来源额度，复盘只抓取一次。 [默认对局列表](https://boardgamearena.com/gamestats?player=98231251&game_id=2242)
 
 ```powershell
 python tools/fetch_bga_replays.py --stats-url 'https://boardgamearena.com/gamestats?player=98231251&game_id=2242' --limit 10
 ```
 
-默认输出位于 `Logs/bga-replays/`。`index.json` 记录来源、桌号、官方复盘链接、对局元数据及下载结果。每局对应一个以桌号命名的 JSON，保留 BGA 的事件顺序和事件参数。可以直接用官方链接看棋盘回放。本地 JSON 是 BGA 原始事件记录，尚未转换为本项目的规则命令或逐步局面快照。尚未生成的复盘会请求 BGA 准备归档。重跑时复用已下载的复盘，`--refresh` 会重新下载。单桌失败会记入索引并继续抓取。
+默认输出位于 `Logs/bga-replays/`。`index.json` 记录来源、桌号、官方复盘链接、对局元数据及下载结果。每局对应一个以桌号命名的 JSON，保留 BGA 的事件顺序和事件参数。可以直接用官方链接看棋盘回放。本地 JSON 是 BGA 原始事件记录，尚未转换为本项目的规则命令或逐步局面快照。尚未生成的复盘会请求 BGA 准备归档。重跑时复用已下载的复盘，`--refresh` 会重新下载。单桌失败会记入索引并继续抓取。用 `--append` 把新来源加到现有下载索引，并保留旧桌。
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- inventory-bga
+```
+
+清点命令用与训练相同的规则提取放骰，输出 `Logs/bga-training/inventory.json`。清单包含所有历史来源的玩家，也可重复使用 `--player` 加入其他玩家。每桌记录双方玩家、各目标玩家的可提取手数和跳过原因。总体桌数按桌号去重，逐玩家小计可以包含同一桌。`--index` 可指定索引文件，`--output` 可指定清单文件。
 
 #### 用复盘训练放骰排序
 
