@@ -340,6 +340,19 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-recheck -
 
 旧样本的 7 个局面中，终局复核替换 3 次，全组平均收益 +2.23 分。独立样本的 15 个局面中，终局复核替换 5 次，其中 3 例改善、1 例下降、1 例持平。全组平均收益 +1.16 分，同组贪心和两手搜索复核分别为 0 和 −0.43 分。在有备选的 8 个独立局面中，延长至终局平均增加 38.76 秒，包含两手搜索的平均用时为 49.41 秒。耗时取自同一批并行离线运行，终局模式用于离线诊断。旧样本结果位于 `chain-recheck-terminal-known.json`。
 
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-recheck --report Logs/bga-training/strength-sweep/chain-review-width-holdout.json --terminal-iterations 16 --jobs 2 --output Logs/bga-training/strength-sweep/chain-recheck-terminal-16-holdout.json
+```
+
+`--terminal-iterations` 指定终局复核的每手迭代数。预算低于 64 时，从各条路线结算后的局面以该预算续跑全局。`0` 次使用现有启发式选招，两组均沿用强双人档的精确残局处理。两手搜索对照仍使用每手 64 次迭代。
+
+| 终局复核每手迭代 | 旧样本 7 例平均分差收益 | 独立样本 15 例平均分差收益 | 独立样本有备选的 8 例平均终局续跑耗时 |
+| ---: | ---: | ---: | ---: |
+| 0 | +0.48 | −0.38 | 9.02 秒 |
+| 16 | −0.36 | −1.05 | 19.79 秒 |
+
+两档共用上一轮的候选、选择种子和 512 次迭代的终局验证结果。耗时来自本轮并行运行，单列低预算终局续跑。两档在独立样本上平均分差均下降，继续保留为离线诊断。报告位于 `Logs/bga-training/strength-sweep/`，文件名为 `chain-recheck-terminal-0-known.json`、`chain-recheck-terminal-0-holdout.json`、`chain-recheck-terminal-16-known.json` 和 `chain-recheck-terminal-16-holdout.json`。
+
 #### 复盘 AI 分歧
 
 1. **准备材料。** 展开多个独立种子的分歧，保留种子、规则变体、席位、行动前局面、两种合法动作、执行结果、预设和相关估值源码。
