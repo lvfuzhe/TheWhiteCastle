@@ -307,7 +307,24 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga --split docs/b
 | 整桌 | 19 / 171 | 2.9610 → 2.9404 | 32.88% → 39.22% |
 | 整位玩家 `100745631` | 16 / 144 | 2.9348 → 2.9142 | 31.25% → 31.83% |
 
-`report.json` 的 `Comparison` 记录两套模型在两个留出集上的指标。整位玩家留出来自同一人的 16 桌，首位命中率由 18.06% 降至 16.32%。实战强度仍待换座验证。
+`report.json` 的 `Comparison` 记录两套模型在两个留出集上的指标。整位玩家留出来自同一人的 16 桌，首位命中率由 18.06% 降至 16.32%。
+
+#### 多玩家先验实战预算试跑
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 4 --jobs 4 --seed 1373268094 --preset Logs/bga-training/multiplayer/strong-2p-bga.json --preset current --output Logs/bga-training/multiplayer/live-pilot.json
+```
+
+试跑在四个独立种子各换座一次，两个预设均使用每手 3200 次迭代和 30 秒的上限。两者的预设差异是候选启用了强度 `0.75` 的多玩家放骰先验。试跑沿用自动调优筛选条件，候选的配对混合回报区间下界超过 50% 时进入至少 48 对的独立终测。
+
+候选胜 5 局、负 3 局，配对平均分差 +1.00，95% 区间为 −1.65 至 +3.65。四个种子的配对分差分别为 +5、−1、0、0。配对混合回报为 56.0%，95% 区间为 42.1%–69.9%，本轮停在试跑阶段。
+
+| 预设 | 平均每次计划耗时 | 平均完成迭代数 |
+| --- | ---: | ---: |
+| 多玩家候选 | 11.77 秒 | 2745.1 |
+| 正式强双人档 | 12.02 秒 | 2787.9 |
+
+耗时来自同一台 Windows 主机的 4 路并行试跑。逐局动作、得分和搜索统计见本地 `Logs/bga-training/multiplayer/live-pilot.json`。
 
 #### 放骰根节点对照
 
