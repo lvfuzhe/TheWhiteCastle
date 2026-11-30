@@ -339,6 +339,23 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- train-bga --split docs/b
 
 两个留出集的前三命中率均提高，对数损失也均上升。此轮记录的是改用成对训练的效果，依据仍是同一批实战落骰。成对候选保留作离线对照。
 
+#### 成对训练模型换座对照
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --pairs 8 --jobs 4 --seed 1694911253 --iterations 512 --milliseconds 0 --preset Logs/bga-training/multiplayer-observed/strong-2p-bga.json --preset Logs/bga-training/multiplayer/strong-2p-bga.json --output Logs/bga-training/multiplayer-observed/fixed-head-to-head.json
+```
+
+成对训练模型和原多玩家模型用八个新种子换座对打。每手固定 512 次迭代，两套预设使用相同的搜索配置和 `0.75` 的先验强度，唯一差异是训练得到的 13 项系数。
+
+成对模型 5 胜 11 负，配对平均分差 −5.06，95% 区间为 −12.69 至 +2.57。配对混合回报为 35.4%，95% 区间为 17.4% 至 53.4%。三对换座局两局皆负，配对分差分别为 −16.50、−20.00 和 −17.50，是负分差的主要来源。两个留出集上的前三命中率提升在这批固定预算对局里没有转化为整局优势，成对候选停在固定预算筛选阶段。
+
+| 预设 | 平均每次计划耗时 | 平均完成迭代数 |
+| --- | ---: | ---: |
+| 成对训练模型 | 1.86 秒 | 443.4 |
+| 原多玩家模型 | 1.88 秒 | 452.9 |
+
+已回放核验 16 局，报告位于 `Logs/bga-training/multiplayer-observed/fixed-head-to-head.json`。
+
 #### 多玩家先验实战预算试跑
 
 ```powershell
