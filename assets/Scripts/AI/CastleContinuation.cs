@@ -18,8 +18,6 @@ namespace WhiteCastle
             readonly List<Choice> options = new List<Choice>(32);
             readonly List<Choice> paymentOptions = new List<Choice>(32);
             Route[] frontier, next;
-            State openingTrainingStart;
-            bool settledDeploymentChain;
 
             sealed class Route
             {
@@ -40,9 +38,6 @@ namespace WhiteCastle
             internal double Adjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights, bool thorough)
             {
                 var state = source.S;
-                if (thorough && state.phase == Phase.Draft && (move.Is("draft") || move.Is("resource")) &&
-                    source.UsesOpeningTraining(weights))
-                    return OpeningDraftTraining(state,move,weights);
                 if (weights.actionChain == 0) return PaymentAdjustment(state, move, weights);
                 bool resource = move.Is("resource");
                 bool exchange = move.Is("trade");
@@ -62,19 +57,14 @@ namespace WhiteCastle
                     double cost = weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
                     double settled = 0;
                     bool blocked = false;
-                    var openingPlayer = move.Is("place") && source.UsesOpeningTraining(weights) ?
-                        state.players[seat] : null;
                     bool completed = thorough && scoring.preset.Duel && scoring.preset.Omniscient &&
-                        TrySettleBranches(move, weights, cost, out settled, out blocked, openingPlayer:openingPlayer);
+                        TrySettleBranches(move, weights, cost, out settled, out blocked);
                     double penalty = completed ? (blocked ? -cost : 0) :
                         ProjectPayment(state, move, weights, weights, out settled);
                     Estimate(source, move, weights, out double gain, out double development);
                     double net = weights.immediate*(settled-initial-gain)-development;
                     double limit = (2+weights.inventoryUse*2)*weights.immediate;
-                    bool allowFullGain = completed && (state.round == State.RoundCount ||
-                        openingPlayer != null && settledDeploymentChain ||
-                        source.UsesOpeningTraining(weights) && state.tasks.Count > 0 &&
-                        state.tasks[0].kind == "warrior" && move.Is("yard"));
+                    bool allowFullGain = completed && state.round == State.RoundCount;
                     return penalty + weights.actionChain*Math.Max(-limit, allowFullGain ? net : Math.Min(limit, net));
                 }
                 probe.ApplySimulation(move.Id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
@@ -112,38 +102,6 @@ namespace WhiteCastle
                     weights.actionChain*weights.immediate*Math.Max(-3, Math.Min(3, incremental));
             }
 
-            double OpeningDraftTraining(State state, CastleMove move, AiRoundWeights weights)
-            {
-                probe.State.CopyFrom(state);
-                probe.ApplySimulation(move.Id, stopAtChance:false);
-                int seat = state.active;
-                Settle(seat,weights,InvestmentFollowUpSteps);
-                if (probe.State.tasks.Count > 0) return 0;
-                openingTrainingStart ??= State.CreateBuffer(state.players.Length);
-                openingTrainingStart.CopyFrom(probe.State);
-                var player = openingTrainingStart.players[seat];
-                double best = 0;
-                for (int tile = 0; tile < state.yards.Length; tile++)
-                {
-                    int cost = Rules.YardCost(Math.Min(tile,2));
-                    int missing = Math.Max(0,cost-player.Get(Resource.Iron));
-                    probe.State.CopyFrom(openingTrainingStart);
-                    // Preview the board assuming that the missing iron can be sourced later.
-                    probe.Current.resources[(int)Resource.Iron] += missing;
-                    probe.State.tasks.Add(Catalog.Do("warrior"));
-                    double before = Material(seat,weights);
-                    if (!TrySettleBranches(new CastleMove("yard:"+tile),weights,weights.chainPaymentPenalty,
-                        out double after,out bool blocked)) continue;
-                    double gain = after-before - (blocked ? weights.chainPaymentPenalty : 0);
-                    if (Catalog.Cards[player.actionCard].rows[0].kind == "warrior") gain *= 1.2;
-                    best = Math.Max(best,gain/(1+missing));
-                }
-                if (!scoring.UsesTerminalTraining(weights)) return Math.Min(2,best*.3);
-                probe.State.CopyFrom(openingTrainingStart);
-                double targetHint = Math.Min(2,scoring.PromotionTargetOutlook(seat));
-                return (1-weights.terminalTraining)*Math.Min(2,best*.3) + weights.terminalTraining*targetHint;
-            }
-
             double Settle(int seat, AiRoundWeights weights, int steps)
             {
                 for (int depth = 0; depth < steps && !probe.PendingChance &&
@@ -160,7 +118,7 @@ namespace WhiteCastle
                 return Material(seat,weights);
             }
 
-            static bool IsChainDeployment(State state, CastleMove move) => move.Is("yard") && move.First > 0 ||
+            static bool IsChainDeployment(State state, CastleMove move) => move.Is("yard") ||
                 move.Is("garden") && Gardens[state.gardens[move.First]-1].kind == "pay";
 
             static void Estimate(CastleHeuristics source, CastleMove move, AiRoundWeights weights,
@@ -209,11 +167,10 @@ namespace WhiteCastle
             }
 
             bool TrySettleBranches(CastleMove move, AiRoundWeights weights, double penalty,
-                out double value, out bool blocked, Player openingPlayer = null)
+                out double value, out bool blocked)
             {
                 int seat = probe.State.active;
                 int players = probe.State.players.Length;
-                settledDeploymentChain = false;
                 probe.ApplySimulation(move.Id, stopAtChance:false);
                 value = 0;
                 blocked = false;
@@ -267,14 +224,6 @@ namespace WhiteCastle
                                     best = rank;
                                     value = settled;
                                     blocked = routeBlocked;
-                                    if (openingPlayer != null)
-                                    {
-                                        var player = probe.State.players[seat];
-                                        int deployments = (openingPlayer.courtiers.AsSpan().SequenceEqual(player.courtiers) ? 0 : 1) +
-                                            (openingPlayer.gardeners.AsSpan().SequenceEqual(player.gardeners) ? 0 : 1) +
-                                            (openingPlayer.warriors.AsSpan().SequenceEqual(player.warriors) ? 0 : 1);
-                                        settledDeploymentChain = deployments > 1;
-                                    }
                                 }
                                 continue;
                             }
@@ -460,10 +409,6 @@ namespace WhiteCastle
                     value += weights.inventoryUse*weights.gardenIncome*scoring.GardenOutlook(player,seat);
                 if (weights.lanternGrowth > 0)
                     value += weights.lanternGrowth*.45*scoring.RemainingPlacements(seat)*scoring.Lantern(player);
-                if (weights.openingGarden > 0 || weights.openingCheapWarriorCost > 0)
-                    value += scoring.OpeningPosition(player,seat,weights, includeFoodStock:weights.chainPaymentPenalty == 0);
-                if (scoring.UsesTerminalTraining(weights)) value += scoring.StrategicTrainingOutlook(seat);
-                else if (scoring.UsesOpeningTraining(weights)) value += scoring.TrainingOutlook(seat);
                 return value;
             }
         }

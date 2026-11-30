@@ -7,9 +7,9 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleTurnReview
     {
-        const int PathsPerPlacement = 4, FollowUpSteps = 10, AlternativeCount = 2, ReplySamples = 8;
+        const int PathsPerPlacement = 4, FollowUpSteps = 10;
         const int ResourceReviewPlacements = 8, ResourceReplySamples = 4;
-        const double MinEndgameGain = 1, MinDeploymentGain = 2, PreparationDiscount = .8;
+        const double MinDeploymentGain = 2, PreparationDiscount = .8;
         readonly CastleSimulation probe;
         readonly CastlePositionKeys keys;
         readonly AiPreset preset;
@@ -39,47 +39,6 @@ namespace WhiteCastle
             utilities = new double[players];
         }
 
-        internal void ReviewWarriorUpgrade(CastleSimulation root, List<CastleMove> plan, AiRoundWeights weights, int seed,
-            long deadline, CancellationToken cancellation)
-        {
-            if (!plan.Exists(move=>move.Is("place")) || Expired(deadline,cancellation)) return;
-            int seat = root.PlayerToMove;
-            probe.CopyFrom(root);
-            Line original = null;
-            foreach (var move in plan)
-            {
-                if (probe.PlayerToMove != seat || Expired(deadline,cancellation)) return;
-                double value = move.Is("confirm") ? TurnValue(seat,weights.gardenIncome) : 0;
-                if (!probe.TryApply(move,out _)) return;
-                if (move.Is("confirm"))
-                {
-                    original = new Line(probe.State.Copy(),plan,value);
-                    break;
-                }
-            }
-            if (original == null) return;
-            int trainingRequired = TrainingValue(original.State.players[seat])+1;
-            var candidates = FindTurns(root.State,true,AlternativeCount,weights.gardenIncome,
-                deadline,cancellation,trainingRequired);
-            Line best = null;
-            double bestAdvantage = 0;
-            foreach (var candidate in candidates)
-            {
-                if (candidate.Value - original.Value < MinEndgameGain) continue;
-                if (TryCompareReplies(original.State,candidate.State,seat,seed,deadline,cancellation,out double advantage)
-                    && advantage > bestAdvantage)
-                {
-                    bestAdvantage = advantage;
-                    best = candidate;
-                }
-            }
-            if (best != null)
-            {
-                plan.Clear();
-                plan.AddRange(best.Moves);
-            }
-        }
-
         internal void ReviewResourceUse(CastleSimulation root, List<CastleMove> plan, AiRoundWeights weights, int seed,
             long deadline, CancellationToken cancellation)
         {
@@ -102,7 +61,7 @@ namespace WhiteCastle
                 double originalValue = TurnValue(seat,weights.gardenIncome,pricePreparation:true);
                 if (!probe.TryApply(move,out _)) return;
                 var original = probe.State.Copy();
-                var alternatives = FindTurns(root.State,false,1,weights.gardenIncome,deadline,cancellation,
+                var alternatives = FindTurns(root.State,1,weights.gardenIncome,deadline,cancellation,
                     pricePreparation:true,requireDeployment:true);
                 if (alternatives.Count == 0) return;
                 var deployment = alternatives[0];
@@ -148,7 +107,7 @@ namespace WhiteCastle
             }
 
             double gardenWeight = preset.ForRound(next.round).gardenIncome;
-            var funded = FindTurns(next,true,1,gardenWeight,deadline,cancellation,pricePreparation:true);
+            var funded = FindTurns(next,1,gardenWeight,deadline,cancellation,pricePreparation:true);
             if (Expired(deadline,cancellation) || funded.Count == 0) return null;
             if (!Deployed(start.players[seat],funded[0].State.players[seat])) return 0;
             if (next.round == start.round)
@@ -161,15 +120,13 @@ namespace WhiteCastle
                     if (move.Is("confirm")) return 0;
                 }
             }
-            var unfunded = FindTurns(without,true,1,gardenWeight,deadline,cancellation,pricePreparation:true);
+            var unfunded = FindTurns(without,1,gardenWeight,deadline,cancellation,pricePreparation:true);
             if (Expired(deadline,cancellation) || unfunded.Count == 0) return null;
             return Math.Max(0,funded[0].Value-unfunded[0].Value);
         }
 
-        List<Line> FindTurns(State start, bool includeWell, int limit, double gardenWeight,
-            long deadline, CancellationToken cancellation, int trainingRequired = 0,
-            bool pricePreparation = false, bool requireDeployment = false, TrainingSearch training = default,
-            DevelopmentSearch development = default, int placementLimit = ResourceReviewPlacements)
+        List<Line> FindTurns(State start, int limit, double gardenWeight, long deadline, CancellationToken cancellation,
+            bool pricePreparation = false, bool requireDeployment = false, DevelopmentSearch development = default)
         {
             probe.State.CopyFrom(start);
             int moveCount = probe.WriteMoves(hints);
@@ -177,62 +134,45 @@ namespace WhiteCastle
             for (int index = 0; index < moveCount; index++)
             {
                 var move = hints[index];
-                if (!move.Is("place") || !includeWell && move.Second == 7) continue;
+                if (!move.Is("place")) continue;
                 if (Expired(deadline,cancellation)) break;
-                double rank = pricePreparation || training.Active || development.Active ? probe.MoveValue(move) : 0;
+                double rank = probe.MoveValue(move);
                 placements.Add((move,rank));
             }
-            if (pricePreparation || training.Active || development.Active)
-            {
-                placements.Sort((a,b) => b.Rank.CompareTo(a.Rank));
-                if (development.Goal == DevelopmentGoal.FreeGarden)
-                {
-                    // Reserve a slot for the best direct gardener placement even if the rough score is low.
-                    int direct = placements.FindIndex(entry => entry.Move.Second == 5);
-                    if (direct > 0)
-                    {
-                        var entry = placements[direct];
-                        placements.RemoveAt(direct);
-                        placements.Insert(0,entry);
-                    }
-                }
-                if (training.Goal != TrainingGoal.Deploy && placements.Count > placementLimit)
-                    placements.RemoveRange(placementLimit,placements.Count-placementLimit);
-            }
+            placements.Sort((a,b) => b.Rank.CompareTo(a.Rank));
+            if (placements.Count > ResourceReviewPlacements)
+                placements.RemoveRange(ResourceReviewPlacements,placements.Count-ResourceReviewPlacements);
 
             var best = new List<Line>(limit);
             foreach (var placement in placements)
             {
                 if (Expired(deadline,cancellation)) break;
-                var complete = FindTurn(start,placement.Move,gardenWeight,deadline,cancellation,trainingRequired,
-                    pricePreparation,requireDeployment,training,development);
-                if (complete != null) KeepBest(best,complete,limit,training,development);
+                var complete = FindTurn(start,placement.Move,gardenWeight,deadline,cancellation,
+                    pricePreparation,requireDeployment,development);
+                if (complete != null) KeepBest(best,complete,limit,development);
             }
             return best;
         }
 
         Line FindTurn(State start, CastleMove placement, double gardenWeight, long deadline,
-            CancellationToken cancellation, int trainingRequired,
-            bool pricePreparation, bool requireDeployment, TrainingSearch training, DevelopmentSearch development)
+            CancellationToken cancellation, bool pricePreparation, bool requireDeployment, DevelopmentSearch development)
         {
             probe.State.CopyFrom(start);
             probe.Apply(placement);
-            if (training.Goal == TrainingGoal.Deploy && !probe.HasPendingTraining()) return null;
             var paths = new List<Line> { new Line(probe.State.Copy(),new List<CastleMove> { placement },0) };
             var next = new List<Line>(PathsPerPlacement);
             var seen = new HashSet<CastlePosition>();
             Line complete = null;
-            int followUpSteps = training.Goal == TrainingGoal.Deploy ? TrainingFollowUpSteps : FollowUpSteps;
             int seat = start.active;
-            for (int depth = 0; depth <= followUpSteps && paths.Count > 0; depth++)
+            for (int depth = 0; depth <= FollowUpSteps && paths.Count > 0; depth++)
             {
                 foreach (var path in paths)
                 {
                     probe.State.CopyFrom(path.State);
-                    int count = probe.WriteMoves(moves,pruneRewards:training.Goal != TrainingGoal.Prepare && !development.Preparing);
+                    int count = probe.WriteMoves(moves,pruneRewards:!development.Preparing);
                     for (int index = 0; index < count; index++)
                     {
-                        if (Expired(deadline,cancellation)) return training.Active || development.Active ? complete : null;
+                        if (Expired(deadline,cancellation)) return development.Active ? complete : null;
                         var move = moves[index];
                         probe.State.CopyFrom(path.State);
                         if (move.Is("confirm"))
@@ -240,33 +180,21 @@ namespace WhiteCastle
                             var player = probe.State.players[seat];
                             if (requireDeployment && !Deployed(start.players[seat],player))
                                 continue;
-                            if (trainingRequired > 0 && !training.Reached(player,trainingRequired) || !training.Accepts(player) ||
-                                !development.Accepts(player))
-                                continue;
-                            double value = TurnValue(seat,gardenWeight,pricePreparation,training.Active,development.Active);
+                            if (!development.Accepts(player)) continue;
+                            double value = TurnValue(seat,gardenWeight,pricePreparation,development.Active);
                             if (complete != null &&
-                                Rank(complete.Value,complete.State.players[seat],training,development) >=
-                                Rank(value,player,training,development)) continue;
+                                Rank(complete.Value,complete.State.players[seat],development) >=
+                                Rank(value,player,development)) continue;
                             probe.Apply(move);
                             complete = Extend(path,move,value);
                         }
-                        else if (depth < followUpSteps)
+                        else if (depth < FollowUpSteps)
                         {
                             probe.Apply(move);
                             if (!seen.Add(keys.Read(probe.State,includeHidden:true))) continue;
                             var player = probe.State.players[seat];
-                            double fundingHint = 0;
-                            if (training.Goal == TrainingGoal.Deploy)
-                            {
-                                bool trained = training.Reached(player,trainingRequired);
-                                if (!trained && !probe.HasPendingTraining()) continue;
-                                int iron = player.Get(Resource.Iron);
-                                // Keep the payment branch until the actual training and reward have settled.
-                                fundingHint = trained ? 3+Math.Min(2,TrainingValue(player)-trainingRequired+1) :
-                                    iron >= 5 ? 3 : iron >= 3 ? 2 : 0;
-                            }
-                            double value = Rank(TurnValue(seat,gardenWeight,pricePreparation,training.Active,development.Active),
-                                player,training,development) + Hint() + fundingHint + development.PathHint(player);
+                            double value = Rank(TurnValue(seat,gardenWeight,pricePreparation,development.Active),
+                                player,development) + Hint() + development.PathHint(player);
                             if (next.Count < PathsPerPlacement || value > next[next.Count-1].Value)
                                 KeepBest(next,Extend(path,move,value),PathsPerPlacement);
                         }
@@ -277,13 +205,6 @@ namespace WhiteCastle
                 seen.Clear();
             }
             return complete;
-        }
-
-        static int TrainingValue(Player player)
-        {
-            int value = 0;
-            foreach (int yard in player.warriors) value += Math.Max(0,yard);
-            return value;
         }
 
         double Hint()
@@ -303,34 +224,25 @@ namespace WhiteCastle
             return new Line(probe.State.Copy(),sequence,value);
         }
 
-        static double Rank(double value, Player player, TrainingSearch training, DevelopmentSearch development) =>
-            training.Rank(value,player) + development.FundingHint(player);
+        static double Rank(double value, Player player, DevelopmentSearch development) =>
+            value + development.FundingHint(player);
 
-        static void KeepBest(List<Line> lines, Line candidate, int limit, TrainingSearch training = default,
-            DevelopmentSearch development = default)
+        static void KeepBest(List<Line> lines, Line candidate, int limit, DevelopmentSearch development = default)
         {
-            int seat = development.Active ? development.Seat : training.Seat;
-            double rank = Rank(candidate.Value,candidate.State.players[seat],training,development);
-            int index = lines.FindIndex(line=>Rank(line.Value,line.State.players[seat],training,development) < rank);
+            int seat = development.Seat;
+            double rank = Rank(candidate.Value,candidate.State.players[seat],development);
+            int index = lines.FindIndex(line=>Rank(line.Value,line.State.players[seat],development) < rank);
             if (index < 0) index = lines.Count;
             if (index == limit) return;
             lines.Insert(index,candidate);
             if (lines.Count > limit) lines.RemoveAt(limit);
         }
 
-        double TurnValue(int seat, double gardenWeight, bool pricePreparation = false, bool priceTraining = false,
-            bool priceDevelopment = false)
+        double TurnValue(int seat, double gardenWeight, bool pricePreparation = false, bool priceDevelopment = false)
         {
             probe.Score(seat,score);
-            double stockPoints = pricePreparation || priceTraining || priceDevelopment ? score.resources : 0;
-            if (priceTraining)
-            {
-                var player = probe.State.players[seat];
-                int coins = player.Get(Resource.Coin);
-                stockPoints -= .35*Math.Min(8,coins) + .15*Math.Max(0,coins-8) + .55*player.Get(Resource.Seal);
-            }
+            double stockPoints = pricePreparation || priceDevelopment ? score.resources : 0;
             return score.total - stockPoints + (gardenWeight > 0 ? gardenWeight*probe.GardenIncome(seat) : 0) +
-                (priceTraining ? probe.TrainingOutlook(seat) : 0) +
                 (priceDevelopment ? probe.DevelopmentOutlook(seat) : 0);
         }
 
@@ -351,7 +263,7 @@ namespace WhiteCastle
         }
 
         bool TryCompareReplies(State original, State candidate, int seat, int seed, long deadline,
-            CancellationToken cancellation, out double advantage, int samples = ReplySamples)
+            CancellationToken cancellation, out double advantage, int samples)
         {
             advantage = 0;
             for (int sample = 0; sample < samples; sample++)

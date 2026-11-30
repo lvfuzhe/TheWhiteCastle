@@ -67,8 +67,6 @@ namespace WhiteCastle
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
-        static readonly Func<CastleSimulation,CastleMove,CastleMove> ReviewPlacement =
-            (simulation, move) => simulation.PreferOpeningWellIncome(move);
 
         public CastleSearch(AiPreset preset, int players) : this(preset, players, true) { }
 
@@ -81,8 +79,7 @@ namespace WhiteCastle
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
             if (!string.IsNullOrEmpty(this.preset.finalRoundSearch))
                 endgame = new CastleEndgameSearch(this.preset);
-            if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse) ||
-                this.preset.Duel && this.preset.Omniscient && this.preset.ForRound(State.RoundCount).chainPaymentPenalty > 0)
+            if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
@@ -116,7 +113,6 @@ namespace WhiteCastle
             }
             bool found = search.TryFindMove(snapshot, iterations ?? preset.IterationsFor(round), seed, out move,
                 !preset.Omniscient, milliseconds ?? preset.MillisecondsFor(round), cancellation);
-            if (found) move = snapshot.PreferOpeningWellIncome(move);
             CompletedIterations = search.CompletedIterations;
             return found;
         }
@@ -174,20 +170,11 @@ namespace WhiteCastle
         {
             var state = snapshot.State;
             var weights = preset.ForRound(state.round);
-            bool reviewEndgame = preset.Duel && preset.Omniscient && weights.chainPaymentPenalty > 0;
-            bool independent = snapshot.UseIndependentScore;
-            bool reviewWarriors = reviewEndgame && !independent && snapshot.CanReviewWarriorDeployment;
-            bool reviewTraining = preset.PlansResourceUse(weights) && !independent &&
-                Array.IndexOf(snapshot.State.players[snapshot.PlayerToMove].warriors,-1) >= 0;
-            bool reviewResources = preset.PlansResourceUse(weights);
-            bool reviewDevelopment = reviewResources && CastleTurnReview.CanReviewDevelopment(snapshot.State);
-            bool reviewDraft = turnReview != null && reviewResources && weights.terminalTraining > 0 && visits > 0 &&
-                snapshot.State.phase == Phase.Draft && !snapshot.State.placed;
-            bool canReview = turnReview != null && (reviewWarriors || reviewResources) && visits > 0 &&
-                snapshot.State.phase == Phase.Playing && !snapshot.State.placed && snapshot.State.tasks.Count == 0;
-            int reviewTime = reviewDraft ? Math.Min(650,time/6) : canReview ? (reviewTraining || reviewDevelopment ? Math.Min(500,time/6) :
-                Math.Min(160,time/10)) : 0;
-            long deadline = (canReview || reviewDraft) && time > 0
+            bool canReview = turnReview != null && preset.PlansResourceUse(weights) && visits > 0 &&
+                state.phase == Phase.Playing && !state.placed && state.tasks.Count == 0;
+            bool reviewDevelopment = canReview && CastleTurnReview.CanReviewDevelopment(state);
+            int reviewTime = canReview ? (reviewDevelopment ? Math.Min(500,time/6) : Math.Min(160,time/10)) : 0;
+            long deadline = canReview && time > 0
                 ? Stopwatch.GetTimestamp() + (long)(time * (Stopwatch.Frequency/1000.0)) : long.MaxValue;
             planningRoot.CopyFrom(snapshot);
             int player = planningRoot.PlayerToMove;
@@ -199,36 +186,18 @@ namespace WhiteCastle
                     if (search.TryFindMove(planningRoot, visits, seed, out var first,
                         !preset.Omniscient, time - reviewTime, cancellation))
                     {
-                        search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation, ReviewPlacement);
+                        search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
-                        if (reviewDraft && (reviewTime > 0 || time == 0))
-                        {
-                            long draftDeadline = time == 0 ? deadline : Math.Min(deadline,
-                                Stopwatch.GetTimestamp() + (long)(reviewTime*(Stopwatch.Frequency/1000.0)));
-                            turnReview.ReviewOpeningDraft(snapshot,plan,draftDeadline,cancellation);
-                        }
                         if (canReview && (reviewTime > 0 || time == 0))
                         {
                             long reviewDeadline = time == 0 ? deadline : Math.Min(deadline,
                                 Stopwatch.GetTimestamp() + (long)(reviewTime * (Stopwatch.Frequency/1000.0)));
-                            long startedReview = Stopwatch.GetTimestamp();
-                            long directDeadline = time == 0 ? deadline : Math.Min(reviewDeadline,
-                                startedReview + (long)(reviewTime*.35*(Stopwatch.Frequency/1000.0)));
-                            long trainingDeadline = time == 0 ? deadline : Math.Min(reviewDeadline,
-                                startedReview + (long)(reviewTime*(reviewDevelopment ? .55 : .8)*(Stopwatch.Frequency/1000.0)));
-                            bool changed = reviewTraining && turnReview.ReviewTraining(snapshot,plan,weights,seed,
-                                directDeadline,trainingDeadline,cancellation);
-                            if (reviewDevelopment && !changed)
-                            {
-                                long developmentDeadline = time == 0 ? deadline : Math.Min(reviewDeadline,
-                                    startedReview + (long)(reviewTime*.9*(Stopwatch.Frequency/1000.0)));
-                                changed |= turnReview.ReviewDevelopment(snapshot,plan,weights,seed,developmentDeadline,
-                                    cancellation);
-                            }
-                            if (reviewResources && !changed)
+                            long developmentDeadline = time == 0 ? deadline : Math.Min(reviewDeadline,
+                                Stopwatch.GetTimestamp() + (long)(reviewTime*.9*(Stopwatch.Frequency/1000.0)));
+                            bool changed = reviewDevelopment && turnReview.ReviewDevelopment(snapshot,plan,weights,seed,
+                                developmentDeadline,cancellation);
+                            if (!changed)
                                 turnReview.ReviewResourceUse(snapshot,plan,weights,seed,reviewDeadline,cancellation);
-                            if (reviewWarriors && !changed)
-                                turnReview.ReviewWarriorUpgrade(snapshot,plan,weights,seed,reviewDeadline,cancellation);
                         }
                     }
                     CompletedIterations = search.CompletedIterations;
@@ -326,8 +295,6 @@ namespace WhiteCastle
         public int PlayerToMove => State.active;
         public bool IsTerminal => State.phase == Phase.Finished;
         public bool IsChance => rules.PendingChance;
-        internal bool CanReviewWarriorDeployment => estimates.CanReviewWarriorDeployment();
-        internal bool UseIndependentScore => estimates.UseIndependentScore(PlayerToMove);
 
         internal CastleSimulation(int count, AiPreset preset)
         {
@@ -401,11 +368,8 @@ namespace WhiteCastle
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
-        internal double TrainingOutlook(int seat) => estimates.StrategicTrainingOutlook(seat);
         internal double DevelopmentOutlook(int seat) => estimates.DevelopmentOutlook(seat);
-        internal bool HasPendingTraining() => estimates.HasPendingTraining();
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
-        internal CastleMove PreferOpeningWellIncome(CastleMove move) => estimates.PreferOpeningWellIncome(move);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);

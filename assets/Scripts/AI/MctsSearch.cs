@@ -183,7 +183,7 @@ namespace PortableBoardAi
         }
 
         internal void AppendPlan(TState snapshot, TMove first, List<TMove> plan, Func<TMove, bool> endsTurn,
-            int maxMoves, CancellationToken cancellation, Func<TState,TMove,TMove> adjustMove = null)
+            int maxMoves, CancellationToken cancellation)
         {
             simulation.CopyFrom(snapshot);
             int player = simulation.PlayerToMove;
@@ -193,15 +193,6 @@ namespace PortableBoardAi
             while (true)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (adjustMove != null)
-                {
-                    var adjusted = adjustMove(simulation,move);
-                    if (!adjusted.Equals(move))
-                    {
-                        move = adjusted;
-                        node = -1;
-                    }
-                }
                 plan.Add(move);
                 if (endsTurn(move) || plan.Count >= maxMoves) return;
                 simulation.Apply(move);

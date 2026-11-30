@@ -4,8 +4,6 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleHeuristics
     {
-        const int PromotedCourtierTarget = 4;
-
         int RemainingInRound(int seat)
         {
             if (S.phase == Phase.RoundEnd || S.phase == Phase.Finished) return 0;
@@ -17,10 +15,6 @@ namespace WhiteCastle
         }
 
         int RemainingPlacements(int seat) => RemainingInRound(seat) + 3*(State.RoundCount-S.round);
-
-        internal bool CanReviewWarriorDeployment() => S.phase == Phase.Playing && S.round == State.RoundCount &&
-            RemainingInRound(S.active) == 2 && rules.Current.Get(Resource.Iron) >= 3 &&
-            Count(rules.Current.warriors) < 5 && Count(rules.Current.courtiers,1) > 0;
 
         int CountBridge(int color)
         {
@@ -170,33 +164,14 @@ namespace WhiteCastle
             double unit = Unit(resource,stock);
             if (resource > Resource.Pearl || gained <= 0) return gained*unit;
             var weights = preset.ForRound(S.round);
-            double openingFood = resource == Resource.Food ? weights.openingGarden : 0;
-            if (weights.inventoryUse == 0 && openingFood == 0) return gained*unit;
+            if (weights.inventoryUse == 0) return gained*unit;
 
             // Keep the first deployable payment valuable and taper speculative stock.
             int turns = 3*(State.RoundCount+1-S.round) - S.turn/S.players.Length;
             int budget = SpendableStock(player,resource,turns);
             int speculative = Math.Min(gained,Math.Max(0,stock+gained-Math.Min(5,budget)));
             int surplus = Math.Min(speculative,Math.Max(0,stock+gained-budget));
-            double value = unit*(gained-weights.inventoryUse*(.35*speculative+.45*surplus));
-            if (openingFood > 0)
-            {
-                int needed = OpeningFoodBudget(player);
-                int extra = Math.Min(gained,Math.Max(0,stock+gained-needed));
-                value *= 1-openingFood*.85*extra/gained;
-            }
-            return value;
-        }
-
-        int OpeningFoodBudget(Player player)
-        {
-            if (Array.IndexOf(player.gardeners,-1) < 0) return 0;
-            int cheapest = int.MaxValue;
-            for (int garden = 1; garden < S.gardens.Length; garden += 2)
-                if (Array.IndexOf(player.gardeners,garden) < 0)
-                    cheapest = Math.Min(cheapest,Catalog.GardenCost[S.gardens[garden]-1]);
-            // Beyond the next free garden, keep a small reserve for later access.
-            return cheapest == int.MaxValue ? 3 : cheapest+1;
+            return unit*(gained-weights.inventoryUse*(.35*speculative+.45*surplus));
         }
 
         double FlexibleResourceValue(Player player, int amount)
@@ -222,44 +197,6 @@ namespace WhiteCastle
             return value;
         }
 
-        double OpeningGardenBonus(Player player, int garden, int seat)
-        {
-            if (garden%2 == 0) return 0;
-            double reward = Reward(Gardens[S.gardens[garden]-1],player,false);
-            return (1.0+.85*GardenActivations(garden,seat,CountBridge(garden/2)))*reward;
-        }
-
-        static int CheapWarriors(Player player)
-        {
-            int count = 0;
-            foreach (int yard in player.warriors) if (yard == 0) count++;
-            return count;
-        }
-
-        static double CheapWarriorCost(int alreadyPlaced) => 1.1 + .8*alreadyPlaced;
-
-        double OpeningPosition(Player player, int seat, AiRoundWeights weights, bool includeFoodStock = true)
-        {
-            double value = 0;
-            if (weights.openingGarden > 0)
-            {
-                if (includeFoodStock)
-                {
-                    int extra = Math.Max(0,player.Get(Resource.Food)-OpeningFoodBudget(player));
-                    value -= weights.openingGarden*.32*extra;
-                }
-                foreach (int garden in player.gardeners)
-                    if (garden >= 0)
-                        value += weights.openingGarden*OpeningGardenBonus(player,garden,seat);
-            }
-            if (weights.openingCheapWarriorCost > 0)
-            {
-                int cheap = CheapWarriors(player);
-                value -= weights.openingCheapWarriorCost*cheap*(.7+.4*cheap);
-            }
-            return value;
-        }
-
         int PendingGardenActivation(int seat, int garden)
         {
             foreach (int queued in S.roundGardeners)
@@ -281,199 +218,8 @@ namespace WhiteCastle
             return value;
         }
 
-        double WarriorOutlookChange(Player player, int courtier = -1, int room = -1, int yard = -1)
-        {
-            int turns = RemainingPlacements(S.active);
-            return WarriorOutlook(player,turns,courtier,room,yard) - WarriorOutlook(player,turns);
-        }
-
-        internal double TrainingOutlook(int seat)
-        {
-            var player = S.players[seat];
-            int turns = RemainingPlacements(seat);
-            double future = ProjectedPromotions(player,turns);
-            return future*WarriorMultiplier(player) + Count(player.warriors,2)*OpeningTrainingPremium(player,turns,future);
-        }
-
-        internal double DevelopmentOutlook(int seat)
-        {
-            var player = S.players[seat];
-            int turns = RemainingPlacements(seat);
-            var weights = preset.ForRound(S.round);
-            return StrategicTrainingOutlook(seat) + .45*turns*weights.lanternGrowth*Lantern(player,false) +
-                OpeningPosition(player,seat,weights,includeFoodStock:false);
-        }
-
-        bool UsesOpeningTraining(AiRoundWeights weights) => S.round == 1 && preset.PlansResourceUse(weights);
-
-        bool UsesTerminalTraining(AiRoundWeights weights) => weights.terminalTraining > 0 && preset.PlansResourceUse(weights);
-
-        internal bool UseIndependentScore(int seat) => UseIndependentScore(S.players[seat],seat);
-
-        bool UseIndependentScore(Player player)
-        {
-            int seat = Array.IndexOf(S.players,player);
-            return seat >= 0 && UseIndependentScore(player,seat);
-        }
-
-        bool UseIndependentScore(Player player, int seat)
-        {
-            if (!UsesTerminalTraining(preset.ForRound(Math.Min(S.round,State.RoundCount-1)))) return false;
-            int turns = RemainingPlacements(seat);
-            if (S.phase == Phase.Playing && S.active == seat && S.placed && S.tasks.Count > 0) turns++;
-            int promotions = PromotedCourtierTarget-Count(player.courtiers,1);
-            if (promotions <= 0 || turns >= 4) return false;
-            if (promotions > turns+1) return true;
-            if (turns > 2) return false;
-            int audiences = Math.Max(0,PromotedCourtierTarget-Count(player.courtiers));
-            int seals = player.Get(Resource.Seal);
-            int coin = Math.Max(0,2*audiences-player.Get(Resource.Coin));
-            int coinTrade = Math.Min(coin,seals);
-            int pearl = Math.Max(0,2*promotions-player.Get(Resource.Pearl)-(seals-coinTrade)/2);
-            // One extra promotion can come from a training or garden chain.
-            int fundingTurns = Math.Max(0,turns-promotions+1);
-            return coin-coinTrade+pearl > 2+3*fundingTurns;
-        }
-
-        double WarriorBias(Player player, AiRoundWeights weights) =>
-            UseIndependentScore(player) ? 0 : weights.warrior*(1-weights.warriorPotential);
-
-        internal double StrategicTrainingOutlook(int seat)
-        {
-            var weights = preset.ForRound(S.round);
-            if (UseIndependentScore(seat)) return 0;
-            double original = TrainingOutlook(seat);
-            return UsesTerminalTraining(weights) ?
-                (1-weights.terminalTraining)*original + weights.terminalTraining*PromotionTargetOutlook(seat) : original;
-        }
-
-        internal readonly struct PromotionProjection
-        {
-            internal readonly int Coin, Pearl, Promotions;
-            internal readonly int WarriorGain, CourtierGain;
-            internal readonly double Value;
-
-            internal PromotionProjection(int coin, int pearl, int promotions,
-                int warriorGain, int courtierGain, double value)
-            {
-                Coin = coin;
-                Pearl = pearl;
-                Promotions = promotions;
-                WarriorGain = warriorGain;
-                CourtierGain = courtierGain;
-                Value = value;
-            }
-        }
-
-        internal bool TryPromotionTarget(int seat, out PromotionProjection projection)
-        {
-            projection = default;
-            var player = S.players[seat];
-            int promoted = Count(player.courtiers,1);
-            int promotions = Math.Max(0,PromotedCourtierTarget-promoted);
-            int turns = RemainingPlacements(seat);
-            if (promotions == 0 || turns == 0 || promotions > turns+1) return false;
-
-            int audiences = Math.Max(0,PromotedCourtierTarget-Count(player.courtiers));
-            int coin = 2*audiences, pearl = 2*promotions;
-            int warriorGain = promotions*WarriorMultiplier(player);
-            int courtierGain = promotions*(Rules.CourtierPoints(1)-Rules.CourtierPoints(0)) +
-                audiences*Rules.CourtierPoints(0);
-
-            // Count likely lantern receipts once per resource. Seals can fund only one payment each.
-            double coinIncome = 0, pearlIncome = 0;
-            foreach (var reward in player.lantern)
-            {
-                if (reward.kind != "gain") continue;
-                if (reward.arg == (int)Resource.Coin) coinIncome += reward.amount;
-                if (reward.arg == (int)Resource.Pearl) pearlIncome += reward.amount;
-            }
-            double leftPicks = .35*turns;
-            double missingCoin = Math.Max(0,coin-player.Get(Resource.Coin)-leftPicks*coinIncome);
-            double missingPearl = Math.Max(0,pearl-player.Get(Resource.Pearl)-leftPicks*pearlIncome);
-            double seals = player.Get(Resource.Seal);
-            double coinTrade = Math.Min(seals,missingCoin);
-            missingCoin -= coinTrade;
-            missingPearl = Math.Max(0,missingPearl-(seals-coinTrade)/2);
-
-            double pressure = Math.Max(0,promotions+(missingPearl+missingCoin)/3+.5-turns);
-            double fundedValue = Math.Max(0,warriorGain+courtierGain-1.2*missingPearl-.65*missingCoin);
-            double value = fundedValue/(4+promotions+2*pressure);
-            projection = new PromotionProjection(coin,pearl,promotions,warriorGain,courtierGain,value);
-            return true;
-        }
-
-        double PromotionTargetOutlook(int seat) =>
-            TryPromotionTarget(seat,out var projection) ? projection.Value : 0;
-
-        double OpeningTrainingValue(Player player, int yard, AiRoundWeights weights)
-        {
-            if (!UsesOpeningTraining(weights)) return 0;
-            int seat = Array.IndexOf(S.players,player);
-            if (seat < 0 || UseIndependentScore(player,seat)) return 0;
-            int turns = RemainingPlacements(seat);
-            double future = ProjectedPromotions(player,turns);
-            return yard == 2 ? 2*future+OpeningTrainingPremium(player,turns,future) : future;
-        }
-
-        double OpeningTrainingPremium(Player player, int turns, double future)
-        {
-            if (!UsesOpeningTraining(preset.ForRound(S.round))) return 0;
-            // Only price a constrained slot when the remaining turns could fill most of the roster.
-            double scarcity = Math.Min(1,turns/8.0);
-            return .5*(Count(player.courtiers,1)+future)*scarcity;
-        }
-
-        static double ProjectedPromotions(Player player, int turns)
-        {
-            int atGate = Count(player.courtiers)-Count(player.courtiers,1);
-            return .55*ExpectedPromotions(turns,atGate,5-Count(player.courtiers),
-                player.Get(Resource.Coin),player.Get(Resource.Pearl));
-        }
-
-        static double WarriorOutlook(Player player, int turns, int courtier = -1, int room = -1, int yard = -1)
-        {
-            if (turns == 0) return 0;
-            int promotions = Count(player.courtiers,1);
-            int warriors = Count(player.warriors);
-            int multiplier = WarriorMultiplier(player);
-            int atGate = Count(player.courtiers)-promotions;
-            int reserveCourtiers = 5-atGate-promotions;
-            int coins = player.Get(Resource.Coin);
-            int pearl = player.Get(Resource.Pearl);
-            int iron = player.Get(Resource.Iron);
-            if (room == 0)
-            {
-                atGate++;
-                reserveCourtiers--;
-                coins -= 2;
-            }
-            else if (room > 0)
-            {
-                int previous = player.courtiers[courtier];
-                if (previous == 0) { atGate--; promotions++; }
-                pearl -= Rules.Floor(room)-Rules.Floor(previous) == 1 ? 2 : 5;
-            }
-            if (yard >= 0)
-            {
-                warriors++;
-                multiplier += yard == 2 ? 2 : 1;
-                iron -= Rules.YardCost(yard);
-            }
-
-            // Budget part of the remaining actions for obtaining missing resources,
-            // and count only the gain over the already scored product.
-            double futurePromotions = ExpectedPromotions(turns,atGate,reserveCourtiers,coins,pearl);
-            double futureWarriors = Math.Min(5-warriors, Math.Min(turns*.32,Math.Max(0,iron)+turns*.20));
-            double futureMultiplier = futureWarriors + Math.Min(futureWarriors,Math.Max(0,iron-3)/3.0);
-            return .55*(promotions*futureMultiplier + multiplier*futurePromotions + futurePromotions*futureMultiplier);
-        }
-
-        static double ExpectedPromotions(int turns, int atGate, int reserveCourtiers, int coins, int pearl)
-        {
-            double join = Math.Min(reserveCourtiers,Math.Min(turns*.22,Math.Max(0,coins)/2.0));
-            return Math.Min(atGate+join,Math.Min(turns*.32,(Math.Max(0,pearl)+turns*.20)/2));
-        }
+        internal double DevelopmentOutlook(int seat) =>
+            .45*RemainingPlacements(seat)*preset.ForRound(S.round).lanternGrowth*Lantern(S.players[seat],false);
 
         // Scratch storage for reply estimates only while scoring a batch of legal moves.
         readonly OpponentChoices[] replyCache = new OpponentChoices[16];

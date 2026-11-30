@@ -222,18 +222,6 @@ namespace WhiteCastle
             return (costs & reachable) != 0;
         }
 
-        internal bool HasPendingTraining()
-        {
-            Span<int> costs = stackalloc int[3];
-            costs.Clear();
-            foreach (var effect in S.tasks)
-            {
-                PendingCosts(effect,costs,3);
-                if ((costs[(int)Resource.Iron] & (1 << 3 | 1 << 5)) != 0) return true;
-            }
-            return false;
-        }
-
         void QueueCosts(List<Effect> effects, int start, Span<int> costs, int depth)
         {
             Span<int> next = stackalloc int[3];

@@ -30,12 +30,8 @@ static class Checks
         CheckExchangeDeferral();
         CheckSealRetention();
         CheckWellRewards();
-        CheckOpeningWellIncome();
         CheckDeploymentRewards();
         CheckEconomyOutlook();
-        CheckOpeningDevelopment();
-        CheckOpeningTraining();
-        CheckTerminalTraining();
         CheckChainPayment();
         CheckRequiredDeployments();
         CheckRewardPruning();
@@ -46,7 +42,6 @@ static class Checks
         CheckPromotionEndgame();
         CheckResourcePreparation();
         CheckDevelopmentPreparation();
-        CheckTrainingReview();
         CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
@@ -507,7 +502,7 @@ static class Checks
         var state = rules.State;
         var player = rules.Current;
         var preset = Program.Current("strong-2p");
-        preset.ForRound(1).inventoryUse = preset.ForRound(1).openingGarden = 0;
+        preset.ForRound(1).inventoryUse = 0;
         var scoring = new CastleHeuristics(rules, preset, 2);
         var right = rules.Ends().Where(die => !rules.IsLow(die)).OrderByDescending(die => die.value).First();
         var left = rules.Ends().First(rules.IsLow);
@@ -546,52 +541,6 @@ static class Checks
             state.players[seat].Get(Resource.Coin) == coins + left.value,
             "The search must still be able to recover a seal through an exchange.");
         Console.WriteLine("PASS well rewards: caps, shared inventory space, lantern order and legal seal exchange.");
-    }
-
-    static void CheckOpeningWellIncome()
-    {
-        const int seed = 1560813519;
-        var rules = Rules.NewGame(2,seed);
-        var opening = new[]{"draft:1","confirm","draft:2","confirm","place:2:0","card-row:2","skip","confirm"};
-        foreach (var id in opening) rules.Apply(id);
-        int seat = rules.State.active;
-        int decisionSeed = unchecked(seed*397 + opening.Length*7919 + seat);
-        var preset = Program.Current("strong-2p");
-        var search = new CastleSearch(preset,2);
-        search.Capture(rules.State);
-        var plan = new List<CastleMove>();
-        search.PlanTurn(decisionSeed,plan,iterations:256,milliseconds:0);
-        var position = rules.State.Copy();
-        var scoring = new CastleSimulation(2,preset);
-        var one = new CastleMove("place:3:7");
-        scoring.State.CopyFrom(position);
-        var six = scoring.PreferOpeningWellIncome(one);
-        Require(six.Id == "place:8:7" && six.ActionIndex >= 0,
-            "The opening well review failed to replace a 1 with the better 6.");
-        var plannedWell = plan.Find(move => move.Is("place") && move.Second == 7);
-        Require(plannedWell.Id == null || scoring.PreferOpeningWellIncome(plannedWell).Equals(plannedWell),
-            "The turn plan took an opening 1 despite a better 6.");
-        Require(search.TryFindMove(decisionSeed,out var selected,iterations:256,milliseconds:0) &&
-            scoring.PreferOpeningWellIncome(selected).Equals(selected),
-            "The single move API chose an opening 1 despite a better 6.");
-        Require(plan[^1].Is("confirm"),"The opening plan did not finish the turn.");
-        int coins = rules.Current.Get(Resource.Coin);
-        Require(scoring.TryApply(six,out _) && scoring.State.players[seat].Get(Resource.Coin) >= coins+5,
-            "The replacement well plan did not collect the placement coins.");
-        foreach (var move in plan) rules.Apply(move.Id);
-
-        scoring.State.CopyFrom(position);
-        scoring.State.players[seat].lantern.Add(Catalog.Gain(Resource.Point,5));
-        Require(scoring.PreferOpeningWellIncome(one).Equals(one),
-            "An opening 6 overrode a more valuable lantern.");
-        scoring.State.CopyFrom(position);
-        foreach (var die in scoring.State.bridge)
-            if (die.value == 6) die.value = 5;
-        Require(scoring.PreferOpeningWellIncome(one).Equals(one),"The well review invented an unavailable 6.");
-        scoring.State.CopyFrom(position);
-        scoring.State.round = 2;
-        Require(scoring.PreferOpeningWellIncome(one).Equals(one),"The opening well review ran in round two.");
-        Console.WriteLine("PASS opening well: replay, legal planned settlement, valuable lantern and unavailable six.");
     }
 
     static void CheckDeploymentRewards()
@@ -1026,7 +975,22 @@ static class Checks
         var whiteScroll = new CastleMove("light:1");
         Require(Rank(whiteScroll) == simulation.MoveValue(whiteScroll),
             "A white scroll gained an independent deployment bonus.");
-        Console.WriteLine("PASS action ranking: current strong duel preset, 3/5-iron chains, gardens and resource actions.");
+
+        state.tasks[0] = Catalog.Do("warrior");
+        state.yards[0] = 14; // Any light castle row.
+        Array.Clear(state.rooms,0,state.rooms.Length);
+        state.rooms[3] = 203; // Light row awards points and a well action.
+        Array.Fill(player.courtiers,-1);
+        player.resources[(int)Resource.Coin] = player.resources[(int)Resource.Pearl] = 0;
+        for (int round = 1; round <= State.RoundCount; round++)
+        {
+            state.round = round;
+            Require(Rank(oneIron) > Rank(threeIron) && Rank(oneIron) > Rank(fiveIron),
+                $"Round {round} discounted a payable 1-iron light-row reward below the other yards.");
+        }
+        Require(simulation.TryApply(oneIron,out _) && simulation.TryApply(new CastleMove("tile:3:1"),out _),
+            "The 1-iron field did not settle its legal light-row reward.");
+        Console.WriteLine("PASS action ranking: all training prices, gardens and resource actions.");
     }
 
     static void CheckLanternPlacementAndFinalWarriors()
@@ -1125,55 +1089,6 @@ static class Checks
         Require(tuned.MoveValue(climb) == original.MoveValue(climb),
             "Promotion expected a new lantern card from an exhausted deck.");
         Console.WriteLine("PASS economy outlook: deployable inventory, surplus stock and reachable lantern growth.");
-    }
-
-    static void CheckOpeningDevelopment()
-    {
-        var baseline = Program.Current("strong-2p");
-        var starting = baseline.ForRound(1);
-        starting.deployment = 1;
-        starting.openingGarden = starting.openingCheapWarriorCost = 0;
-        var candidate = baseline.Copy();
-        var weights = candidate.ForRound(1);
-        weights.openingGarden = weights.openingCheapWarriorCost = 1;
-        var rules = Rules.ForSimulation(2);
-        rules.State.CopyFrom(Rules.NewGame(2,75).State);
-        var state = rules.State;
-        var p = rules.Current;
-        state.phase = Phase.Playing;
-        state.placed = true;
-        p.actionCard = 301;
-        var original = new CastleHeuristics(rules,baseline,2);
-        var tuned = new CastleHeuristics(rules,candidate,2);
-        state.gardens[1] = 7;
-        var food = new CastleMove("resource:0");
-        p.resources[(int)Resource.Food] = 0;
-        Require(tuned.MoveValue(food) == original.MoveValue(food),
-            "Opening development discounted the first garden's food payment.");
-        p.resources[(int)Resource.Food] = 6;
-        Require(tuned.MoveValue(food) < original.MoveValue(food) &&
-            tuned.MoveValue(new CastleMove("garden:1")) > original.MoveValue(new CastleMove("garden:1")),
-            "Opening development did not favor spending surplus food on a renewable garden.");
-
-        state.tasks.Add(Catalog.Do("warrior"));
-        state.yards[0] = 15;
-        p.resources[(int)Resource.Iron] = 5;
-        var cheap = new CastleMove("yard:0");
-        var threeIron = new CastleMove("yard:1");
-        double first = original.MoveValue(cheap) - tuned.MoveValue(cheap);
-        p.warriors[0] = 0;
-        Require(first > 0 && original.MoveValue(cheap)-tuned.MoveValue(cheap)>first &&
-            original.MoveValue(threeIron)==tuned.MoveValue(threeIron),
-            "Opening development did not price repeated cheap warriors separately.");
-
-        state.yards[0] = 14;
-        Array.Fill(state.rooms,105);
-        p.resources[(int)Resource.Food] = p.resources[(int)Resource.Iron] = p.resources[(int)Resource.Pearl] = 7;
-        tuned.MoveValue(cheap,out double full);
-        p.resources[(int)Resource.Pearl] = 0;
-        tuned.MoveValue(cheap,out double useful);
-        Require(useful>full,"The white-scroll estimate ignored whether its resources could be stored.");
-        Console.WriteLine("PASS opening development: affordable food, renewable gardens, cheap warriors and white-scroll inventory.");
     }
 
     static void CheckEndgameSearch()
@@ -1397,12 +1312,6 @@ static class Checks
         var well = new CastleMove("place:6:7");
         var confirm = new CastleMove("confirm");
         var plan = new List<CastleMove> {well,confirm};
-        var opening = new List<CastleMove>(plan);
-        Require(!review.ReviewDevelopment(root,opening,preset.ForRound(1),decisionSeed,0,default) &&
-            opening.SequenceEqual(plan),"Expired opening review changed the plan.");
-        Require(review.ReviewDevelopment(root,opening,preset.ForRound(1),decisionSeed,long.MaxValue,default) &&
-            opening.Any(move => move.Is("garden") && move.First%2 == 1) && opening[^1].Is("confirm"),
-            "Opening review failed to replace the surplus well with a complete free-garden line.");
         review.ReviewResourceUse(root,plan,preset.ForRound(1),decisionSeed,0,default);
         Require(plan.SequenceEqual(new[]{well,confirm}),"Expired preparation review changed the plan.");
         review.ReviewResourceUse(root,plan,preset.ForRound(1),decisionSeed,long.MaxValue,default);
@@ -1502,170 +1411,12 @@ static class Checks
         Console.WriteLine("PASS development preparation: binding food, promotion pearl and round-end coins without surplus credit.");
     }
 
-    static void CheckOpeningTraining()
-    {
-        var preset = Program.Current("strong-2p");
-        var rules = Rules.NewGame(2,75);
-        var state = rules.State;
-        var scoring = new CastleHeuristics(rules,preset,2);
-        var draft = new CastleMove("draft:0");
-        string draftPosition = Encode(state);
-        double draftHint = scoring.ContinuationAdjustment(draft);
-        Require(double.IsFinite(draftHint) && draftHint >= 0 && draftHint <= 2 && Encode(state)==draftPosition,
-            "The opening training preview modified the draft or exceeded its budget.");
-
-        state.phase = Phase.Playing;
-        state.placed = true;
-        state.tasks.Add(Catalog.Do("warrior"));
-        state.yards = new[]{15,12,2,10};
-        state.gardens = new[]{1,7,2,6,3,8};
-        var player = rules.Current;
-        player.actionCard = 301;
-        player.resources = new[]{0,5,2,4,0,0,0};
-        player.courtiers[0] = 1;
-        player.courtiers[1] = 0;
-
-        player.warriors[0] = 0;
-        double cheap = scoring.TrainingOutlook(state.active);
-        player.warriors[0] = 1;
-        double mid = scoring.TrainingOutlook(state.active);
-        player.warriors[0] = 2;
-        double heavy = scoring.TrainingOutlook(state.active);
-        var settlement = new Score();
-        rules.ScorePlayer(state.active,settlement);
-        Require(cheap == mid && mid > 0 && heavy > 2*mid && settlement.warrior==2,
-            "The opening slot premium changed the rules or missed a future promotion.");
-
-        player.warriors[0] = -1;
-        var gardenFirst = new CastleMove("yard:2");
-        var foodFirst = new CastleMove("yard:3");
-        string before = Encode(state);
-        double Value(CastleMove move) => scoring.MoveValue(move) + scoring.ContinuationAdjustment(move);
-        Require(Value(foodFirst) > Value(gardenFirst) && Encode(state)==before,
-            "The opening 5-iron estimate missed the first reward funding the second.");
-        player.resources[(int)Resource.Iron] = 4;
-        Require(rules.Choices().All(choice=>choice.id!="yard:2" && choice.id!="yard:3"),
-            "The opening preview allowed a player to spend uncollected iron.");
-        Console.WriteLine("PASS opening training: draft preview, slot premium, exact warrior scoring and both reward orders.");
-    }
-
-    static void CheckTerminalTraining()
-    {
-        var rules = Rules.NewGame(2,75);
-        var state = rules.State;
-        var preset = Program.Current("strong-2p");
-        var evaluation = new CastleHeuristics(rules,preset,2);
-        int seat = state.active;
-        var player = rules.Current;
-        string opening = Encode(state);
-        Require(evaluation.TryPromotionTarget(seat,out var target) &&
-            target.Coin == 8 && target.Pearl == 8 && target.Promotions == 4 &&
-            target.WarriorGain == 0 && target.CourtierGain == 12 && double.IsFinite(target.Value),
-            "The opening target did not budget four courtier promotions on their own.");
-        Require(Encode(state) == opening,"Opening target preview mutated the game.");
-        player.warriors = new[]{2,1,0,0,0};
-        player.courtiers = new[]{4,1,1,0,-1};
-        Require(evaluation.TryPromotionTarget(seat,out var reachable) && reachable.Coin == 0 &&
-                reachable.Pearl == 2 && reachable.Promotions == 1 &&
-                reachable.WarriorGain == 6 && reachable.CourtierGain == 2,
-            "A full warrior roster with only one 5-iron warrior blocked the courtier target or changed its gain.");
-        player.resources[(int)Resource.Iron] = 5;
-        Require(evaluation.TryPromotionTarget(seat,out var withIron) && withIron.Value == reachable.Value,
-            "Iron changed the value of the promotion target.");
-        player.resources[(int)Resource.Pearl] = 2;
-        Require(evaluation.TryPromotionTarget(seat,out var funded) && funded.Value > reachable.Value,
-            "Pearls did not improve an unfunded promotion target.");
-
-        state.phase = Phase.Playing;
-        state.round = State.RoundCount;
-        state.turn = 4;
-        player.courtiers = new[]{1,0,-1,-1,-1};
-        player.resources[(int)Resource.Coin] = 0;
-        player.resources[(int)Resource.Pearl] = 0;
-        Require(evaluation.UseIndependentScore(seat) && evaluation.StrategicTrainingOutlook(seat) == 0,
-            "An unreachable fourth promotion retained speculative training value.");
-        var rulesScore = new Score();
-        rules.ScorePlayer(seat,rulesScore);
-        Require(rulesScore.warrior == 6 && rulesScore.total == rulesScore.warrior+rulesScore.castle+
-                rulesScore.garden+rulesScore.earned+rulesScore.influence+rulesScore.resources,
-            "The fallback discarded earned multipliers or changed independent points.");
-        player.courtiers = new[]{1,1,1,0,-1};
-        player.resources[(int)Resource.Pearl] = 2;
-        Require(!evaluation.UseIndependentScore(seat),"An affordable fourth promotion incorrectly triggered the fallback.");
-        player.courtiers = new[]{1,1,1,1,-1};
-        Require(!evaluation.UseIndependentScore(seat) && !evaluation.TryPromotionTarget(seat,out _),
-            "Meeting the promotion target with one 5-iron warrior did not complete the plan.");
-        Console.WriteLine("PASS terminal target: four promotions, pearl funding, optional warriors and independent scoring fallback.");
-    }
-
-    static void CheckTrainingReview()
-    {
-        var preset = Program.Current("strong-2p");
-        var review = new CastleTurnReview(2,preset,new CastlePositionKeys());
-        var root = new CastleSimulation(2,preset);
-        const int seed = 1809588364;
-        var rules = Rules.NewGame(2,seed);
-        string[] opening = {"draft:2","resource:2","confirm","draft:0","resource:2","resource:2","confirm",
-            "place:3:1","card-row:2","card-row:1","audience","climb:0:3","light:2","confirm",
-            "place:2:5","trade:0","principal:gardener","garden:3","resource:2","resource:0","confirm",
-            "place:1:11","pay","yard:0","confirm","place:8:7","confirm","place:6:7","confirm",
-            "place:7:2","card-row:1","confirm","round-garden:3","resource:0","resource:1","confirm",
-            "place:11:5","principal:courtier","climb:0:5","light:1","audience","confirm"};
-        foreach (var id in opening) rules.Apply(id);
-
-        var early = new[]{"place:9:6","principal:warrior","yard:0","confirm"};
-        root.State.CopyFrom(rules.State);
-        var plan = early.Select(id => new CastleMove(id)).ToList();
-        string before = Encode(root.State);
-        int seat = rules.State.active;
-        int decisionSeed = unchecked(seed*397+opening.Length*7919+seat);
-        Require(!review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,0,0,default) &&
-            plan.Select(move=>move.Id).SequenceEqual(early),"Expired training review changed the plan.");
-        Require(review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,long.MaxValue,long.MaxValue,default) &&
-            plan.All(move=>!move.Is("yard")) && plan[^1].Is("confirm") && Encode(root.State)==before,
-            "The training review failed to save the iron and warrior slot for a proven follow-up.");
-        var alternative = new Rules(root.State.Copy());
-        foreach (var move in plan) alternative.Apply(move.Id);
-        Require(alternative.State.players[seat].Get(Resource.Iron) >= rules.Current.Get(Resource.Iron),
-            "The preparation plan consumed the iron needed by its follow-up.");
-
-        string[] replies = {"place:14:2","card-row:2","yard:0","card-row:0","confirm"};
-        foreach (var id in early.Concat(replies)) rules.Apply(id);
-        root.State.CopyFrom(rules.State);
-        plan = new[]{"place:13:4","card-row:0","yard:0","confirm"}.Select(id=>new CastleMove(id)).ToList();
-        decisionSeed = unchecked(seed*397+(opening.Length+early.Length+replies.Length)*7919+rules.State.active);
-        bool changed = review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,long.MaxValue,long.MaxValue,default);
-        int trade = plan.FindIndex(move=>move.Id=="trade:1");
-        Require(changed && trade >= 0 &&
-            plan.FindIndex(move=>move.Id=="yard:1") > trade && plan.Any(move=>move.Is("climb")) && plan[^1].Is("confirm"),
-            "The review failed to spend two seals to unlock the stronger 3-iron chain.");
-        foreach (var move in plan) rules.Apply(move.Id);
-
-        const int heavySeed = 537548191;
-        rules = Rules.NewGame(2,heavySeed);
-        string[] heavyOpening = {"draft:0","confirm","draft:1","confirm","place:0:4","card-row:0","audience",
-            "climb:0:2","light:2","confirm","place:2:7","confirm","place:6:3","card-row:1","yard:0","confirm",
-            "place:7:1","card-row:2","card-row:0","confirm","place:3:0","card-row:0","card-row:2","trade:0",
-            "garden:3","confirm","place:5:7","confirm","round-garden:3","confirm"};
-        foreach (var id in heavyOpening) rules.Apply(id);
-        root.State.CopyFrom(rules.State);
-        seat = rules.State.active;
-        plan = new[]{"place:11:6","principal:warrior","yard:1","yard:0","confirm"}.Select(id=>new CastleMove(id)).ToList();
-        decisionSeed = unchecked(heavySeed*397+heavyOpening.Length*7919+seat);
-        Require(review.ReviewTraining(root,plan,preset.ForRound(2),decisionSeed,long.MaxValue,long.MaxValue,default) &&
-            plan.All(move=>!move.Is("yard")) && plan[^1].Is("confirm"),
-            "The current 3-iron route displaced a stronger funded 5-iron follow-up.");
-        foreach (var move in plan) rules.Apply(move.Id);
-        Require(rules.State.players[seat].Get(Resource.Iron) >= 4,"The 5-iron plan failed to retain its funding.");
-        Console.WriteLine("PASS training review: reserve iron and a slot, fund a 3-iron chain, and compare a 5-iron follow-up.");
-    }
-
     static void CheckEvaluationFeatures()
     {
         var baseline = Program.Current("strong-2p");
         foreach (var weights in baseline.rounds)
         {
-            weights.actionChain = weights.gardenIncome = weights.warriorPotential = weights.opponentPlacement = 0;
+            weights.actionChain = weights.gardenIncome = weights.opponentPlacement = 0;
         }
         var state = Rules.NewGame(2,75).State;
         state.phase = Phase.Playing;
@@ -1737,23 +1488,13 @@ static class Checks
         Require(reply.MoveValue(new CastleMove($"place:{left}:7")) > reply.MoveValue(new CastleMove($"place:{right}:7")),
             "The public reply failed to distinguish which remaining equal die grants lantern.");
 
-        var warriorPreset = baseline.Copy();
-        foreach (var weights in warriorPreset.rounds) weights.warriorPotential = 1;
-        var warrior = new CastleSimulation(2,warriorPreset);
-        var promoted = state.players[state.active];
-        promoted.courtiers[0] = 1;
-        promoted.resources[(int)Resource.Iron] = 0;
-        double noIron = Margin(warrior)-Margin(old);
-        promoted.resources[(int)Resource.Iron] = 5;
-        Require(Margin(warrior)-Margin(old) > noIron,
-            "The warrior outlook ignored the higher multiplier supported by a deployment budget.");
         state.phase = Phase.Finished;
-        Require(Margin(warrior) == Margin(old) && Margin(garden) == Margin(old),
+        Require(Margin(garden) == Margin(old),
             "Future engine weights changed final outcomes.");
 
         var weak = Program.Current("weak-2p");
         foreach (var weights in weak.rounds)
-            weights.actionChain = weights.gardenIncome = weights.warriorPotential = weights.opponentPlacement = weights.deployment = 1;
+            weights.actionChain = weights.gardenIncome = weights.opponentPlacement = weights.deployment = 1;
         var publicRoot = Rules.NewGame(2,1987).State;
         var differentHidden = publicRoot.Copy();
         differentHidden.stewardDeck.Reverse();
@@ -1769,7 +1510,7 @@ static class Checks
         weakSearch.PlanTurn(251,secondPlan,iterations:64,milliseconds:0);
         Require(firstPlan.Count > 0 && firstPlan.SequenceEqual(secondPlan),
             "The new evaluation features depended on the weak AI's actual hidden order.");
-        Console.WriteLine("PASS evaluation features: thresholds, seal retention, garden queue, warrior budget, legal replies and weak observation.");
+        Console.WriteLine("PASS evaluation features: thresholds, seal retention, garden queue, legal replies and weak observation.");
     }
 
     static void VerifyRoundWeights()
@@ -1779,9 +1520,6 @@ static class Checks
         var preset = baseline.Copy();
         for (int i=0; i<State.RoundCount; i++)
             preset.rounds[i] = new AiRoundWeights { score=1+i, immediate=1+i, warrior=.1+i*.2 };
-        Require(baseline.rounds[0].opportunity != 0 && baseline.rounds[0].warrior < baseline.rounds[1].warrior &&
-            baseline.rounds[1].warrior < baseline.rounds[2].warrior, "Warrior weights must increase by round.");
-
         var simulation = new CastleSimulation(2,preset);
         simulation.State.CopyFrom(root);
         simulation.State.players[root.active].resources[(int)Resource.Point]=4;
@@ -1810,15 +1548,10 @@ static class Checks
             entry.AsObject().Remove(nameof(AiRoundWeights.deployment));
             entry.AsObject().Remove(nameof(AiRoundWeights.inventoryUse));
             entry.AsObject().Remove(nameof(AiRoundWeights.lanternGrowth));
-            entry.AsObject().Remove(nameof(AiRoundWeights.openingGarden));
-            entry.AsObject().Remove(nameof(AiRoundWeights.openingCheapWarriorCost));
             entry.AsObject().Remove(nameof(AiRoundWeights.chainPaymentPenalty));
-            entry.AsObject().Remove(nameof(AiRoundWeights.terminalTraining));
         }
         Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 &&
-                weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0 &&
-                weights.openingGarden==0 && weights.openingCheapWarriorCost==0 && weights.chainPaymentPenalty==0 &&
-                weights.terminalTraining==0),
+                weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0 && weights.chainPaymentPenalty==0),
             "Older round presets should default new evaluation weights to zero.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)
@@ -1858,7 +1591,6 @@ static class Checks
             var principal=new CastleMove("principal:warrior");
             var weightedUtilities=new double[count];
             var originalUtilities=new double[count];
-            double previousPlacement=0, previousAction=0, previousPosition=0;
             for (int round=1;round<=State.RoundCount;round++)
             {
                 state.round=round;
@@ -1869,18 +1601,15 @@ static class Checks
                 weighted.Evaluate(weightedUtilities);
                 original.Evaluate(originalUtilities);
                 double position=Math.Atanh(weightedUtilities[seat])-Math.Atanh(originalUtilities[seat]);
-                Require(placement>previousPlacement && action>previousAction && position>previousPosition,
-                    id+" must give a larger warrior bonus each round in move ordering and position evaluation.");
-                previousPlacement=placement;
-                previousAction=action;
-                previousPosition=position;
+                Require(placement>0 && action>0 && position>0,
+                    id+" must weight realized warrior points in move ordering and position evaluation.");
             }
             weighted.State.phase=original.State.phase=Phase.Finished;
             weighted.Evaluate(weightedUtilities);
             original.Evaluate(originalUtilities);
             Require(weightedUtilities.SequenceEqual(originalUtilities),"Warrior weighting must preserve terminal rewards.");
         }
-        Console.WriteLine("PASS warrior weights: increasing placement, action and position bonuses in all four presets.");
+        Console.WriteLine("PASS warrior weights: placement, action and position scores in all four presets.");
     }
 
     static void MeasureCopy(State source)

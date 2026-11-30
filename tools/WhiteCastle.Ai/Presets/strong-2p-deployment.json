@@ -22,7 +22,6 @@
       "sealRetention": 0.85,
       "actionChain": 0,
       "gardenIncome": 0.85,
-      "warriorPotential": 0,
       "opponentPlacement": 0,
       "deployment": 1
     },
@@ -39,7 +38,6 @@
       "sealRetention": 0.65,
       "actionChain": 0,
       "gardenIncome": 0.45,
-      "warriorPotential": 0,
       "opponentPlacement": 0,
       "deployment": 1
     },
@@ -56,7 +54,6 @@
       "sealRetention": 0.4,
       "actionChain": 0,
       "gardenIncome": 0,
-      "warriorPotential": 0,
       "opponentPlacement": 0,
       "deployment": 1
     }

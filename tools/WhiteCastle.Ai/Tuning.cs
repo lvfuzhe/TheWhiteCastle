@@ -117,32 +117,22 @@ static class Tuning
         foreach (int round in rounds)
         {
             var w=preset.ForRound(round);
-            double minWarrior=round==1 ? 0 : preset.ForRound(round-1).warrior+.000001;
-            double maxWarrior=round==State.RoundCount ? 4 : preset.ForRound(round+1).warrior-.000001;
             groups.Add($"round-{round}/evaluation",new[] {
                 Around(nameof(w.score),w.score,.35,.10,round:round),
                 Around(nameof(w.immediate),w.immediate,.45,.10,round:round),
                 Around(nameof(w.opportunity),w.opportunity,.55,round:round),
-                Around(nameof(w.warrior),w.warrior,.35,Math.Min(minWarrior,w.warrior),Math.Max(maxWarrior,w.warrior),round),
+                Around(nameof(w.warrior),w.warrior,.35,0,4,round),
                 Around(nameof(w.sealRetention),w.sealRetention,.35,0,round:round) });
             var features = new List<Parameter>
             {
                 Around(nameof(w.actionChain),w.actionChain,.35,0,1,round),
                 Around(nameof(w.gardenIncome),w.gardenIncome,.35,0,1,round),
-                Around(nameof(w.warriorPotential),w.warriorPotential,.35,0,1,round),
                 new(nameof(w.deployment),0,1,round),
                 new(nameof(w.chainPaymentPenalty),0,8,round),
                 Around(nameof(w.inventoryUse),w.inventoryUse,.35,0,1,round),
                 Around(nameof(w.lanternGrowth),w.lanternGrowth,.35,0,1,round)
             };
             if (preset.Duel) features.Add(Around(nameof(w.opponentPlacement),w.opponentPlacement,.35,0,1,round));
-            if (preset.Duel && preset.Omniscient && round < State.RoundCount)
-                features.Add(Around(nameof(w.terminalTraining),w.terminalTraining,.25,0,1,round));
-            if (round == 1)
-            {
-                features.Add(new(nameof(w.openingGarden),0,1,round));
-                features.Add(new(nameof(w.openingCheapWarriorCost),0,1,round));
-            }
             groups.Add($"round-{round}/features",features.ToArray());
         }
         foreach (int round in rounds)

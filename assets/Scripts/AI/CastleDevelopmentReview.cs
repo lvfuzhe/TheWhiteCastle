@@ -1,18 +1,16 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 
 namespace WhiteCastle
 {
     internal sealed partial class CastleTurnReview
     {
-        const double OpeningGardenMargin = 1;
         const double DevelopmentPreparationMargin = 1.5;
         const int DevelopmentCandidates = 3;
         static readonly Resource[] DevelopmentResources = { Resource.Food,Resource.Pearl,Resource.Coin,Resource.Seal };
 
-        enum DevelopmentGoal { None, FreeGarden, Advance, Prepare, Compare }
+        enum DevelopmentGoal { None, Advance, Prepare, Compare }
 
         readonly struct DevelopmentSearch
         {
@@ -29,11 +27,10 @@ namespace WhiteCastle
 
             internal bool Active => Goal != DevelopmentGoal.None;
             internal bool Preparing => Goal == DevelopmentGoal.Prepare;
-            internal bool Targeted => Goal == DevelopmentGoal.FreeGarden || Goal == DevelopmentGoal.Advance;
+            internal bool Targeted => Goal == DevelopmentGoal.Advance;
 
-            bool Reached(Player player) => CountGardens(player,true) > CountGardens(reference,true) ||
-                Goal == DevelopmentGoal.Advance && (CountGardens(player,false) > CountGardens(reference,false) ||
-                    CourtierAdvanced(reference,player));
+            bool Reached(Player player) => !player.gardeners.AsSpan().SequenceEqual(reference.gardeners) ||
+                CourtierAdvanced(reference,player);
 
             internal bool Accepts(Player player) =>
                 Targeted ? Reached(player) : !Preparing || FundingHint(player) > 0;
@@ -59,15 +56,7 @@ namespace WhiteCastle
                 HasPaidGarden(player);
         }
 
-        static bool HasPaidGarden(Player player) => CountGardens(player,false) > 0;
-
-        static int CountGardens(Player player, bool free)
-        {
-            int count = 0;
-            foreach (int garden in player.gardeners)
-                if (garden >= 0 && (garden%2 == 1) == free) count++;
-            return count;
-        }
+        static bool HasPaidGarden(Player player) => Array.Exists(player.gardeners,garden => garden >= 0 && garden%2 == 0);
 
         static bool CourtierAdvanced(Player before, Player after)
         {
@@ -83,32 +72,15 @@ namespace WhiteCastle
             int seat = start.active;
             var player = start.players[seat];
             if (Expired(deadline,cancellation)) return false;
-            var original = ReadPlan(root,plan,weights.gardenIncome,deadline,cancellation,priceDevelopment:true);
+            var original = ReadPlan(root,plan,weights.gardenIncome,deadline,cancellation);
             if (original == null) return false;
 
             var settled = original.State.players[seat];
             if (Deployed(player,settled) || settled.Get(Resource.Point) > player.Get(Resource.Point) ||
                 settled.Get(Resource.Influence) > player.Get(Resource.Influence)) return false;
-            if (start.round == 1 && CountGardens(player,true) == 0 &&
-                Array.IndexOf(player.gardeners,-1) >= 0)
-            {
-                long now = Stopwatch.GetTimestamp();
-                long gardenDeadline = deadline == long.MaxValue ? deadline : now+(deadline-now)*2/3;
-                var garden = FindDevelopment(start,DevelopmentGoal.FreeGarden,gardenDeadline,cancellation);
-                if (garden != null && garden.Value >= original.Value+OpeningGardenMargin &&
-                    TryCompareReplies(original.State,garden.State,seat,seed,deadline,cancellation,out double reply,2) &&
-                    reply >= -.08)
-                {
-                    plan.Clear();
-                    plan.AddRange(garden.Moves);
-                    return true;
-                }
-            }
-
-            if (Expired(deadline,cancellation)) return false;
 
             var funding = new DevelopmentSearch(DevelopmentGoal.Prepare,seat,settled);
-            var candidates = FindTurns(start,true,DevelopmentCandidates,weights.gardenIncome,deadline,cancellation,
+            var candidates = FindTurns(start,DevelopmentCandidates,weights.gardenIncome,deadline,cancellation,
                 development:funding);
             if (candidates.Count == 0 || Expired(deadline,cancellation)) return false;
             var next = NextPlacement(original.State,seat,deadline,cancellation);
@@ -134,11 +106,34 @@ namespace WhiteCastle
             return true;
         }
 
+        Line ReadPlan(CastleSimulation root, List<CastleMove> plan, double gardenWeight, long deadline,
+            CancellationToken cancellation)
+        {
+            probe.CopyFrom(root);
+            int seat = root.PlayerToMove;
+            foreach (var move in plan)
+            {
+                if (Expired(deadline,cancellation) || probe.PlayerToMove != seat) return null;
+                double value = move.Is("confirm") ? TurnValue(seat,gardenWeight,priceDevelopment:true) : 0;
+                if (!probe.TryApply(move,out _)) return null;
+                if (move.Is("confirm")) return new Line(probe.State.Copy(),plan,value);
+            }
+            return null;
+        }
+
+        bool CanReplay(State start, List<CastleMove> moves, long deadline, CancellationToken cancellation)
+        {
+            probe.State.CopyFrom(start);
+            foreach (var move in moves)
+                if (Expired(deadline,cancellation) || !probe.TryApply(move,out _,enforceDeployment:true)) return false;
+            return true;
+        }
+
         Line FindDevelopment(State state, DevelopmentGoal goal, long deadline, CancellationToken cancellation)
         {
             int seat = state.active;
             var target = new DevelopmentSearch(goal,seat,state.players[seat]);
-            var lines = FindTurns(state,!target.Targeted,1,preset.ForRound(state.round).gardenIncome,
+            var lines = FindTurns(state,1,preset.ForRound(state.round).gardenIncome,
                 deadline,cancellation,development:target);
             return lines.Count == 0 ? null : lines[0];
         }
