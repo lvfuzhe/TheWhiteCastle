@@ -34,6 +34,25 @@ namespace PortableBoardAi
             public int Target, Next, Visits;
         }
 
+        internal readonly struct RootCandidate
+        {
+            public readonly TMove Move;
+            public readonly double Heuristic, OrderBonus;
+            public readonly int? ExpansionOrder;
+            public readonly int Visits;
+            public readonly double? MeanReturn;
+
+            internal RootCandidate(TMove move, double heuristic, double bonus, int? order, int visits, double? mean)
+            {
+                Move = move;
+                Heuristic = heuristic;
+                OrderBonus = bonus;
+                ExpansionOrder = order;
+                Visits = visits;
+                MeanReturn = mean;
+            }
+        }
+
         private readonly TState simulation;
         private readonly TMove[] moves;
         private readonly int[] path;
@@ -214,6 +233,29 @@ namespace PortableBoardAi
                     node = -1;
                 }
             }
+        }
+
+        internal RootCandidate[] ReadRoot(TState root)
+        {
+            simulation.CopyFrom(root);
+            int count = ReadMoves();
+            var order = new Dictionary<int,int>();
+            if (nodeCount > 0)
+            {
+                int ordinal = nodes[0].EdgeCount;
+                for (int edge = nodes[0].FirstEdge; edge != 0; edge = edges[edge].Next)
+                    order.Add(edge,ordinal--);
+            }
+            var result = new RootCandidate[count];
+            for (int i = 0; i < count; i++)
+            {
+                var move = moves[i];
+                int edge = nodeCount > 0 ? FindEdge(0,move) : 0;
+                int visits = edge == 0 ? 0 : edges[edge].Visits;
+                result[i] = new RootCandidate(move,simulation.MoveValue(move),orderRootMove?.Invoke(simulation,move) ?? 0,
+                    edge == 0 ? (int?)null : order[edge],visits,visits == 0 ? (double?)null : Mean(edge,root.PlayerToMove));
+            }
+            return result;
         }
 
         private int FindEdge(int parent, TMove move)

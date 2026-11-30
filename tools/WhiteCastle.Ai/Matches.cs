@@ -94,7 +94,7 @@ static class Matches
             var search=engines[seat];
             long start=Stopwatch.GetTimestamp();
             search.Capture(game.State);
-            int decisionSeed=unchecked(plan.Seed*397 + turns.Count*7919 + seat);
+            int decisionSeed=DecisionSeed(plan.Seed,turns.Count,seat);
             search.PlanTurn(decisionSeed,moves,Program.Stop.Token,
                 budget.Iterations,budget.Milliseconds);
             if (moves.Count==0)
@@ -266,6 +266,9 @@ static class Matches
         return preset;
     }
     internal static void VerifyGame(MatchPlan plan,GameResult result) => ReplayGame(plan,result);
+
+    internal static int DecisionSeed(int gameSeed,int actionIndex,int seat) =>
+        unchecked(gameSeed*397 + actionIndex*7919 + seat);
 
     internal static Rules ReplayGame(MatchPlan plan,GameResult result,Action<Rules,Turn> beforeMove = null)
     {

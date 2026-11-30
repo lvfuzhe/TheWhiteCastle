@@ -1785,6 +1785,17 @@ static class Checks
             "The placement policy changed the no-search fallback.");
         Require(engine.TryFindMove(root,1,17,out int first) && first == 1 && rootCalls == 2,
             "The placement policy did not affect root expansion.");
+        var rootTrace = engine.ReadRoot(root);
+        Require(rootTrace.Length == 2 && rootTrace[0].Move == 1 && rootTrace[0].Heuristic == 1 &&
+            rootTrace[0].OrderBonus == 3 && rootTrace[0].ExpansionOrder == 1 && rootTrace[0].Visits == 1 &&
+            rootTrace[0].MeanReturn.HasValue && rootTrace[1].Move == 2 && !rootTrace[1].ExpansionOrder.HasValue &&
+            rootTrace[1].Visits == 0 && !rootTrace[1].MeanReturn.HasValue,
+            "Root diagnostics did not distinguish expanded and unexpanded legal moves.");
+        Require(engine.TryFindMove(root,2,17,out _) &&
+            engine.ReadRoot(root).Select(move=>move.ExpansionOrder).SequenceEqual(new int?[]{1,2}),
+            "Root diagnostics did not preserve edge creation order.");
+        Require(engine.TryFindMove(root,0,17,out _) && engine.ReadRoot(root).All(move=>move.Visits == 0),
+            "A new search exposed stale root visits.");
 
         var preset = Program.Current("strong-2p");
         preset.placementPolicy = new CastlePlacementPolicy { version=1, strength=.75, coefficients=new double[13] };

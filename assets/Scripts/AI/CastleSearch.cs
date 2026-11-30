@@ -104,6 +104,7 @@ namespace WhiteCastle
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null)
         {
+            LastMctsMove = default;
             int round = snapshot.State.round;
             if (UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
                 milliseconds ?? preset.MillisecondsFor(round)))
@@ -120,6 +121,10 @@ namespace WhiteCastle
         }
 
         public int CompletedIterations { get; private set; }
+        internal CastleMove LastMctsMove { get; private set; }
+        internal MctsSearch<CastleSimulation,CastleMove>.RootCandidate[] ReadPlannedTurnRoot() =>
+            LastMctsMove.Id == null ? Array.Empty<MctsSearch<CastleSimulation,CastleMove>.RootCandidate>() :
+                search.ReadRoot(planningRoot);
         internal string EndgameAlgorithm { get; private set; }
         internal int EndgameNodes { get; private set; }
         internal int EndgameDepth { get; private set; }
@@ -152,6 +157,7 @@ namespace WhiteCastle
             EndgameNodes = 0;
             EndgameDepth = 0;
             CompletedIterations = 0;
+            LastMctsMove = default;
             plan.Clear();
             if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation)) return;
 
@@ -188,6 +194,7 @@ namespace WhiteCastle
                     if (search.TryFindMove(planningRoot, visits, seed, out var first,
                         !preset.Omniscient, time - reviewTime, cancellation))
                     {
+                        LastMctsMove = first;
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
                         if (canReview && (reviewTime > 0 || time == 0))

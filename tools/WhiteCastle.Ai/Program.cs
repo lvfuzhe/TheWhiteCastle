@@ -31,8 +31,7 @@ static class Program
                     Matches.Run(args);
                     break;
                 case "autotune":
-                    AiDiagnostics.Run(argv);
-                    break;
+                    return AiDiagnostics.Run(argv);
                 case "train-bga":
                     BgaPlacementTraining.Run(args);
                     break;
@@ -42,7 +41,7 @@ static class Program
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|arena|ablate | train-bga | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|arena|ablate | train-bga | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
