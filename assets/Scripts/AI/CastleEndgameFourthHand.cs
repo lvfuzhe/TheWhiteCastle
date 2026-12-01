@@ -6,11 +6,17 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleEndgameSearch
     {
-        internal bool TryProveFourthHand(State state, List<CastleMove> plan, long stop, CancellationToken token)
+        internal enum FourthHandProof { Incomplete, Improved, Exact }
+
+        internal FourthHandProof ProveFourthHand(State state, List<CastleMove> plan, long stop,
+            CancellationToken token, int limit = int.MaxValue)
         {
             cancellation = token;
             deadline = stop;
+            nodeLimit = limit;
             Nodes = CompletedDepth = 0;
+            var bestPlan = new List<CastleMove>();
+            FourthHandProof result;
             try
             {
                 CheckSettlementBudget();
@@ -23,27 +29,32 @@ namespace WhiteCastle
                     firstReply.ApplySimulation(move.Id,stopAtChance:false);
                 }
                 if (firstReply.State.turn != state.turn+1 || firstReply.State.active == state.active)
-                    return false;
+                    return FourthHandProof.Incomplete;
 
                 var refutations = new Dictionary<CastlePosition, CastleMove[]>();
                 int best = FourthHandValue(0,int.MinValue,refutations);
                 At(0).Load(state);
-                var bestPlan = new List<CastleMove>();
                 ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,refutations,ref best);
                 CheckSettlementBudget();
-                if (bestPlan.Count > 0)
-                {
-                    plan.Clear();
-                    plan.AddRange(bestPlan);
-                }
                 CompletedDepth = 3;
-                return true;
+                result = FourthHandProof.Exact;
             }
-            catch (SearchLimit) { return false; }
+            catch (SearchLimit)
+            {
+                // Only a completed reply search can raise the incumbent.
+                if (!preset.retainFourthHandImprovement || bestPlan.Count == 0) return FourthHandProof.Incomplete;
+                result = FourthHandProof.Improved;
+            }
             finally
             {
                 if (exactTable != null) Array.Clear(exactTable,0,exactTable.Length);
             }
+            if (bestPlan.Count > 0)
+            {
+                plan.Clear();
+                plan.AddRange(bestPlan);
+            }
+            return result;
         }
 
         void ProveFourthActions(int index, List<CastleMove> hint, List<CastleMove> prefix, List<CastleMove> bestPlan,

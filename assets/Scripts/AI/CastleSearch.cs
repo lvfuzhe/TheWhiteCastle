@@ -183,8 +183,13 @@ namespace WhiteCastle
             PlanMctsTurn(seed,plan,cancellation,visits,mctsTime);
             if (proveFourth && plan.Count > 0 && EndsTurn(plan[^1]))
             {
-                bool proved = endgame.TryProveFourthHand(state,plan,fourthDeadline,cancellation);
-                EndgameAlgorithm = proved ? "fourth-hand-exact" : "fourth-hand-mcts";
+                var proof = endgame.ProveFourthHand(state,plan,fourthDeadline,cancellation);
+                EndgameAlgorithm = proof switch
+                {
+                    CastleEndgameSearch.FourthHandProof.Exact => "fourth-hand-exact",
+                    CastleEndgameSearch.FourthHandProof.Improved => "fourth-hand-improved",
+                    _ => "fourth-hand-mcts"
+                };
                 EndgameNodes = endgame.Nodes;
                 EndgameDepth = endgame.CompletedDepth;
             }

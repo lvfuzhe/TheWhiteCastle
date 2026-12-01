@@ -47,7 +47,7 @@ static class Program
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|chain-compare|chain-review|chain-recheck|arena|ablate | inventory-bga | train-bga | review-bga | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|chain-compare|chain-review|chain-recheck|fourth-hand-compare|arena|ablate | inventory-bga | train-bga | review-bga | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
@@ -119,7 +119,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         var record=document.RootElement;
         var preset=record.Deserialize<AiPreset>(Fields);
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
-            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.placementPolicy));
+            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or
+            nameof(AiPreset.retainFourthHandImprovement) or nameof(AiPreset.placementPolicy));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.

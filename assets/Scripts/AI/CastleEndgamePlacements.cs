@@ -27,6 +27,7 @@ namespace WhiteCastle
         {
             cancellation = token;
             deadline = long.MaxValue;
+            nodeLimit = int.MaxValue;
             Nodes = CompletedDepth = 0;
             exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
             plan.Clear();
@@ -82,7 +83,7 @@ namespace WhiteCastle
         void CheckSettlementBudget()
         {
             cancellation.ThrowIfCancellationRequested();
-            if (deadline != long.MaxValue && Stopwatch.GetTimestamp() >= deadline) throw new SearchLimit();
+            if (Nodes >= nodeLimit || deadline != long.MaxValue && Stopwatch.GetTimestamp() >= deadline) throw new SearchLimit();
         }
 
         List<PlacementLine> CollectReplyBoards(int index, int actor)

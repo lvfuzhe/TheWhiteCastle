@@ -1139,7 +1139,10 @@ static class Checks
         var proof = new CastleEndgameSearch(preset);
         Require(ExactScores(new Rules(fourth),proof) == ExactScores(fourthResult,proof),
             "The fourth-hand plan disagreed with the full action-level Minimax search.");
-        Require(!proof.TryProveFourthHand(fourth,plan,0,default) && plan.SequenceEqual(beforeTimeout),
+        var experimental = preset.Copy();
+        experimental.retainFourthHandImprovement = true;
+        Require(new CastleEndgameSearch(experimental).ProveFourthHand(fourth,plan,0,default) ==
+            CastleEndgameSearch.FourthHandProof.Incomplete && plan.SequenceEqual(beforeTimeout),
             "An expired fourth-hand proof changed the fallback plan.");
         while (rules.State.turn < 4)
             rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);

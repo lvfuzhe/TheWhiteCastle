@@ -110,6 +110,39 @@ match 使用相同 seed 交换参评席位，报告保存座次、排名、分�
 dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 4 --jobs 4 --seed 123205313 --preset current --preset tools/WhiteCastle.Ai/Presets/strong-2p-endgame-mcts-15s.json --preset tools/WhiteCastle.Ai/Presets/strong-2p-endgame-hybrid.json --preset tools/WhiteCastle.Ai/Presets/strong-2p-endgame-minimax.json
 ```
 
+#### 第三轮第 4 手超时保留已验证计划
+
+在多玩家先验试跑、独立筛选、后两轮筛选和首版先验实战筛选中，正式档有 14 个不同种子在第三轮第 4 手证明超时。原流程先以精确应手评估 MCTS 计划，再逐条证明其他完整计划。超时时会回到原 MCTS 计划。候选仅打开 `retainFourthHandImprovement`，允许保留已经完成应手验证、且严格优于原计划的当前最优计划。日志将这类超时记为 `fourth-hand-improved`。正式预设缺省关闭该开关。
+
+回归选用最早的多玩家实战试跑及其独立筛选。逐局重放，提取正式档出手的第三轮第 4 手。以原记录的完整计划为起点，证明超时的局面使用原记录节点数作为固定上限，原先求解成功的局面多留一个节点以允许末尾检查。对两条计划都用正式残局求解器走完末两手，核对规则终局分差和排名。成功求解对照从原记录的精确计划开始，因此节点耗用可以与原先从 MCTS 起步的证明不同。
+
+已核验两份报告的 24 局。正式档的 6 个历史超时局面中，3 个在固定节点上限前找到并验证了更优计划，另 3 个保留原计划。6 个原先完整求解的对照局面均保留原计划。`386681210`、`45118664` 和 `460676159` 的精确终局分差分别增加 10、5 和 2 分，其中 `386681210` 从负局变为胜局。
+
+```powershell
+$review = 'Logs/fourth-hand-review'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-compare `
+  --report Logs/bga-training/multiplayer/live-pilot.json `
+  --report Logs/bga-training/multiplayer/live-independent.json `
+  --jobs 3 --output "$review/historical-node-budget.json"
+$candidate = Join-Path $review 'strong-2p-retain-improvement.json'
+$preset = Get-Content -Raw -Encoding UTF8 assets/Resources/AI/strong-2p.json | ConvertFrom-Json
+$preset | Add-Member -NotePropertyName retainFourthHandImprovement -NotePropertyValue $true -Force
+$preset | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $candidate
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --pairs 8 --jobs 3 `
+  --seed 1549617568 --iterations 128 --milliseconds 6000 --preset $candidate --preset current `
+  --output "$review/fixed-independent.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-compare `
+  --report "$review/fixed-independent.json" --output "$review/fixed-node-budget.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 8 --jobs 4 `
+  --seed 2142712581 --preset $candidate --preset current --output "$review/live-independent.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
+  --report "$review/live-independent.json" --output "$review/live-independent.divergence.html"
+```
+
+短预算换座使用 8 个新种子，双方共用每手 128 次迭代和 6 秒上限。16 局回放核验通过，每对在开始第三轮第 4 手前行动一致，6 对全局一致。`887245473` 和 `532682455` 在证明超时后分别保留了多得 7 分和 3 分的完整计划，后者从同分判负变为胜局。用这两局基线的节点数 `218954` 和 `231613` 复跑，也分别得到同样的 7 分和 3 分增益。候选 9 胜 7 负，配对均分差 +0.63，95% 区间为 −0.26 至 +1.51。配对混合回报为 52.6%，95% 区间为 48.4% 至 56.7%。
+
+实战筛选用另一批 8 个种子，每手 3200 次迭代和 30 秒上限。16 局回放通过。候选 8 胜 8 负，配对均分差 +0.19，95% 区间为 −0.81 至 +1.18。配对混合回报为 51.1%，95% 区间为 49.7% 至 52.6%。候选负责该手的 8 局中，2 局完整求解、3 局超时后保留了已验证计划、3 局沿用 MCTS 计划。基线为 2 局完整求解、6 局沿用 MCTS 计划。种子 `154997167` 在第 4 手前已发生分歧，其余 7 对到该手前动作一致。进入 48 对终测要求区间下界超过 50%，本轮停在实战筛选，候选保留为实验配置。
+
 ## 调优与诊断
 
 以下命令在仓库根目录运行。合并脚本支持强档双人。弱档或多人档可单独调用 `autotune run --mode weak|strong --players 2|multi --no-apply`。
