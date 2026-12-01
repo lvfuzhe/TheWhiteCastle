@@ -18,4 +18,3 @@ AudioManager:
   m_DisableAudio: 0
   m_VirtualizeEffects: 1
   m_RequestedDSPBufferSize: 0
-  m_AndroidAudioBackend: 0
