@@ -68,7 +68,6 @@ namespace WhiteCastle
                 Application.logMessageReceived+=(message,stack,type)=>{if(type==LogType.Exception)Application.Quit(1);};
             }
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
-            Screen.orientation=ScreenOrientation.LandscapeLeft;
             font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
             if(font==null) throw new Exception("4K SDF UI font asset is missing");
             coinFont=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF") ?? font;
@@ -94,9 +93,6 @@ namespace WhiteCastle
             overlay.localScale=Vector3.one*2;
             RaiseUiLayer(inspectLayer,30);RaiseUiLayer(overlay,40);
             resume=History.Autosave();ShowHome();
-#if UNITY_ANDROID && !UNITY_EDITOR
-            CheckAndroidDisplay();
-#endif
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) StartCoroutine(Smoke());
         }
         void Update()

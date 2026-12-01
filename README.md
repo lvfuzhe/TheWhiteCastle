@@ -7,17 +7,12 @@
 - 使用 **团结引擎 1.6.13 / 2022.3.61t14** 打开本目录，打开 `assets/Scenes/WhiteCastle.unity`，点击 Play。首次导入会自动创建和配置场景。
 - `White Castle > Build Mac` 输出 `Builds/Mac/TheWhiteCastle.app`。
 - `White Castle > Build Windows` 输出 `Builds/Windows/TheWhiteCastle.exe`。默认 3840×2160 无边框全屏，**实际 Canvas 参考分辨率为 3840×2160**。
-- `White Castle > Build Android` 输出 `Builds/Android/TheWhiteCastle.apk`：ARM64、Android 6.0+，独立 APK，使用本地调试密钥签名。构建与校验步骤见 [Android 说明](docs/ANDROID.md)。实体触控桌尚未验收。
 
 ```powershell
 # 规则测试 + 素材完整性
 powershell -ExecutionPolicy Bypass -File tools/run_checks.ps1
 # 原生工程验证与 Windows 构建（可传 --editor）
 python tools/build_project.py
-# Android：先在团结 Hub 安装匹配版本的 Android Build Support
-python tools/setup_android.py --accept-licenses
-powershell -ExecutionPolicy Bypass -File tools/build_project.ps1 -Target Android
-python tools/verify_apk.py
 # 原生运行、截图、存档回放检查，使用隔离存档
 powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 ```

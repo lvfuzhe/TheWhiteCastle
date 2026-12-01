@@ -81,4 +81,4 @@ Windows 在 Player Settings 中指定 `FullScreenWindow` 和显示器原生分�
 - 编辑器验证实际场景、中文字体、原图引用和原生 2 / 3 / 4 人完整对局，随后构建 Windows。
 - Windows Player 实测启动、各人数布局、撤销、完整对局、刷盘保存与备份、终局和只读回放；截图、日志位于 `Builds/Validation`。
 - 素材验证覆盖 76 个原文件、73 张原图、142 张卡面、157 张组件、299 次原图像素裁切比对、372 个浏览页图片链接。
-- Android ARM64 APK 已构建，包名 / SDK / 原生库 / ZIP CRC / 签名已校验，操作见 `docs/ANDROID.md`；尚未进行 Android 实机或 65 / 75 寸触控桌验收。Resources 中包含全部扩展素材，因此安装包体积较大。
+- 尚未进行 65 / 75 寸实体触控桌验收。Resources 中包含全部扩展素材，因此构建产物体积较大。

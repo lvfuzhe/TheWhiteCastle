@@ -10,15 +10,7 @@ Builds/
 .vs/
 *.csproj.user
 *.sln
-*.apk
 *.app
-*.aab
-*.keystore
-*.keystore.meta
-*.jks
-*.jks.meta
-.gradle/
-local.properties
 tests/**/bin/
 tools/WhiteCastle.Ai/bin/
 tests/**/obj/

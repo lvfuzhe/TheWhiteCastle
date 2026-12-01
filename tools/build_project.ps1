@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Windows','Mac','Android','Validate')][string]$Target,
+    [ValidateSet('Windows','Mac','Validate')][string]$Target,
     [string]$EnginePath
 )
 $ErrorActionPreference = 'Stop'

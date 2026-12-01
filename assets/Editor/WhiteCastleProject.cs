@@ -126,18 +126,9 @@ namespace WhiteCastle.Editor
             PlayerSettings.bundleVersion="1.0.0";PlayerSettings.defaultScreenWidth=3840;PlayerSettings.defaultScreenHeight=2160;
             PlayerSettings.fullScreenMode=FullScreenMode.FullScreenWindow;PlayerSettings.runInBackground=true;
             PlayerSettings.defaultIsNativeResolution=true;
-            PlayerSettings.defaultInterfaceOrientation=UIOrientation.LandscapeLeft;
-            PlayerSettings.allowedAutorotateToPortrait=false;PlayerSettings.allowedAutorotateToPortraitUpsideDown=false;
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Standalone,"com.tabletop.thewhitecastle");
-            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android,"com.tabletop.thewhitecastle");
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone,ScriptingImplementation.Mono2x);
             PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Standalone,ApiCompatibilityLevel.NET_Standard_2_0);
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android,ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
-            PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel23;
-            PlayerSettings.Android.targetSdkVersion=AndroidSdkVersions.AndroidApiLevel35;
-            PlayerSettings.Android.bundleVersionCode=1;
-            PlayerSettings.Android.useCustomKeystore=false;
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(ScenePath,true)};
             AssetDatabase.SaveAssets();
         }
@@ -201,41 +192,6 @@ namespace WhiteCastle.Editor
             var report=BuildPipeline.BuildPlayer(EditorBuildSettings.scenes,"Builds/Mac/TheWhiteCastle.app",BuildTarget.StandaloneOSX,BuildOptions.None);
             if(report.summary.result!=BuildResult.Succeeded) throw new Exception("Mac build failed: "+report.summary.result);
             Debug.Log("WHITE_CASTLE_MAC_BUILD_OK: "+report.summary.totalSize+" bytes");
-        }
-        [MenuItem("White Castle/Build Android")]
-        public static void BuildAndroid()
-        {
-            if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android,BuildTarget.Android))
-                throw new Exception("Android Build Support is missing. Run tools/setup_android.py first.");
-            ConfigureAndroidTools();
-            Validate();Directory.CreateDirectory("Builds/Android");
-            EditorUserBuildSettings.buildAppBundle=false;
-            EditorUserBuildSettings.exportAsGoogleAndroidProject=false;
-            EditorUserBuildSettings.androidBuildSystem=AndroidBuildSystem.Gradle;
-            const string output="Builds/Android/TheWhiteCastle.apk";
-            var report=BuildPipeline.BuildPlayer(EditorBuildSettings.scenes,output,BuildTarget.Android,BuildOptions.CompressWithLz4HC);
-            if(report.summary.result!=BuildResult.Succeeded) throw new Exception("Android build failed: "+report.summary.result);
-            Debug.Log("WHITE_CASTLE_ANDROID_BUILD_OK: "+Path.GetFullPath(output)+" ("+report.summary.totalSize+" bytes)");
-        }
-        static void ConfigureAndroidTools()
-        {
-            string root=Environment.GetEnvironmentVariable("WHITECASTLE_ANDROID_TOOLS");
-            if(string.IsNullOrEmpty(root)) root=Path.GetFullPath("Builds/Toolchain/Installed");
-            if(!Directory.Exists(root)) return; // Use the tools selected in the editor preferences.
-            var type=AppDomain.CurrentDomain.GetAssemblies().Select(a=>a.GetType("UnityEditor.Android.AndroidExternalToolsSettings"))
-                .FirstOrDefault(t=>t!=null);
-            if(type==null) throw new Exception("Android External Tools settings unavailable");
-            string[] properties={"jdkRootPath","sdkRootPath","ndkRootPath"};
-            string[] folders={"OpenJDK","SDK","NDK"};
-            string[] preferences={"JdkUseEmbedded","SdkUseEmbedded","NdkUseEmbedded"};
-            for(int i=0;i<properties.Length;i++)
-            {
-                string path=Path.GetFullPath(Path.Combine(root,folders[i]));
-                if(!Directory.Exists(path)) throw new Exception("Android toolchain directory missing: "+path);
-                var property=type.GetProperty(properties[i],System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static);
-                if(property==null) throw new Exception("Android toolchain setting unavailable: "+properties[i]);
-                EditorPrefs.SetBool(preferences[i],false);property.SetValue(null,path,null);
-            }
         }
     }
     public sealed class WhiteCastleTextureImport : AssetPostprocessor

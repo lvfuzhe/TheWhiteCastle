@@ -12,7 +12,6 @@ HOST_TARGETS = {"darwin": "Mac", "win32": "Windows"}
 TARGETS = {
     "Mac": ("BuildMac", "unity-mac-build.log", "WHITE_CASTLE_MAC_BUILD_OK"),
     "Windows": ("BuildWindows", "unity-build.log", "WHITE_CASTLE_BUILD_OK"),
-    "Android": ("BuildAndroid", "unity-android-build.log", "WHITE_CASTLE_ANDROID_BUILD_OK"),
     "Validate": ("Validate", "unity-build.log", "WHITE_CASTLE_VALIDATION_OK"),
 }
 
@@ -52,8 +51,6 @@ def main():
     command = [str(editor), "-batchmode", "-nographics", "-projectPath", str(root),
                "-executeMethod", f"WhiteCastle.Editor.WhiteCastleProject.{method}",
                "-quit", "-logFile", str(log)]
-    if args.target == "Android":
-        command.extend(("-buildTarget", "Android"))
     result = subprocess.run(command, cwd=root)
     if result.returncode or not log.is_file() or marker not in log.read_text(encoding="utf-8", errors="replace"):
         sys.exit(f"{args.target} failed. See {log}")

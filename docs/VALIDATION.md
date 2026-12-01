@@ -2,7 +2,7 @@
 
 日期：2026-11-06（Asia/Shanghai）。
 
-收益按钮图标更新验证：2026-11-10（Asia/Shanghai），重新执行原生构建、4K Player 交互检查和 APK 校验。
+收益按钮图标更新验证：2026-11-10（Asia/Shanghai），重新执行原生构建和 4K Player 交互检查。
 
 个人资源与自由行动入口更新：2026-11-10（Asia/Shanghai），原生检查覆盖获得 / 支付大名印图标、钱币与分数可见字形，以及自由行动在撤销左侧固定、展开 / 收起、全部合法兑换真实点击和撤销恢复。
 
@@ -37,8 +37,6 @@
 | 团结引擎原生工程验证 | `WHITE_CASTLE_VALIDATION_OK` |
 | Windows 64 位构建 | `WHITE_CASTLE_BUILD_OK` |
 | Windows Player 运行检查 | `WHITE_CASTLE_SMOKE_OK`，240 帧记录 |
-| Android ARM64 IL2CPP 构建 | `WHITE_CASTLE_ANDROID_BUILD_OK`，独立 APK |
-| APK 完整性 / 清单 / 签名 | `WHITE_CASTLE_APK_VERIFIED`：ZIP CRC、包名、版本、minSdk 23、targetSdk 35、ARM64 IL2CPP 和 apksigner 验证通过 |
 | 原生交互 | 默认区块无重叠、双指同时旋转和缩放、大幅拖动的边界与碰撞、实际选骰 / 落骰按钮、撤销均通过 |
 | 分步与整回合撤销 | `WHITE_CASTLE_UNDO_LIMITS_OK`：2 / 3 / 4 人各检查个人撤销一步、连续撤销停在本回合起点、确认后禁止跨回合、翻牌后禁止越界、翻牌后的安全操作可撤销；设置一次回退多个操作及已交接回合。读档保留边界，回放两种撤销均禁用。规则回归另覆盖起始选牌、空牌堆无新信息、换轮掷骰和终局确认 |
 | Windows 全屏启动 | 已保存窗口模式启动自动恢复全屏；已保存全屏启动无重复切换；通过实际窗口边界 / 边框和恢复日志检查。早期恢复只执行于 Windows 正式运行，独立截图检查保留其测试窗口 |
@@ -71,16 +69,13 @@
 
 构建和运行的最终日志未发现 C# 编译错误、缺失图片或运行异常。
 
-本次开发机显示器为 1920×1080，普通窗口高度受到桌面限制，故烟测使用独立的真实 4K 渲染目标；测试 Canvas 与指针射线使用同一相机，正文、字号、区域尺寸、旋转、Mask 和 SDF 材质保持实际 UI。正式运行仍使用原生 4K 全屏 Canvas。该检查验证 4K 像素输出，不代表已完成实体屏幕或 Android 实机验收。
+本次开发机显示器为 1920×1080，普通窗口高度受到桌面限制，故烟测使用独立的真实 4K 渲染目标；测试 Canvas 与指针射线使用同一相机，正文、字号、区域尺寸、旋转、Mask 和 SDF 材质保持实际 UI。正式运行仍使用原生 4K 全屏 Canvas。该检查验证 4K 像素输出。
 
 连续通过确定按钮保存时发现 Mono 在 Windows 上替换已有备份可能失败，已改为刷盘后重命名并保留 / 恢复前一份存档；实际按钮推进整局验证中未再出现保存失败。另模拟重命名中断、只剩备份文件，历史列表仍能发现并读回完整 220 帧。引擎对递归 `Effect.children` 类型仍有序列化深度提示，规则快照、保存读回和回放检查通过。
 
 ## 产物
 
 - `Builds/Windows/TheWhiteCastle.exe`：Windows 入口，需保持同目录数据文件完整。
-- `Builds/Android/TheWhiteCastle.apk`：Android 6.0+ / ARM64 安装测试包，使用本地调试密钥签名。
-- `Builds/Android/verification.json`、`TheWhiteCastle.apk.sha256`：APK 校验结果与 SHA-256。
-- `Builds/Validation/unity-android-build.log`：Android 原生构建日志。
 - `Builds/Validation/unity-build.log`：原生验证与构建日志。
 - `Builds/Validation/player-smoke.log`：原生运行日志。
 - `Builds/Validation/startup-saved-windowed.log`、`startup-relaunch-fullscreen.log`、`startup-window-result.json`：保存窗口偏好后正常启动、全屏再次启动的日志与实际窗口边界采样结果。
@@ -106,4 +101,4 @@
 
 ## 未执行
 
-Android 实机运行、65 / 75 寸实体触控桌验收。当前可玩范围为基础版 2–4 人，未启用 Matcha、Promo 和单人规则。
+65 / 75 寸实体触控桌验收。当前可玩范围为基础版 2–4 人，未启用 Matcha、Promo 和单人规则。
