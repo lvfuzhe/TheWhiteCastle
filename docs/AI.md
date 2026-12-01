@@ -208,6 +208,37 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-hin
 
 本轮的直接比较覆盖初始计划价值和固定节点的局面证明。固定迭代下的增分信号可重复，仍需在同局面、相同总时限下验证增加 MCTS 时间后留给证明的时间是否足够。本轮保留为诊断，正式实战独立筛选仍采用配对混合回报 95% 区间下界超过 50% 的终测门槛。
 
+#### 第 4 手 MCTS 与证明的时间分配
+
+候选从正式强双人档复制，仅将 `fourthHandMctsMilliseconds` 设为 `5000`。缺省和 `0` 使用原来的 2500 毫秒。第 4 手 MCTS 及回合内复核合计至多占总预算一半，证明使用到原总截止时间为止。双方均使用每手 3200 次迭代和 30 秒上限，复核、精确证明和超时回退沿用正式配置。
+
+同局面对照复用 `1225584760`、`1470674407` 两个历史超时反例，另选固定迭代复核中初始计划增分的 4 个种子和同分的 2 个种子。每种子取报告中正式档出手的第 4 手，固定原局面和决策种子，单路运行并交替先跑的预设。记录证明前的计划、实际 MCTS 迭代数、耗时、证明节点和最终计划。用正式档精确求解末两手，分别核对初始计划和最终计划的分差及排名。样本用于诊断两个阶段的时间取舍。
+
+```powershell
+$timing = 'Logs/fourth-hand-timing'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-timing `
+  --report Logs/compact-last-hand/live-independent.json `
+  --report Logs/bga-training/multiplayer/live-rounds-2-3.json `
+  --report Logs/bga-training/strength-sweep/live.json `
+  --seed 1225584760 --seed 1470674407 --seed 26609697 --seed 1835129146 `
+  --seed 416021376 --seed 668424699 --seed 1998853090 --seed 420460566 `
+  --mcts-milliseconds 5000 --output "$timing/paired-positions.json"
+$candidate = Join-Path $timing 'strong-2p-mcts-5s.json'
+$preset = Get-Content -Raw -Encoding UTF8 assets/Resources/AI/strong-2p.json | ConvertFrom-Json
+$preset | Add-Member -NotePropertyName fourthHandMctsMilliseconds -NotePropertyValue 5000 -Force
+$preset | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $candidate
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 8 --jobs 4 `
+  --seed 1052710991 --preset $candidate --preset current --output "$timing/live-independent.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
+  --report "$timing/live-independent.json" --output "$timing/live-independent.divergence.html"
+```
+
+单路同局面对照中，候选在 3 个局面多跑了 684、821 和 962 次迭代，并在 8 个局面全部达到 3200 次。8 个局面的初始计划、最终计划、规则分差和排名均逐项一致。每边完整证明 6 个，超时 2 个。历史反例 `1225584760` 和 `1470674407` 在单路下两边都完成了证明，均达到 3200 次迭代。
+
+4 路正式预算筛选使用另一批 8 个种子，16 局回放通过。每对在第 4 手前走法一致，3 对全局一致。候选和基线各负责 8 次第 4 手，平均完成 MCTS 迭代数分别为 2571 和 1500，平均证明节点数分别为 2192925 和 2453736，完整证明分别为 2 局和 3 局。`2039619285` 与 `1977353681` 的两边都超时，候选计划各多 3 分。`1426844292` 的候选超时，基线完成证明，基线多 3 分。这三对的胜负均一致。
+
+候选 8 胜 8 负，配对均分差 +0.19，95% 区间 −0.48 至 +0.85。配对混合回报为 50.5%，95% 区间为 49.7% 至 51.4%。区间下界低于 50%，本轮停在筛选。三处有分差的局面保留作第 4 手时间分配的回归材料。
+
 ## 调优与诊断
 
 以下命令在仓库根目录运行。合并脚本支持强档双人。弱档或多人档可单独调用 `autotune run --mode weak|strong --players 2|multi --no-apply`。

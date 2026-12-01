@@ -57,7 +57,7 @@ namespace WhiteCastle
 
     public sealed class CastleSearch
     {
-        internal enum PlanStage { Mcts, ExchangeDeferral, DevelopmentReview, ResourceReview }
+        internal enum PlanStage { Mcts, ExchangeDeferral, DevelopmentReview, ResourceReview, BeforeFourthHandProof }
 
         const int MaxPlanMoves = 128;
         const int FourthHandMctsMilliseconds = 2500;
@@ -179,10 +179,12 @@ namespace WhiteCastle
 
             bool proveFourth = UsesFourthHandReview(visits,time);
             long fourthDeadline = proveFourth ? Stopwatch.GetTimestamp() + (long)(time*(Stopwatch.Frequency/1000.0)) : 0;
-            int mctsTime = proveFourth ? Math.Min(FourthHandMctsMilliseconds,time/2) : time;
+            int mctsCap = preset.fourthHandMctsMilliseconds > 0 ? preset.fourthHandMctsMilliseconds : FourthHandMctsMilliseconds;
+            int mctsTime = proveFourth ? Math.Min(mctsCap,time/2) : time;
             PlanMctsTurn(seed,plan,cancellation,visits,mctsTime);
             if (proveFourth && plan.Count > 0 && EndsTurn(plan[^1]))
             {
+                PlanObserver?.Invoke(PlanStage.BeforeFourthHandProof,plan);
                 var proof = endgame.ProveFourthHand(state,plan,fourthDeadline,cancellation);
                 EndgameAlgorithm = proof switch
                 {
