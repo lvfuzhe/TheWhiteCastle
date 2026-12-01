@@ -239,6 +239,41 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
 
 候选 8 胜 8 负，配对均分差 +0.19，95% 区间 −0.48 至 +0.85。配对混合回报为 50.5%，95% 区间为 49.7% 至 51.4%。区间下界低于 50%，本轮停在筛选。三处有分差的局面保留作第 4 手时间分配的回归材料。
 
+#### 第 4 手证明按 MCTS 访问数排列备选落骰
+
+从既有的 4 份实战报告提取正式档第 4 手，同一种子只取首个局面。用原决策种子和固定 512 次迭代重建初始计划。把该计划置于规则枚举首位，比较历史落骰在原枚举和按根访问数排序时的位置。`1426844292`、`1225584760`、`95560180`、`26609697` 和 `668424699` 的历史完整计划比重建计划多 2 至 14 分，历史落骰在访问数排序中提前 11 至 29 位。`416021376` 的历史计划多 3 分，排序却从第 5 退到第 12。
+
+候选配置仅开启 `orderFourthHandPlacements`。有可用的 MCTS 落骰根时，初始计划仍先证明，其余已访问的放骰分支按访问数降序枚举，未访问的放骰按原序跟随。非放骰动作保留原位置，后续动作和证明的规则、评分、时限均沿用正式档。离线证明从同一初始计划出发，各给 100 万节点，两边都保留预算耗尽前验证的更优计划，以便比较节点使用效果。整局换座采用正式档的超时回退行为。
+
+```powershell
+$order = 'Logs/fourth-hand-placement-order'
+$sources = @(
+  '--report', 'Logs/fourth-hand-timing/live-independent.json',
+  '--report', 'Logs/compact-last-hand/live-independent.json',
+  '--report', 'Logs/bga-training/multiplayer/live-rounds-2-3.json',
+  '--report', 'Logs/bga-training/strength-sweep/live.json'
+)
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-hints @sources `
+  --placement-iterations 512 --proof-nodes 1000000 --jobs 4 --output "$order/fixed-nodes.json"
+$candidate = Join-Path $order 'strong-2p-visit-order.json'
+$preset = Get-Content -Raw -Encoding UTF8 assets/Resources/AI/strong-2p.json | ConvertFrom-Json
+$preset | Add-Member -NotePropertyName orderFourthHandPlacements -NotePropertyValue $true -Force
+$preset | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $candidate
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --pairs 8 --jobs 3 `
+  --seed 1146315613 --iterations 128 --milliseconds 6000 --preset $candidate --preset current `
+  --output "$order/fixed-independent.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
+  --report "$order/fixed-independent.json" --output "$order/fixed-independent.divergence.html"
+```
+
+最初的试跑仅在 MCTS 首选落骰时读取访问数，遗漏了首选兑换但仍有落骰候选的根。修正后改按根局面判定，并重新运行固定节点对照和独立换座。修正前的短预算试跑另存为 `fixed-pilot-place-only.json`。
+
+29 个不同种子的固定节点对照中，两边都完成证明的 7 个局面具有相同分差及排名。候选在其中 4 个局面少用节点，1 个持平，2 个多用节点。全样本中，候选在预算耗尽前多验证分差 4 处、少验证 3 处、持平 22 处，平均变化 +0.10 分，胜负均一致。`668424699` 由 +5 提至 +9。反例 `1225584760` 的历史落骰从第 26 提前至第 10，两边仍超时，候选只保留了 +6，基线已验证到 +7。
+
+短预算独立换座使用每手 128 次迭代、6 秒上限，16 局回放通过。8 对整局走法均一致，双方分别完成 2 次第 4 手证明、超时 6 次。候选 8 胜 8 负，配对均分差为 0，配对混合回报及 95% 区间均为 50.0%。
+
+访问数排序对完成证明的局面有升有降，短预算对打也未出现计划收益。本轮停在短预算筛选。进入 48 对正式终测仍要求独立实战筛选的配对混合回报 95% 区间下界超过 50%。
+
 ## 调优与诊断
 
 以下命令在仓库根目录运行。合并脚本支持强档双人。弱档或多人档可单独调用 `autotune run --mode weak|strong --players 2|multi --no-apply`。

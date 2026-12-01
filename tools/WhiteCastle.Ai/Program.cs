@@ -121,7 +121,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or
             nameof(AiPreset.fourthHandMctsMilliseconds) or
-            nameof(AiPreset.retainFourthHandImprovement) or nameof(AiPreset.compactLastHandKey) or nameof(AiPreset.placementPolicy));
+            nameof(AiPreset.retainFourthHandImprovement) or nameof(AiPreset.compactLastHandKey) or
+            nameof(AiPreset.orderFourthHandPlacements) or nameof(AiPreset.placementPolicy));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.

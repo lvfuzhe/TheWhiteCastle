@@ -89,7 +89,7 @@ static class AiDiagnostics
         Console.WriteLine("autotune chain-review --report PATH [--alternatives 1|2] [--include-agreements] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune chain-recheck --report PATH [--roots PATH] [--terminal | --terminal-iterations 0..64] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune fourth-hand-compare --report PATH [--report PATH ...] [--compact-last-hand-key] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune fourth-hand-hints --report PATH [--report PATH ...] [--baseline-iterations N --baseline-iterations M] [--jobs 1] [--output PATH]");
+        Console.WriteLine("autotune fourth-hand-hints --report PATH [--report PATH ...] [--baseline-iterations N --baseline-iterations M | --placement-iterations N [--proof-nodes N]] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune fourth-hand-timing --report PATH [--report PATH ...] [--seed N ...] [--mcts-milliseconds 5000] [--jobs 1] [--output PATH]");
         return 0;
     }

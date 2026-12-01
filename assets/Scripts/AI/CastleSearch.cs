@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using PortableBoardAi;
 
@@ -131,6 +132,12 @@ namespace WhiteCastle
         internal MctsSearch<CastleSimulation,CastleMove>.PlanChoice[] ReadPlannedTurnChoices(IReadOnlyList<CastleMove> prefix) =>
             search.ReadPlanChoices(planningRoot,prefix);
 
+        internal string[] ReadFourthHandPlacementOrder() => LastMctsMove.Id != null && !planningRoot.State.placed &&
+            planningRoot.State.tasks.Count == 0
+            ? ReadPlannedTurnChoices(Array.Empty<CastleMove>()).Where(choice=>choice.Visits > 0 && choice.Move.Is("place"))
+                .OrderByDescending(choice=>choice.Visits).Select(choice=>choice.Move.Id).ToArray()
+            : Array.Empty<string>();
+
         internal bool TryPlanAlternative(IReadOnlyList<CastleMove> prefix,CastleMove alternative,List<CastleMove> plan,
             CancellationToken cancellation)
         {
@@ -185,7 +192,8 @@ namespace WhiteCastle
             if (proveFourth && plan.Count > 0 && EndsTurn(plan[^1]))
             {
                 PlanObserver?.Invoke(PlanStage.BeforeFourthHandProof,plan);
-                var proof = endgame.ProveFourthHand(state,plan,fourthDeadline,cancellation);
+                var placementOrder = preset.orderFourthHandPlacements ? ReadFourthHandPlacementOrder() : null;
+                var proof = endgame.ProveFourthHand(state,plan,fourthDeadline,cancellation,placementOrder:placementOrder);
                 EndgameAlgorithm = proof switch
                 {
                     CastleEndgameSearch.FourthHandProof.Exact => "fourth-hand-exact",

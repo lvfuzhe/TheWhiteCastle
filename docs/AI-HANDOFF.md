@@ -19,6 +19,7 @@
 - 最后一手落骰后压缩缓存键，5 个两边均完成证明的回归局面减少了 22%–49% 的节点，终局分差及排名一致。独立实战 7 胜 9 负，配对混合回报区间下界 36.8%，本轮停在筛选。`1225584760` 和 `1470674407` 可用于对照同局面下的证明超时。 [末手缓存实验](AI.md#最后一手落骰后的缓存键)
 - 第 4 手预算复核从两份实战报告提取 12 对同局面，按原迭代数重建计划。`1225584760` 在共同节点上限下两种缓存给出同一结果。另 13 个独立旧种子上，2048 次迭代对 512 次增分 4 处、持平 9 处，胜负一致。 [第 4 手预算复核](AI.md#第-4-手初始计划与证明预算复核)
 - 第 4 手 MCTS 上限 5 秒的候选在 8 个单路复核局面上得到相同最终计划。正式预算独立换座 8 胜 8 负，配对混合回报为 50.5%，95% 区间下界 49.7%，本轮停在筛选。两处超时后增分与一处基线证明增分可用于回归。 [时间分配实验](AI.md#第-4-手-mcts-与证明的时间分配)
+- 第 4 手证明的访问数排序，在 29 个固定节点对照中验证分差增加 4 处、下降 3 处、持平 22 处。8 对短预算独立换座整局走法一致，双方各完成 2 次证明。候选停在短预算筛选。 [访问数排序实验](AI.md#第-4-手证明按-mcts-访问数排列备选落骰)
 - 最近几轮集中在离线诊断。已比较同落骰续招、一条和两条备选、贪心复核、两手搜索以及终局复核。独立的 15 个局面上，64 次迭代的终局复核平均 +1.16 分，有备选时平均用时 49.41 秒。0 次与 16 次终局复核分别为 −0.38 和 −1.05 分。现有结果适合保留为离线回归材料。先暂停继续扫这些预算和备选数量。
 
 ## 后续步骤
@@ -30,7 +31,7 @@
 ## 新会话提示词
 
 ```text
-读取 docs/AI-HANDOFF.md 和 AGENTS.md，继续姬路城强双人 AI 实验。先看 docs/AI.md 的「第 4 手 MCTS 与证明的时间分配」。本次 5 秒上限已完成筛选，`2039619285`、`1977353681` 和 `1426844292` 可用于回归。
+读取 docs/AI-HANDOFF.md 和 AGENTS.md，继续姬路城强双人 AI 实验。先看 docs/AI.md 的「第 4 手证明按 MCTS 访问数排列备选落骰」。排序、时间分配、末手缓存和保留已验证计划均已完成本轮筛选。`668424699` 和 `1225584760` 可用于对照固定节点收益。
 
 优先检查多个独立种子是否出现同一个规则或搜索问题，使用已有回归报告核对反例。有可验证的假设时，完成一项单变量改动和独立种子换座。证据分散时，记录可以复现的结论。
 
@@ -82,4 +83,5 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- inventory-bga
 - `Logs/compact-last-hand/` 保存末手缓存候选 `strong-2p-compact-last-hand.json`、固定节点报告 `fixed-nodes-compact.json`、`live-nodes-baseline.json`、`live-nodes-compact.json`，以及独立换座 `fixed-independent.json`、`live-independent.json` 和对应 `.divergence.html` 回放。
 - `Logs/fourth-hand-hints/` 保存第 4 手同局面复核 `matched-roots.json` 和独立种子固定迭代对照 `independent-iterations.json`。
 - `Logs/fourth-hand-timing/` 保存时间分配候选 `strong-2p-mcts-5s.json`、单路对照 `paired-positions.json`、实战换座 `live-independent.json` 和回放 `live-independent.divergence.html`。
+- `Logs/fourth-hand-placement-order/` 保存访问数排序候选 `strong-2p-visit-order.json`、排名和固定节点报告 `fixed-nodes.json`、独立换座 `fixed-independent.json` 和回放 `fixed-independent.divergence.html`。
 - 低预算实验提交为 `7110ad8`。构建和提交遵循仓库的 [AGENTS.md](../AGENTS.md)。

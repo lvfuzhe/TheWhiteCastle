@@ -11,6 +11,10 @@ static class FourthHandHints
     sealed record Row(Hint Hint,Proof[] Proofs);
     sealed record Result(string Source,int Seed,int ActionIndex,int Seat,Turn Original,Turn Swapped,int NodeLimit,Row[] Hints);
     sealed record BaselineResult(string Source,int Seed,string Game,int ActionIndex,int Seat,Hint[] Hints);
+    sealed record PlacementRank(string Move,int RuleOrder,int SearchOrder,int Visits);
+    sealed record PlacementProof(string Status,int Nodes,string[] Plan,Value Outcome);
+    sealed record PlacementResult(string Source,int Seed,string Game,int ActionIndex,int Seat,Hint Hint,
+        string[] RecordedPlan,Value RecordedOutcome,PlacementRank[] Placements,PlacementProof Baseline,PlacementProof Candidate);
 
     internal static int Run(Arguments args)
     {
@@ -20,8 +24,16 @@ static class FourthHandHints
                 throw new ArgumentException("--baseline-iterations must be between 1 and 20000.")).Distinct().Order().ToArray();
         int jobs = args.Int("jobs",1,1,64);
         string output = args.Text("output");
+        int placementIterations = args.Int("placement-iterations",0,1,20000);
+        int proofNodes = args.Int("proof-nodes",0,1,int.MaxValue);
         args.Done();
         var preset = Program.Current("strong-2p");
+        if (placementIterations > 0)
+        {
+            if (baselineIterations.Length > 0) throw new ArgumentException("Choose one diagnostic mode.");
+            return ComparePlacementOrder(sources,preset,placementIterations,proofNodes,jobs,output);
+        }
+        if (proofNodes > 0) throw new ArgumentException("--proof-nodes requires --placement-iterations.");
         if (baselineIterations.Length > 0)
             return CompareBaselineHints(sources,preset,baselineIterations,jobs,output);
         var samples = ReadCases(sources,preset);
@@ -82,6 +94,60 @@ static class FourthHandHints
         if (search.CompletedIterations != iterations) throw new InvalidDataException("Did not reproduce the requested iteration budget.");
         string[] moves = plan.Select(move=>move.Id).ToArray();
         return new Hint(iterations,moves,FourthHandComparison.Score(state,moves,preset));
+    }
+
+    static int ComparePlacementOrder(string[] sources,AiPreset preset,int iterations,int proofNodes,int jobs,string output)
+    {
+        var samples = FourthHandComparison.ReadSamples(sources,preset).DistinctBy(sample=>sample.Seed).ToArray();
+        if (samples.Length == 0) throw new InvalidDataException("No recorded formal fourth-hand positions.");
+        var proofPreset = preset.Copy();
+        proofPreset.retainFourthHandImprovement = true;
+        var results = new PlacementResult[samples.Length];
+        Parallel.For(0,samples.Length,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },i =>
+        {
+            var sample = samples[i];
+            if (sample.State.placed || sample.State.tasks.Count != 0)
+                throw new InvalidDataException("Expected a fourth-hand placement root.");
+            var search = new CastleSearch(preset,2);
+            int seed = Matches.DecisionSeed(sample.Seed,sample.ActionIndex,sample.State.active);
+            var hint = PlanHint(search,sample.State,preset,seed,iterations);
+            var placementVisits = search.ReadPlannedTurnChoices(Array.Empty<CastleMove>()).ToDictionary(choice=>choice.Move.Id,choice=>choice.Visits);
+            var choices = new Rules(sample.State).Choices();
+            int hinted = choices.FindIndex(choice=>choice.id == hint.Moves[0]);
+            if (hinted > 0) (choices[0],choices[hinted]) = (choices[hinted],choices[0]);
+            var placements = choices.Where(choice=>choice.id.StartsWith("place:",StringComparison.Ordinal))
+                .Select((choice,index)=>(choice.id,Order:index+1,Visits:placementVisits.GetValueOrDefault(choice.id))).ToArray();
+            var placementOrder = search.ReadFourthHandPlacementOrder();
+            var priority = placementOrder.Select((move,index)=>(move,index)).ToDictionary(item=>item.move,item=>item.index);
+            var order = placements.OrderByDescending(choice=>choice.id == hint.Moves[0])
+                .ThenBy(choice=>priority.GetValueOrDefault(choice.id,int.MaxValue))
+                .Select((choice,index)=>new PlacementRank(choice.id,choice.Order,index+1,choice.Visits)).ToArray();
+            var value = FourthHandComparison.Score(sample.State,sample.Original,preset);
+            if (value != sample.Recorded) throw new InvalidDataException("Recorded fourth-hand plan failed precise reply scoring.");
+            var baseline = proofNodes > 0 ? RunProof(null) : null;
+            var candidate = proofNodes > 0 ? RunProof(placementOrder) : null;
+            if (baseline?.Status == "Exact" && candidate?.Status == "Exact" && baseline.Outcome != candidate.Outcome)
+                throw new InvalidDataException("Complete proofs disagreed on the outcome.");
+            results[i] = new PlacementResult(sample.Report,sample.Seed,sample.Game,sample.ActionIndex,sample.State.active,
+                hint,sample.Original,value,order,baseline,candidate);
+            var rank = order.SingleOrDefault(choice=>choice.Move == sample.Original[0]);
+            string placement = rank == null ? "recorded plan starts before placement" : $"placement {rank.RuleOrder} -> {rank.SearchOrder}";
+            Console.WriteLine($"{sample.Seed}: recorded margin {value.Margin}, hint {hint.Outcome.Margin}, {placement}.");
+
+            PlacementProof RunProof(string[] preferred)
+            {
+                var solver = new CastleEndgameSearch(proofPreset);
+                var plan = hint.Moves.Select(move=>new CastleMove(move)).ToList();
+                var status = solver.ProveFourthHand(sample.State,plan,long.MaxValue,Program.Stop.Token,proofNodes,preferred);
+                string[] moves = plan.Select(move=>move.Id).ToArray();
+                var outcome = moves.SequenceEqual(hint.Moves) ? hint.Outcome : FourthHandComparison.Score(sample.State,moves,preset);
+                if (outcome.Margin < hint.Outcome.Margin || outcome.Margin == hint.Outcome.Margin && hint.Outcome.Won && !outcome.Won)
+                    throw new InvalidDataException("Proof returned an inferior fourth-hand plan.");
+                return new PlacementProof(status.ToString(),solver.Nodes,moves,outcome);
+            }
+        });
+        Program.Save(new { Sources=sources, Positions=results },"ai-diagnostics","fourth-hand-placements",output);
+        return 0;
     }
 
     static Case[] ReadCases(string[] sources,AiPreset preset)
