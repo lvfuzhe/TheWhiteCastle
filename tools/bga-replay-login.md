@@ -1,6 +1,0 @@
-# BGA ????????
-
-```dotenv
-BGA_USERNAME=philolv
-BGA_PASSWORD=abcd1234
-```

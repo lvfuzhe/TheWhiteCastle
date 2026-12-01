@@ -17,13 +17,6 @@ static class AiDiagnostics
         {
             "collect" => Collect(args),
             "diverge" or "trace" => MatchTrace.Write(args),
-            "root-compare" => RootComparison.Run(new Arguments(args.Skip(1).ToArray())),
-            "chain-compare" => ChainComparison.Run(new Arguments(args.Skip(1).ToArray())),
-            "chain-review" => ChainReview.Run(new Arguments(args.Skip(1).ToArray())),
-            "chain-recheck" => ChainRecheck.Run(new Arguments(args.Skip(1).ToArray())),
-            "fourth-hand-compare" => FourthHandComparison.Run(new Arguments(args.Skip(1).ToArray())),
-            "fourth-hand-hints" => FourthHandHints.Run(new Arguments(args.Skip(1).ToArray())),
-            "fourth-hand-timing" => FourthHandTiming.Run(new Arguments(args.Skip(1).ToArray())),
             "arena" => RunArena(args),
             "ablate" => Ablate(args),
             "run" => RunTuning(args),
@@ -84,13 +77,6 @@ static class AiDiagnostics
         Console.WriteLine("autotune run [--mode strong|weak] [--players 2|multi] [--group GROUP] [--no-apply]");
         Console.WriteLine("autotune collect|arena|ablate");
         Console.WriteLine("autotune trace|diverge --report PATH [--output PATH]");
-        Console.WriteLine("autotune root-compare --report PATH [--comparison 1] [--positions 32] [--first-divergence] [--iterations N] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune chain-compare --report PATH [--iterations N] [--placement-differences] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune chain-review --report PATH [--alternatives 1|2] [--include-agreements] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune chain-recheck --report PATH [--roots PATH] [--terminal | --terminal-iterations 0..64] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune fourth-hand-compare --report PATH [--report PATH ...] [--compact-last-hand-key] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune fourth-hand-hints --report PATH [--report PATH ...] [--baseline-iterations N --baseline-iterations M | --placement-iterations N [--proof-nodes N]] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune fourth-hand-timing --report PATH [--report PATH ...] [--seed N ...] [--mcts-milliseconds 5000] [--jobs 1] [--output PATH]");
         return 0;
     }
     private static int RunTuning(string[] args)

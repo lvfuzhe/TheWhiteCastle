@@ -45,7 +45,6 @@ static class Checks
         CheckEvaluationFeatures();
         VerifyRoundWeights();
         VerifyWarriorWeights();
-        CheckReplayPlacementPolicy();
         int movesChecked=0, rolls=0, draws=0;
         State benchmark=null;
         foreach(int count in new[]{2,3,4})
@@ -1139,10 +1138,7 @@ static class Checks
         var proof = new CastleEndgameSearch(preset);
         Require(ExactScores(new Rules(fourth),proof) == ExactScores(fourthResult,proof),
             "The fourth-hand plan disagreed with the full action-level Minimax search.");
-        var experimental = preset.Copy();
-        experimental.retainFourthHandImprovement = true;
-        Require(new CastleEndgameSearch(experimental).ProveFourthHand(fourth,plan,0,default) ==
-            CastleEndgameSearch.FourthHandProof.Incomplete && plan.SequenceEqual(beforeTimeout),
+        Require(!proof.TryProveFourthHand(fourth,plan,0,default) && plan.SequenceEqual(beforeTimeout),
             "An expired fourth-hand proof changed the fallback plan.");
         while (rules.State.turn < 4)
             rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
@@ -1199,30 +1195,6 @@ static class Checks
         Require(normal.TryFindMove(42,out var first) && first.Equals(plan[0]),
             "The single-move entry point skipped exact settlement.");
         int best = BestOutcome(rules.State,seat);
-        var compactPreset = preset.Copy();
-        compactPreset.compactLastHandKey = true;
-        var compact = new CastleEndgameSearch(compactPreset);
-        var compactPlan = new List<CastleMove>();
-        compact.PlanByPlacement(rules.State,compactPlan,default);
-        var compactResult = new Rules(rules.State);
-        foreach (var move in compactPlan) compactResult.Apply(move.Id);
-        Require(BestOutcome(compactResult.State,seat) == best,"The compact last-hand cache changed the exact outcome.");
-        var changedDice = rules.State.Copy();
-        changedDice.bridge[0].value = changedDice.bridge[0].value % 6 + 1;
-        Require(!boardKeys.ReadLastHand(rules.State,compact:true).Equals(boardKeys.ReadLastHand(changedDice,compact:true)),
-            "The last-hand cache omitted a die before placement.");
-        var placed = new Rules(rules.State);
-        foreach (var move in compactPlan)
-        {
-            placed.Apply(move.Id);
-            if (placed.State.placed) break;
-        }
-        var changedBoard = placed.State.Copy();
-        var occupied = changedBoard.spaces.First(space=>space.dice.Count>0);
-        occupied.dice[0].value = occupied.dice[0].value % 6 + 1;
-        Require(!boardKeys.ReadLastHand(placed.State).Equals(boardKeys.ReadLastHand(changedBoard)) &&
-            boardKeys.ReadLastHand(placed.State,compact:true).Equals(boardKeys.ReadLastHand(changedBoard,compact:true)),
-            "The last-hand cache did not merge equivalent placed positions.");
         var tied = rules.State.Copy();
         tied.placed = true;
         tied.tasks.Add(new Effect("light",1,108));
@@ -1795,91 +1767,6 @@ static class Checks
         Require(engine.TryFindMove(root,128,17,out int best) && best==1 && root.Remaining==4,"MCTS failed forced win.");
         root.Remaining=0;
         Require(!engine.TryFindMove(root,128,17,out _),"Terminal states must not return a move.");
-    }
-
-    static void CheckReplayPlacementPolicy()
-    {
-        var root = new Stones();
-        int rootCalls = 0;
-        var engine = new MctsSearch<Stones,int>(()=>new Stones(),2,2,
-            orderRootMove:(state,move)=>
-            {
-                Require(state.Remaining == root.Remaining,"The placement policy leaked past the root.");
-                rootCalls++;
-                return move == 1 ? 3 : 0;
-            });
-        Require(engine.TryFindMove(root,0,17,out int greedy) && greedy == 2 && rootCalls == 0,
-            "The placement policy changed the no-search fallback.");
-        Require(engine.TryFindMove(root,1,17,out int first) && first == 1 && rootCalls == 2,
-            "The placement policy did not affect root expansion.");
-        var rootTrace = engine.ReadRoot(root);
-        Require(rootTrace.Length == 2 && rootTrace[0].Move == 1 && rootTrace[0].Heuristic == 1 &&
-            rootTrace[0].OrderBonus == 3 && rootTrace[0].ExpansionOrder == 1 && rootTrace[0].Visits == 1 &&
-            rootTrace[0].MeanReturn.HasValue && rootTrace[1].Move == 2 && !rootTrace[1].ExpansionOrder.HasValue &&
-            rootTrace[1].Visits == 0 && !rootTrace[1].MeanReturn.HasValue,
-            "Root diagnostics did not distinguish expanded and unexpanded legal moves.");
-        Require(!engine.TryAppendAlternative(root,Array.Empty<int>(),2,new List<int>(),_=>true,4,default),
-            "A review treated a legal but unvisited move as a visited edge.");
-        Require(engine.TryFindMove(root,2,17,out _) &&
-            engine.ReadRoot(root).Select(move=>move.ExpansionOrder).SequenceEqual(new int?[]{1,2}),
-            "Root diagnostics did not preserve edge creation order.");
-        var choicesBefore = engine.ReadPlanChoices(root,Array.Empty<int>());
-        var alternate = new List<int>();
-        Require(engine.TryAppendAlternative(root,Array.Empty<int>(),2,alternate,_=>true,4,default) &&
-            alternate.SequenceEqual(new[]{2}) && choicesBefore.All(choice=>choice.Visits == 1) &&
-            engine.ReadPlanChoices(root,Array.Empty<int>()).Select(choice=>choice.Visits).SequenceEqual(new[]{1,1}),
-            "Reviewing a visited alternative changed the original search tree.");
-        Require(engine.TryFindMove(root,0,17,out _) && engine.ReadRoot(root).All(move=>move.Visits == 0),
-            "A new search exposed stale root visits.");
-
-        var preset = Program.Current("strong-2p");
-        preset.placementPolicy = new CastlePlacementPolicy { version=1, strength=.75, coefficients=new double[13] };
-        preset.placementPolicy.coefficients[1] = 1;
-        var roundTrip = Program.ReadPreset(JsonSerializer.Serialize(preset,Program.Json),preset.id);
-        var copied = roundTrip.Copy();
-        copied.placementPolicy.coefficients[1] = -1;
-        Require(roundTrip.placementPolicy.coefficients[1] == 1,"A copied preset shared the fitted model array.");
-
-        var rules = Rules.NewGame(2,71);
-        while (rules.State.phase == Phase.Draft)
-            rules.Apply(rules.Choices()[0].id);
-        var simulation = new CastleSimulation(2,roundTrip);
-        simulation.State.CopyFrom(rules.State);
-        var choices = new CastleMove[128];
-        var placements = choices.Take(simulation.WriteMoves(choices)).Where(move=>move.Is("place")).ToArray();
-        var expected = .75*Math.Tanh(1);
-        Require(placements.Any(move=>move.IsLeftEndpoint) && placements.Any(move=>!move.IsLeftEndpoint) &&
-            placements.All(move=>simulation.PlacementOrderBonus(move) == (move.IsLeftEndpoint ? expected : 0)),
-            "The live policy did not use the legal move's bridge endpoint.");
-        Require(simulation.PlacementOrderBonus(new CastleMove("trade:3")) == 0,
-            "The placement policy altered a resource exchange.");
-
-        var baseline = Program.Current("strong-2p");
-        var laterRounds = roundTrip.Copy();
-        laterRounds.placementPolicy.startRound = 2;
-        laterRounds = Program.ReadPreset(JsonSerializer.Serialize(laterRounds,Program.Json),preset.id);
-        var baselineSearch = new CastleSearch(baseline,2);
-        var fullSearch = new CastleSearch(roundTrip,2);
-        var laterSearch = new CastleSearch(laterRounds,2);
-        var state = rules.State.Copy();
-        var plan = new List<CastleMove>();
-        for (int round = 1; round <= State.RoundCount; round++)
-        {
-            state.round = round;
-            var full = SearchRoot(fullSearch);
-            var reference = round == 1 ? SearchRoot(baselineSearch) : full;
-            Require(full.Any(candidate=>candidate.OrderBonus != 0) && SearchRoot(laterSearch).SequenceEqual(reference),
-                $"The round-limited placement policy used the wrong root ordering in round {round}.");
-        }
-
-        MctsSearch<CastleSimulation,CastleMove>.RootCandidate[] SearchRoot(CastleSearch search)
-        {
-            search.Capture(state);
-            search.PlanTurn(91,plan,iterations:64,milliseconds:0);
-            return search.ReadPlannedTurnRoot();
-        }
-
-        Console.WriteLine("PASS BGA placement policy: root ordering, legal endpoints, round gating, preset round trip and model isolation.");
     }
 
     sealed class Stones : IMctsState<Stones,int>

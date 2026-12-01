@@ -6,17 +6,11 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleEndgameSearch
     {
-        internal enum FourthHandProof { Incomplete, Improved, Exact }
-
-        internal FourthHandProof ProveFourthHand(State state, List<CastleMove> plan, long stop,
-            CancellationToken token, int limit = int.MaxValue, IReadOnlyList<string> placementOrder = null)
+        internal bool TryProveFourthHand(State state, List<CastleMove> plan, long stop, CancellationToken token)
         {
             cancellation = token;
             deadline = stop;
-            nodeLimit = limit;
             Nodes = CompletedDepth = 0;
-            var bestPlan = new List<CastleMove>();
-            FourthHandProof result;
             try
             {
                 CheckSettlementBudget();
@@ -29,36 +23,31 @@ namespace WhiteCastle
                     firstReply.ApplySimulation(move.Id,stopAtChance:false);
                 }
                 if (firstReply.State.turn != state.turn+1 || firstReply.State.active == state.active)
-                    return FourthHandProof.Incomplete;
+                    return false;
 
                 var refutations = new Dictionary<CastlePosition, CastleMove[]>();
                 int best = FourthHandValue(0,int.MinValue,refutations);
                 At(0).Load(state);
-                ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,refutations,ref best,placementOrder);
+                var bestPlan = new List<CastleMove>();
+                ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,refutations,ref best);
                 CheckSettlementBudget();
+                if (bestPlan.Count > 0)
+                {
+                    plan.Clear();
+                    plan.AddRange(bestPlan);
+                }
                 CompletedDepth = 3;
-                result = FourthHandProof.Exact;
+                return true;
             }
-            catch (SearchLimit)
-            {
-                // Only a completed reply search can raise the incumbent.
-                if (!preset.retainFourthHandImprovement || bestPlan.Count == 0) return FourthHandProof.Incomplete;
-                result = FourthHandProof.Improved;
-            }
+            catch (SearchLimit) { return false; }
             finally
             {
                 if (exactTable != null) Array.Clear(exactTable,0,exactTable.Length);
             }
-            if (bestPlan.Count > 0)
-            {
-                plan.Clear();
-                plan.AddRange(bestPlan);
-            }
-            return result;
         }
 
         void ProveFourthActions(int index, List<CastleMove> hint, List<CastleMove> prefix, List<CastleMove> bestPlan,
-            Dictionary<CastlePosition, CastleMove[]> refutations, ref int best, IReadOnlyList<string> placementOrder = null)
+            Dictionary<CastlePosition, CastleMove[]> refutations, ref int best)
         {
             CheckSettlementBudget();
             Nodes++;
@@ -75,7 +64,6 @@ namespace WhiteCastle
                 if (preferred > 0)
                     (level.Choices[0],level.Choices[preferred]) = (level.Choices[preferred],level.Choices[0]);
             }
-            if (placementOrder != null) OrderFourthHandPlacements(level.Choices,placementOrder);
             var next = At(index+1);
             foreach (var choice in level.Choices)
             {
@@ -99,26 +87,6 @@ namespace WhiteCastle
             }
             // Every visit uses the same root perspective and the incumbent only improves.
             exactTable[CacheSlot(key)] = (key,default);
-        }
-
-        static void OrderFourthHandPlacements(List<Choice> choices, IReadOnlyList<string> order)
-        {
-            // Keep the original hint and every non-placement choice in their slots.
-            int slot = 1;
-            foreach (string id in order)
-            {
-                int index = choices.FindIndex(slot,choice=>choice.id == id);
-                if (index < 0) continue;
-                while (!choices[slot].id.StartsWith("place:",StringComparison.Ordinal)) slot++;
-                var preferred = choices[index];
-                // Preserve the order of the other placements, including those MCTS never visited.
-                for (int next = slot; next <= index; next++)
-                {
-                    if (!choices[next].id.StartsWith("place:",StringComparison.Ordinal)) continue;
-                    (choices[next],preferred) = (preferred,choices[next]);
-                }
-                slot++;
-            }
         }
 
         int FourthHandValue(int index, int incumbent, Dictionary<CastlePosition, CastleMove[]> refutations)

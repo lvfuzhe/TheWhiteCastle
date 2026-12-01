@@ -27,7 +27,6 @@ namespace WhiteCastle
         {
             cancellation = token;
             deadline = long.MaxValue;
-            nodeLimit = int.MaxValue;
             Nodes = CompletedDepth = 0;
             exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
             plan.Clear();
@@ -83,7 +82,7 @@ namespace WhiteCastle
         void CheckSettlementBudget()
         {
             cancellation.ThrowIfCancellationRequested();
-            if (Nodes >= nodeLimit || deadline != long.MaxValue && Stopwatch.GetTimestamp() >= deadline) throw new SearchLimit();
+            if (deadline != long.MaxValue && Stopwatch.GetTimestamp() >= deadline) throw new SearchLimit();
         }
 
         List<PlacementLine> CollectReplyBoards(int index, int actor)
@@ -146,7 +145,7 @@ namespace WhiteCastle
             var level = At(index);
             var rules = level.Rules;
             var state = rules.State;
-            var key = keys.ReadLastHand(state,preset.compactLastHandKey);
+            var key = keys.ReadLastHand(state);
             if (TryRead(key,Exact,out var cached) && (cached.Bound == Bound.Exact || cached.Value >= cutoff))
                 return (int)cached.Value;
             rules.FillChoices(level.Choices);
@@ -191,7 +190,7 @@ namespace WhiteCastle
             while (rules.State.turn == turn)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var key = keys.ReadLastHand(rules.State,preset.compactLastHandKey);
+                var key = keys.ReadLastHand(rules.State);
                 if (!TryRead(key,Exact,out var cached) || cached.Bound != Bound.Exact)
                 {
                     At(scratchIndex).Load(rules.State);

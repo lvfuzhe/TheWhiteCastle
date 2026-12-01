@@ -12,7 +12,10 @@ static class MatchTrace
     sealed record TraceFrame(State State, Score[] Scores, Choice[] Choices, Turn Turn, string Label,
         string[] Pending, string[][] Lanterns);
     sealed record GardenArtwork(int Cost, int Points, string Effect, string Art);
-    sealed record ComparisonPresets(AiPreset First, AiPreset Second, AiPreset Other, Budget Budget);
+    sealed record TraceReport(TraceComparison[] Comparisons);
+    sealed record TraceComparison(string NameA, string NameB, JsonElement? A, JsonElement? B, JsonElement? Other,
+        Budget Budget, PairResult[] Pairs);
+    sealed record ComparisonPresets(JsonElement? First, JsonElement? Second, JsonElement? Other, Budget Budget);
 
     internal static int Write(string[] args)
     {
@@ -24,7 +27,7 @@ static class MatchTrace
         if (string.Equals(source, output, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The HTML output must have a different path from the input report.");
 
-        var report = Program.Read<MatchReport>(source);
+        var report = Program.Read<TraceReport>(source);
         if (report.Comparisons is not { Length: > 0 } ||
             report.Comparisons.Any(run => run.Pairs is not { Length: > 0 }))
             throw new InvalidDataException("Use a preset-match arena report with recorded pairs.");
@@ -111,7 +114,7 @@ static class MatchTrace
         html.WriteLine("}</script>");
     }
 
-    static void WriteComparison(TextWriter html, Comparison run)
+    static void WriteComparison(TextWriter html, TraceComparison run)
     {
         string first = PresetName(run.NameA);
         string second = PresetName(run.NameB);

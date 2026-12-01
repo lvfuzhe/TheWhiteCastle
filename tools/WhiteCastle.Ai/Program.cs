@@ -32,22 +32,13 @@ static class Program
                     break;
                 case "autotune":
                     return AiDiagnostics.Run(argv);
-                case "train-bga":
-                    BgaPlacementTraining.Run(args);
-                    break;
-                case "inventory-bga":
-                    BgaPlacementTraining.Inventory(args);
-                    break;
-                case "review-bga":
-                    BgaPlacementTraining.Review(args);
-                    break;
                 case "apply":
                     string path = args.RequiredPosition("report path");
                     args.Done();
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|root-compare|chain-compare|chain-review|chain-recheck|fourth-hand-compare|fourth-hand-hints|fourth-hand-timing|arena|ablate | inventory-bga | train-bga | review-bga | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
@@ -112,17 +103,22 @@ static class Program
 sealed class PresetJsonConverter : JsonConverter<AiPreset>
 {
     static readonly JsonSerializerOptions Fields = new() { IncludeFields=true, IgnoreReadOnlyProperties=true };
+    static readonly string[] ArchivedFields = {
+        "fourthHandMctsMilliseconds", "retainFourthHandImprovement", "compactLastHandKey", "orderFourthHandPlacements"
+    };
 
     public override AiPreset Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
     {
         using var document=JsonDocument.ParseValue(ref reader);
         var record=document.RootElement;
+        foreach (string name in ArchivedFields)
+            if (record.TryGetProperty(name,out var value) && !Disabled(value)) RejectArchivedField(name);
+        if (record.TryGetProperty("placementPolicy",out var policy) && policy.ValueKind != JsonValueKind.Null &&
+            !(policy.ValueKind == JsonValueKind.Object && policy.TryGetProperty("strength",out var strength) && IsZero(strength)))
+            RejectArchivedField("placementPolicy");
         var preset=record.Deserialize<AiPreset>(Fields);
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
-            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or
-            nameof(AiPreset.fourthHandMctsMilliseconds) or
-            nameof(AiPreset.retainFourthHandImprovement) or nameof(AiPreset.compactLastHandKey) or
-            nameof(AiPreset.orderFourthHandPlacements) or nameof(AiPreset.placementPolicy));
+            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.
@@ -154,6 +150,13 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         return preset;
     }
 
+    static bool Disabled(JsonElement value) => value.ValueKind is JsonValueKind.Null or JsonValueKind.False || IsZero(value);
+
+    static bool IsZero(JsonElement value) => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && number == 0;
+
+    static void RejectArchivedField(string name) =>
+        throw new JsonException($"Preset enables archived AI experiment '{name}'. Use the experiment's source revision to rerun it.");
+
     static bool OptionalRoundField(string name) => name is nameof(AiRoundWeights.warrior) or nameof(AiRoundWeights.sealRetention) or
         nameof(AiRoundWeights.actionChain) or nameof(AiRoundWeights.gardenIncome) or
         nameof(AiRoundWeights.opponentPlacement) or nameof(AiRoundWeights.deployment) or
@@ -174,7 +177,7 @@ sealed class Arguments
 {
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
-    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","include-agreements","terminal","placement-differences","observed","first-divergence","compact-last-hand-key" };
+    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report" };
     public string Command { get; }
     public Arguments(string[] args)
     {

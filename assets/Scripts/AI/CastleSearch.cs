@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading;
 using PortableBoardAi;
 
@@ -38,7 +37,6 @@ namespace WhiteCastle
 
         // Follow-up choices other than trades use their rule command IDs.
         public int ActionIndex => indexPlusOne - 1;
-        internal bool IsLeftEndpoint => (ActionIndex / PlacementSlots & 1) == 0;
         static int Read(string id, ref int index)
         {
             if (index == id.Length) return -1;
@@ -58,8 +56,6 @@ namespace WhiteCastle
 
     public sealed class CastleSearch
     {
-        internal enum PlanStage { Mcts, ExchangeDeferral, DevelopmentReview, ResourceReview, BeforeFourthHandProof }
-
         const int MaxPlanMoves = 128;
         const int FourthHandMctsMilliseconds = 2500;
         readonly AiPreset preset;
@@ -93,8 +89,7 @@ namespace WhiteCastle
                     turnPlan.CanDeferAtConfirmation(simulation, alternative, choice),
                 (simulation, rollout) => simulation.HasContinuation(rollout),
                 (simulation, move) => simulation.ContinuationAdjustment(move, thorough:false),
-                (simulation, move) => simulation.ContinuationAdjustment(move),
-                this.preset.placementPolicy?.strength > 0 ? (simulation, move) => simulation.PlacementOrderBonus(move) : null);
+                (simulation, move) => simulation.ContinuationAdjustment(move));
         }
 
         // Call on the owner thread. Search only touches its private copy thereafter.
@@ -107,7 +102,6 @@ namespace WhiteCastle
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null)
         {
-            LastMctsMove = default;
             int round = snapshot.State.round;
             if (UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
                 milliseconds ?? preset.MillisecondsFor(round)))
@@ -124,30 +118,6 @@ namespace WhiteCastle
         }
 
         public int CompletedIterations { get; private set; }
-        internal CastleMove LastMctsMove { get; private set; }
-        internal Action<PlanStage, IReadOnlyList<CastleMove>> PlanObserver { get; set; }
-        internal MctsSearch<CastleSimulation,CastleMove>.RootCandidate[] ReadPlannedTurnRoot() =>
-            LastMctsMove.Id == null ? Array.Empty<MctsSearch<CastleSimulation,CastleMove>.RootCandidate>() :
-                search.ReadRoot(planningRoot);
-        internal MctsSearch<CastleSimulation,CastleMove>.PlanChoice[] ReadPlannedTurnChoices(IReadOnlyList<CastleMove> prefix) =>
-            search.ReadPlanChoices(planningRoot,prefix);
-
-        internal string[] ReadFourthHandPlacementOrder() => LastMctsMove.Id != null && !planningRoot.State.placed &&
-            planningRoot.State.tasks.Count == 0
-            ? ReadPlannedTurnChoices(Array.Empty<CastleMove>()).Where(choice=>choice.Visits > 0 && choice.Move.Is("place"))
-                .OrderByDescending(choice=>choice.Visits).Select(choice=>choice.Move.Id).ToArray()
-            : Array.Empty<string>();
-
-        internal bool TryPlanAlternative(IReadOnlyList<CastleMove> prefix,CastleMove alternative,List<CastleMove> plan,
-            CancellationToken cancellation)
-        {
-            plan.Clear();
-            plan.AddRange(prefix);
-            if (!search.TryAppendAlternative(planningRoot,prefix,alternative,plan,EndsTurn,MaxPlanMoves,cancellation) ||
-                !EndsTurn(plan[plan.Count-1])) return false;
-            turnPlan.DeferExchanges(snapshot,plan,cancellation);
-            return true;
-        }
         internal string EndgameAlgorithm { get; private set; }
         internal int EndgameNodes { get; private set; }
         internal int EndgameDepth { get; private set; }
@@ -180,26 +150,17 @@ namespace WhiteCastle
             EndgameNodes = 0;
             EndgameDepth = 0;
             CompletedIterations = 0;
-            LastMctsMove = default;
             plan.Clear();
             if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation)) return;
 
             bool proveFourth = UsesFourthHandReview(visits,time);
             long fourthDeadline = proveFourth ? Stopwatch.GetTimestamp() + (long)(time*(Stopwatch.Frequency/1000.0)) : 0;
-            int mctsCap = preset.fourthHandMctsMilliseconds > 0 ? preset.fourthHandMctsMilliseconds : FourthHandMctsMilliseconds;
-            int mctsTime = proveFourth ? Math.Min(mctsCap,time/2) : time;
+            int mctsTime = proveFourth ? Math.Min(FourthHandMctsMilliseconds,time/2) : time;
             PlanMctsTurn(seed,plan,cancellation,visits,mctsTime);
             if (proveFourth && plan.Count > 0 && EndsTurn(plan[^1]))
             {
-                PlanObserver?.Invoke(PlanStage.BeforeFourthHandProof,plan);
-                var placementOrder = preset.orderFourthHandPlacements ? ReadFourthHandPlacementOrder() : null;
-                var proof = endgame.ProveFourthHand(state,plan,fourthDeadline,cancellation,placementOrder:placementOrder);
-                EndgameAlgorithm = proof switch
-                {
-                    CastleEndgameSearch.FourthHandProof.Exact => "fourth-hand-exact",
-                    CastleEndgameSearch.FourthHandProof.Improved => "fourth-hand-improved",
-                    _ => "fourth-hand-mcts"
-                };
+                bool proved = endgame.TryProveFourthHand(state,plan,fourthDeadline,cancellation);
+                EndgameAlgorithm = proved ? "fourth-hand-exact" : "fourth-hand-mcts";
                 EndgameNodes = endgame.Nodes;
                 EndgameDepth = endgame.CompletedDepth;
             }
@@ -225,11 +186,8 @@ namespace WhiteCastle
                     if (search.TryFindMove(planningRoot, visits, seed, out var first,
                         !preset.Omniscient, time - reviewTime, cancellation))
                     {
-                        LastMctsMove = first;
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
-                        PlanObserver?.Invoke(PlanStage.Mcts,plan);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
-                        PlanObserver?.Invoke(PlanStage.ExchangeDeferral,plan);
                         if (canReview && (reviewTime > 0 || time == 0))
                         {
                             long reviewDeadline = time == 0 ? deadline : Math.Min(deadline,
@@ -238,13 +196,8 @@ namespace WhiteCastle
                                 Stopwatch.GetTimestamp() + (long)(reviewTime*.9*(Stopwatch.Frequency/1000.0)));
                             bool changed = reviewDevelopment && turnReview.ReviewDevelopment(snapshot,plan,weights,seed,
                                 developmentDeadline,cancellation);
-                            if (changed)
-                                PlanObserver?.Invoke(PlanStage.DevelopmentReview,plan);
-                            else
-                            {
+                            if (!changed)
                                 turnReview.ReviewResourceUse(snapshot,plan,weights,seed,reviewDeadline,cancellation);
-                                PlanObserver?.Invoke(PlanStage.ResourceReview,plan);
-                            }
                         }
                     }
                     CompletedIterations = search.CompletedIterations;
@@ -420,19 +373,6 @@ namespace WhiteCastle
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
-
-        internal double PlacementOrderBonus(CastleMove move)
-        {
-            var policy = preset.placementPolicy;
-            if (policy == null || State.round < policy.startRound || !move.Is("place")) return 0;
-            foreach (var die in State.bridge)
-                if (die.id == move.First)
-                {
-                    var space = State.spaces[move.Second];
-                    return policy.Bonus(space.id,rules.Difference(die,space),move.IsLeftEndpoint,rules.Current);
-                }
-            return 0;
-        }
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
     }
 }

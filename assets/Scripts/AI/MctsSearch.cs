@@ -34,25 +34,6 @@ namespace PortableBoardAi
             public int Target, Next, Visits;
         }
 
-        internal readonly struct RootCandidate
-        {
-            public readonly TMove Move;
-            public readonly double Heuristic, OrderBonus;
-            public readonly int? ExpansionOrder;
-            public readonly int Visits;
-            public readonly double? MeanReturn;
-
-            internal RootCandidate(TMove move, double heuristic, double bonus, int? order, int visits, double? mean)
-            {
-                Move = move;
-                Heuristic = heuristic;
-                OrderBonus = bonus;
-                ExpansionOrder = order;
-                Visits = visits;
-                MeanReturn = mean;
-            }
-        }
-
         private readonly TState simulation;
         private readonly TMove[] moves;
         private readonly int[] path;
@@ -62,7 +43,6 @@ namespace PortableBoardAi
         private readonly Func<TState, bool, bool> canRefine;
         private readonly Func<TState, TMove, double> refineMove;
         private readonly Func<TState, TMove, double> refineRootMove;
-        private readonly Func<TState, TMove, double> orderRootMove;
         private readonly Dictionary<(int Scope, int Depth, object Position), int> transpositions =
             new Dictionary<(int Scope, int Depth, object Position), int>();
         private readonly double[] utilities;
@@ -82,7 +62,7 @@ namespace PortableBoardAi
             Func<TState, object> positionKey = null, Func<TMove, bool> endsTurn = null,
             Func<TState, TMove, TMove, bool> preferWhenClose = null,
             Func<TState, bool, bool> canRefine = null, Func<TState, TMove, double> refineMove = null,
-            Func<TState, TMove, double> refineRootMove = null, Func<TState, TMove, double> orderRootMove = null)
+            Func<TState, TMove, double> refineRootMove = null)
         {
             if (createBuffer == null) throw new ArgumentNullException(nameof(createBuffer));
             if (playerCount < 2) throw new ArgumentOutOfRangeException(nameof(playerCount));
@@ -109,7 +89,6 @@ namespace PortableBoardAi
             this.canRefine = canRefine;
             this.refineMove = refineMove;
             this.refineRootMove = refineRootMove;
-            this.orderRootMove = orderRootMove;
             moves = new TMove[maxMoves];
             path = new int[checked(treeDepth + 1)];
             utilities = new double[playerCount];
@@ -210,12 +189,6 @@ namespace PortableBoardAi
             int player = simulation.PlayerToMove;
             int edge = nodeCount == 0 ? 0 : FindEdge(0, first);
             int node = edge == 0 ? -1 : edges[edge].Target;
-            AppendLine(first,node,player,plan,endsTurn,maxMoves,cancellation);
-        }
-
-        void AppendLine(TMove first,int node,int player,List<TMove> plan,Func<TMove,bool> endsTurn,
-            int maxMoves,CancellationToken cancellation)
-        {
             TMove move = first;
             while (true)
             {
@@ -239,86 +212,6 @@ namespace PortableBoardAi
                     node = -1;
                 }
             }
-        }
-
-        internal readonly struct PlanChoice
-        {
-            public readonly TMove Move;
-            public readonly int Visits;
-            public readonly double? MeanReturn;
-
-            internal PlanChoice(TMove move,int visits,double? mean)
-            {
-                Move = move;
-                Visits = visits;
-                MeanReturn = mean;
-            }
-        }
-
-        internal PlanChoice[] ReadPlanChoices(TState root,IReadOnlyList<TMove> prefix)
-        {
-            int node = ReplayPlanPrefix(root,prefix);
-            int count = ReadMoves();
-            var choices = new PlanChoice[count];
-            for (int i=0; i<count; i++)
-            {
-                int edge = node < 0 ? 0 : FindEdge(node,moves[i]);
-                int visits = edge == 0 ? 0 : edges[edge].Visits;
-                choices[i] = new PlanChoice(moves[i],visits,visits == 0 ? (double?)null : Mean(edge,root.PlayerToMove));
-            }
-            return choices;
-        }
-
-        internal bool TryAppendAlternative(TState root,IReadOnlyList<TMove> prefix,TMove move,List<TMove> plan,
-            Func<TMove,bool> endsTurn,int maxMoves,CancellationToken cancellation)
-        {
-            int node = ReplayPlanPrefix(root,prefix);
-            int edge = node < 0 ? 0 : FindEdge(node,move);
-            int count = ReadMoves();
-            if (edge == 0 || edges[edge].Visits == 0 || Array.IndexOf(moves,move,0,count) < 0) return false;
-            AppendLine(move,edges[edge].Target,root.PlayerToMove,plan,endsTurn,maxMoves,cancellation);
-            return true;
-        }
-
-        int ReplayPlanPrefix(TState root,IReadOnlyList<TMove> prefix)
-        {
-            simulation.CopyFrom(root);
-            int node = nodeCount == 0 ? -1 : 0;
-            foreach (var move in prefix)
-            {
-                int count = ReadMoves();
-                if (Array.IndexOf(moves,move,0,count) < 0)
-                    throw new InvalidOperationException("The plan prefix contains an unavailable move.");
-                int edge = node < 0 ? 0 : FindEdge(node,move);
-                node = edge == 0 ? -1 : edges[edge].Target;
-                simulation.Apply(move);
-                if (simulation.IsTerminal || simulation.IsChance || simulation.PlayerToMove != root.PlayerToMove)
-                    throw new InvalidOperationException("The plan prefix crossed a turn boundary.");
-            }
-            return node;
-        }
-
-        internal RootCandidate[] ReadRoot(TState root)
-        {
-            simulation.CopyFrom(root);
-            int count = ReadMoves();
-            var order = new Dictionary<int,int>();
-            if (nodeCount > 0)
-            {
-                int ordinal = nodes[0].EdgeCount;
-                for (int edge = nodes[0].FirstEdge; edge != 0; edge = edges[edge].Next)
-                    order.Add(edge,ordinal--);
-            }
-            var result = new RootCandidate[count];
-            for (int i = 0; i < count; i++)
-            {
-                var move = moves[i];
-                int edge = nodeCount > 0 ? FindEdge(0,move) : 0;
-                int visits = edge == 0 ? 0 : edges[edge].Visits;
-                result[i] = new RootCandidate(move,simulation.MoveValue(move),orderRootMove?.Invoke(simulation,move) ?? 0,
-                    edge == 0 ? (int?)null : order[edge],visits,visits == 0 ? (double?)null : Mean(edge,root.PlayerToMove));
-            }
-            return result;
         }
 
         private int FindEdge(int parent, TMove move)
@@ -370,8 +263,6 @@ namespace PortableBoardAi
                 var move = moves[index];
                 if (parent >= 0 && FindEdge(parent, move) != 0) continue;
                 var value = simulation.MoveValue(move);
-                if (parent == 0 && orderRootMove != null)
-                    value += orderRootMove(simulation,move);
                 if (noise != null) value += noiseAmplitude * noise.NextDouble();
                 int slot = Math.Min(shortlisted, limit - 1);
                 if (shortlisted == limit && value <= values[slot]) continue;
