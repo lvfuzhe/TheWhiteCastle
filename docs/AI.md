@@ -356,7 +356,32 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players
 
 已回放核验 16 局，报告位于 `Logs/bga-training/multiplayer-observed/fixed-head-to-head.json`。
 
-下一轮从三对两局皆负的复盘入手，比较首次分歧前同一局面的根节点排序和完整行动链。具体步骤和可复制的开场提示词见交接文档。 [后续步骤](AI-HANDOFF.md#后续步骤) · [新会话提示词](AI-HANDOFF.md#新会话提示词)
+#### 成对训练模型首次分歧复核
+
+```powershell
+$observed = 'Logs/bga-training/multiplayer-observed'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge --report "$observed/fixed-head-to-head.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune root-compare --report "$observed/fixed-head-to-head.json" --first-divergence --iterations 512 --jobs 4 --output "$observed/first-divergences.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune chain-compare --report "$observed/first-divergences.json" --iterations 512 --jobs 3 --output "$observed/first-divergences-chain.json"
+```
+
+`--first-divergence` 从每对换座局提取首次动作分歧所在的落骰根。两局全程走法一致时，取第一个可比较的落骰根。两边均启用先验时，报告中的 `Baseline` 对应对打报告的 B，`Prior` 对应 A。这里 B 是原多玩家模型，A 是成对训练模型。两套计划复跑后，续跑统一由关闭先验的正式配置接手。
+
+固定搜索种子及 512 次迭代复现了 7 对的首次分歧和 1 对的一致走法。8 个局面中有 7 处扩展顺序变化、4 处落骰变化和 3 处同落骰的后续行动变化。两套模型在同局面使用的合法根候选和原启发式分完全一致。
+
+| 种子 | 轮 / 手 / 席 | 首次分歧（原多玩家 → 成对训练） | 对打配对分差 | 64 次迭代续跑平均分差 |
+| --- | --- | --- | ---: | ---: |
+| `1160358442` | 1 / 4 / 1 | 白 3 落城外（园丁 / 家臣）→ 红 4 落红色领地 | −16.50 | −4.00 |
+| `165790083` | 1 / 3 / 1 | 同落骰，先选卡牌第 3 行 → 先选第 1 行 | −20.00 | +8.00 |
+| `1354402018` | 1 / 1 / 1 | 同落骰，选择园丁位置 `1` 并结算奖励 → 选择位置 `5` | −17.50 | −6.00 |
+| `489131275` | 2 / 5 / 2 | 同落骰，园丁位置 `4` → 位置 `1`，后续行动也不同 | +7.50 | 0.00 |
+| `1283046785` | 1 / 1 / 1 | 完整计划一致 | 0.00 | — |
+
+`1160358442` 中，城外落点的先验加分从 0.1311 降到 0.0590，扩展序号从 12 变为 13，访问从 45 降到 40。领地落点的扩展序号保持 35，访问从 38 增到 41，成为成对模型选招。另两处负例和净胜对照的落骰扩展序号保持一致，访问数分别从 203、65、122 变为 209、67、127。完整计划和逐候选统计保存在 `first-divergences.json`。
+
+三处同落骰分歧均始于 MCTS 生成计划。另取 8 个续跑种子、每手 512 次迭代后，`165790083` 平均 −26.50 分，8 次中有 7 次下降。`1354402018` 平均 +0.75 分，`489131275` 平均 +13.50 分且 8 次均改善。两档续跑同时更换了预算和种子，可复用这些局面检验后续改动。三处负例的首次分歧分别是落骰、卡牌行顺序和园丁位置，当前样本没有支持同一项改动的重复证据。成对候选结束筛选。
+
+交接文档记录了回归材料和新会话入口。 [后续步骤](AI-HANDOFF.md#后续步骤) · [新会话提示词](AI-HANDOFF.md#新会话提示词)
 
 #### 多玩家先验实战预算试跑
 

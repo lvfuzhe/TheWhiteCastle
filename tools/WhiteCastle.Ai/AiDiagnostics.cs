@@ -81,8 +81,8 @@ static class AiDiagnostics
         Console.WriteLine("autotune run [--mode strong|weak] [--players 2|multi] [--group GROUP] [--no-apply]");
         Console.WriteLine("autotune collect|arena|ablate");
         Console.WriteLine("autotune trace|diverge --report PATH [--output PATH]");
-        Console.WriteLine("autotune root-compare --report PATH [--comparison 1] [--positions 32] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune chain-compare --report PATH [--placement-differences] [--jobs 1] [--output PATH]");
+        Console.WriteLine("autotune root-compare --report PATH [--comparison 1] [--positions 32] [--first-divergence] [--iterations N] [--jobs 1] [--output PATH]");
+        Console.WriteLine("autotune chain-compare --report PATH [--iterations N] [--placement-differences] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune chain-review --report PATH [--alternatives 1|2] [--include-agreements] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune chain-recheck --report PATH [--roots PATH] [--terminal | --terminal-iterations 0..64] [--jobs 1] [--output PATH]");
         return 0;

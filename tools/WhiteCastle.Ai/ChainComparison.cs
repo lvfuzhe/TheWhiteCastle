@@ -26,14 +26,17 @@ static class ChainComparison
         string source = Path.GetFullPath(args.Text("report") ?? throw new ArgumentException("Supply --report PATH."));
         string output = args.Text("output");
         int jobs = args.Int("jobs",1,1,64);
+        int rootIterations = args.Int("iterations",3200,1,20000);
         bool placementDifferences = args.Flag("placement-differences");
         args.Done();
         var original = Program.Read<RootComparison.Report>(source);
         if (original.Version != 1 || original.Baseline.id != "strong-2p" || original.Baseline.finalRoundSearch != "placement")
             throw new InvalidDataException("Expected a strong two-player root comparison with placement endgame search.");
-        var cases = original.Positions.Where(entry=>
+        if (!original.Summary.Any(summary=>summary.Budget == rootIterations))
+            throw new InvalidDataException($"The root report has no results at {rootIterations} iterations.");
+        var cases = original.Positions.Select(entry=>(Entry:entry,Run:entry.Runs.Single(run=>run.Budget == rootIterations))).Where(item=>
         {
-            var run = entry.Runs.Single(result=>result.Budget == 3200);
+            var run = item.Run;
             string baselinePlacement = RootComparison.Placement(run.Baseline.Plan);
             string priorPlacement = RootComparison.Placement(run.Prior.Plan);
             return baselinePlacement != null && priorPlacement != null &&
@@ -41,7 +44,10 @@ static class ChainComparison
                 !run.Baseline.Plan.SequenceEqual(run.Prior.Plan);
         }).ToArray();
         string group = placementDifferences ? "placement" : "same-placement plan";
-        if (cases.Length == 0) throw new InvalidDataException($"No {group} differences at 3200 iterations.");
+        if (cases.Length == 0) throw new InvalidDataException($"No {group} differences at {rootIterations} iterations.");
+
+        var continuation = original.Baseline.Copy();
+        continuation.placementPolicy = null;
 
         int completed = 0;
         var results = new Result[cases.Length];
@@ -50,22 +56,23 @@ static class ChainComparison
             MaxDegreeOfParallelism=jobs, CancellationToken=Program.Stop.Token
         },i =>
         {
-            var result = Compare(cases[i],original.Baseline,original.Prior);
+            var (entry,run) = cases[i];
+            var result = Compare(entry,run,original.Baseline,original.Prior,continuation);
             results[i] = result;
             Console.WriteLine($"{Interlocked.Increment(ref completed)}/{cases.Length}: {result.GameSeed}/{result.ActionIndex} " +
                 $"{result.FirstDifferentStage}, {result.BaselineNext} / {result.PriorNext}, {result.Method}, " +
                 $"prior minus baseline {result.MeanMarginChange:+0.00;-0.00;0.00}.");
         });
-        Program.Save(new Report(1,source,3200,ContinuationIterations,ExactNodeLimit,ExactSeconds,Seeds,results),
+        Program.Save(new Report(1,source,rootIterations,ContinuationIterations,ExactNodeLimit,ExactSeconds,Seeds,results),
             "ai-diagnostics","chain-compare",output);
         return 0;
     }
 
-    static Result Compare(RootComparison.PositionResult entry,AiPreset baseline,AiPreset prior)
+    static Result Compare(RootComparison.PositionResult entry,RootComparison.ComparisonAtBudget run,
+        AiPreset baseline,AiPreset prior,AiPreset continuation)
     {
         var position = entry.Position;
         var state = position.State;
-        var run = entry.Runs.Single(result=>result.Budget == 3200);
         var baselineSearch = new CastleSearch(baseline,2);
         var baseTrace = Trace(baselineSearch,state,entry.SearchSeed,run.Baseline);
         var priorTrace = Trace(new CastleSearch(prior,2),state,entry.SearchSeed,run.Prior);
@@ -82,15 +89,16 @@ static class ChainComparison
         var settledB = Settle(state,b);
         var keys = new CastlePositionKeys();
         bool same = keys.Read(settledA,includeHidden:true).Equals(keys.Read(settledB,includeHidden:true));
-        int? exactA = TryExact(settledA,state.active,baseline,baselineSearch);
-        int? exactB = exactA.HasValue ? TryExact(settledB,state.active,baseline,baselineSearch) : null;
+        var continuationSearch = baseline.placementPolicy == null ? baselineSearch : new CastleSearch(continuation,2);
+        int? exactA = TryExact(settledA,state.active,continuation,continuationSearch);
+        int? exactB = exactA.HasValue ? TryExact(settledB,state.active,continuation,continuationSearch) : null;
         bool exact = exactA.HasValue && exactB.HasValue;
         var outcomes = exact ? new[] { new Outcome(null,exactA.Value,exactB.Value) } : Seeds.Select(seed=>
         {
             var rulesA = new Rules(settledA);
             var rulesB = new Rules(settledB);
-            int marginA = RootComparison.PlayToFinish(rulesA,state.active,baselineSearch,seed,ContinuationIterations);
-            int marginB = RootComparison.PlayToFinish(rulesB,state.active,baselineSearch,seed,ContinuationIterations);
+            int marginA = RootComparison.PlayToFinish(rulesA,state.active,continuationSearch,seed,ContinuationIterations);
+            int marginB = RootComparison.PlayToFinish(rulesB,state.active,continuationSearch,seed,ContinuationIterations);
             return new Outcome(seed,marginA,marginB);
         }).ToArray();
         return new Result(position.GameSeed,position.ActionIndex,position.Game,state.round,state.turn,entry.SearchSeed,

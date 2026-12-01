@@ -29,26 +29,32 @@ static class RootComparison
         int index = args.Int("comparison",1,1,int.MaxValue)-1;
         int limit = args.Int("positions",32,1,512);
         int jobs = args.Int("jobs",1,1,64);
+        int iterations = args.Int("iterations",0,1,20000);
+        bool firstDivergence = args.Flag("first-divergence");
         args.Done();
+        var budgets = iterations == 0 ? Budgets : new[] { iterations };
 
         var report = Program.Read<MatchReport>(source);
         if (index >= report.Comparisons.Length) throw new ArgumentException("The requested comparison does not exist.");
         var comparison = report.Comparisons[index];
         var baseline = comparison.A.Copy();
         var prior = comparison.B.Copy();
-        if ((baseline.placementPolicy?.strength ?? 0) > (prior.placementPolicy?.strength ?? 0))
+        bool enabledA = baseline.placementPolicy?.strength > 0;
+        bool enabledB = prior.placementPolicy?.strength > 0;
+        // Match A is the challenger when both policies are enabled.
+        if (enabledA)
             (baseline,prior) = (prior,baseline);
-        var model = prior.placementPolicy;
-        if ((baseline.placementPolicy?.strength ?? 0) != 0 || model == null || model.strength <= 0 ||
-            comparison.Pairs.Any(pair=>pair.Plan.Players != 2))
-            throw new InvalidDataException("Expected a two-player comparison of the disabled and enabled policies.");
-        baseline.placementPolicy = null;
-        var withoutPolicy = prior.Copy();
-        withoutPolicy.placementPolicy = null;
-        if (!Program.Equal(baseline,withoutPolicy))
+        if ((!enabledA && !enabledB) || comparison.Pairs.Any(pair=>pair.Plan.Players != 2))
+            throw new InvalidDataException("Expected a two-player comparison with a placement policy enabled.");
+        if (!(enabledA && enabledB)) baseline.placementPolicy = null;
+        var continuationPreset = baseline.Copy();
+        continuationPreset.placementPolicy = null;
+        var priorWithoutPolicy = prior.Copy();
+        priorWithoutPolicy.placementPolicy = null;
+        if (!Program.Equal(continuationPreset,priorWithoutPolicy))
             throw new InvalidDataException("The source presets must match apart from their placement policy.");
 
-        var positions = SelectCases(comparison,limit);
+        var positions = SelectCases(comparison,limit,firstDivergence);
         if (positions.Length == 0) throw new InvalidDataException("The replay contains no applicable placement roots.");
         int done = 0;
         var results = new PositionResult[positions.Length];
@@ -57,12 +63,12 @@ static class RootComparison
             MaxDegreeOfParallelism=jobs, CancellationToken=Program.Stop.Token
         },i =>
         {
-            results[i] = Compare(positions[i],baseline,prior,i);
+            results[i] = Compare(positions[i],baseline,prior,continuationPreset,budgets,i);
             int completed = Interlocked.Increment(ref done);
             Console.WriteLine($"Compared {completed}/{positions.Length} placement roots.");
         });
 
-        var summaries = Budgets.Select((budget,budgetIndex)=>
+        var summaries = budgets.Select((budget,budgetIndex)=>
         {
             var runs = results.Select(result=>result.Runs[budgetIndex]).ToArray();
             return new Summary(budget,runs.Count(run=>run.Baseline.MctsMove != run.Prior.MctsMove),
@@ -80,11 +86,12 @@ static class RootComparison
         return 0;
     }
 
-    static Case[] SelectCases(Comparison comparison,int limit)
+    static Case[] SelectCases(Comparison comparison,int limit,bool firstDivergence)
     {
         var cases = new List<Case>();
         foreach (var pair in comparison.Pairs)
         {
+            int start = cases.Count;
             var a = pair.Original.Turns;
             var b = pair.Swapped.Turns;
             int divergence = 0;
@@ -92,6 +99,18 @@ static class RootComparison
 
             Capture(pair.Original,b,"original");
             Capture(pair.Swapped,a,"swapped");
+            if (firstDivergence)
+            {
+                bool identical = divergence == a.Length && divergence == b.Length;
+                var selectedCase = cases.Skip(start).FirstOrDefault(position=>identical ? position.Group == "agreement" :
+                    (position.Group is "placement-divergence" or "follow-up-divergence") &&
+                    divergence < position.ActionIndex+Math.Min(position.RecordedPlan.Length,position.OtherRecordedPlan.Length));
+                if (selectedCase == null)
+                    throw new InvalidDataException($"The first difference for seed {pair.Plan.Seed} cannot be compared at a placement root.");
+                cases.RemoveRange(start,cases.Count-start);
+                cases.Add(selectedCase);
+                if (cases.Count == limit) break;
+            }
 
             void Capture(GameResult game,Turn[] other,string side)
             {
@@ -115,6 +134,7 @@ static class RootComparison
                 });
             }
         }
+        if (firstDivergence) return cases.ToArray();
 
         var selected = new List<Case>();
         Take("placement-divergence",Math.Max(1,limit/4));
@@ -151,15 +171,15 @@ static class RootComparison
     static IEnumerable<string> Expansion(SearchResult search) => search.Candidates.Where(move=>move.ExpansionOrder.HasValue)
         .OrderBy(move=>move.ExpansionOrder).Select(move=>move.Move);
 
-    static PositionResult Compare(Case position,AiPreset baseline,AiPreset prior,int index)
+    static PositionResult Compare(Case position,AiPreset baseline,AiPreset prior,AiPreset continuationPreset,int[] budgets,int index)
     {
         var first = new CastleSearch(baseline,2);
         var second = new CastleSearch(prior,2);
         int seed = Matches.DecisionSeed(position.GameSeed,position.ActionIndex,position.State.active);
-        var runs = new ComparisonAtBudget[Budgets.Length];
-        for (int i=0; i<Budgets.Length; i++)
+        var runs = new ComparisonAtBudget[budgets.Length];
+        for (int i=0; i<budgets.Length; i++)
         {
-            int budget = Budgets[i];
+            int budget = budgets[i];
             bool priorFirst = (index+i)%2 != 0;
             var a = Search(priorFirst ? second : first,position.State,seed,budget);
             var b = Search(priorFirst ? first : second,position.State,seed,budget);
@@ -168,9 +188,13 @@ static class RootComparison
                 throw new InvalidDataException("The two searches did not observe the same root candidates.");
         }
         var last = runs[^1];
-        var continuations = last.Baseline.Plan.SequenceEqual(last.Prior.Plan) ? Array.Empty<Continuation>() :
-            ContinuationSeeds.Select(value=>new Continuation(value,
-                Finish(position.State,last.Baseline.Plan,first,value),Finish(position.State,last.Prior.Plan,first,value))).ToArray();
+        var continuations = Array.Empty<Continuation>();
+        if (!last.Baseline.Plan.SequenceEqual(last.Prior.Plan))
+        {
+            var continuation = baseline.placementPolicy == null ? first : new CastleSearch(continuationPreset,2);
+            continuations = ContinuationSeeds.Select(value=>new Continuation(value,
+                Finish(position.State,last.Baseline.Plan,continuation,value),Finish(position.State,last.Prior.Plan,continuation,value))).ToArray();
+        }
         return new PositionResult(position,seed,runs,continuations);
     }
 
