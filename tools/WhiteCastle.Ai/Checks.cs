@@ -1199,6 +1199,30 @@ static class Checks
         Require(normal.TryFindMove(42,out var first) && first.Equals(plan[0]),
             "The single-move entry point skipped exact settlement.");
         int best = BestOutcome(rules.State,seat);
+        var compactPreset = preset.Copy();
+        compactPreset.compactLastHandKey = true;
+        var compact = new CastleEndgameSearch(compactPreset);
+        var compactPlan = new List<CastleMove>();
+        compact.PlanByPlacement(rules.State,compactPlan,default);
+        var compactResult = new Rules(rules.State);
+        foreach (var move in compactPlan) compactResult.Apply(move.Id);
+        Require(BestOutcome(compactResult.State,seat) == best,"The compact last-hand cache changed the exact outcome.");
+        var changedDice = rules.State.Copy();
+        changedDice.bridge[0].value = changedDice.bridge[0].value % 6 + 1;
+        Require(!boardKeys.ReadLastHand(rules.State,compact:true).Equals(boardKeys.ReadLastHand(changedDice,compact:true)),
+            "The last-hand cache omitted a die before placement.");
+        var placed = new Rules(rules.State);
+        foreach (var move in compactPlan)
+        {
+            placed.Apply(move.Id);
+            if (placed.State.placed) break;
+        }
+        var changedBoard = placed.State.Copy();
+        var occupied = changedBoard.spaces.First(space=>space.dice.Count>0);
+        occupied.dice[0].value = occupied.dice[0].value % 6 + 1;
+        Require(!boardKeys.ReadLastHand(placed.State).Equals(boardKeys.ReadLastHand(changedBoard)) &&
+            boardKeys.ReadLastHand(placed.State,compact:true).Equals(boardKeys.ReadLastHand(changedBoard,compact:true)),
+            "The last-hand cache did not merge equivalent placed positions.");
         var tied = rules.State.Copy();
         tied.placed = true;
         tied.tasks.Add(new Effect("light",1,108));

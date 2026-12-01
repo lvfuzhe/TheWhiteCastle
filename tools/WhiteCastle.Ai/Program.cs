@@ -120,7 +120,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         var preset=record.Deserialize<AiPreset>(Fields);
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or
-            nameof(AiPreset.retainFourthHandImprovement) or nameof(AiPreset.placementPolicy));
+            nameof(AiPreset.retainFourthHandImprovement) or nameof(AiPreset.compactLastHandKey) or nameof(AiPreset.placementPolicy));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.
@@ -172,7 +172,7 @@ sealed class Arguments
 {
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
-    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","include-agreements","terminal","placement-differences","observed","first-divergence" };
+    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","include-agreements","terminal","placement-differences","observed","first-divergence","compact-last-hand-key" };
     public string Command { get; }
     public Arguments(string[] args)
     {

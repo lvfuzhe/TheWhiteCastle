@@ -143,6 +143,45 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
 
 实战筛选用另一批 8 个种子，每手 3200 次迭代和 30 秒上限。16 局回放通过。候选 8 胜 8 负，配对均分差 +0.19，95% 区间为 −0.81 至 +1.18。配对混合回报为 51.1%，95% 区间为 49.7% 至 52.6%。候选负责该手的 8 局中，2 局完整求解、3 局超时后保留了已验证计划、3 局沿用 MCTS 计划。基线为 2 局完整求解、6 局沿用 MCTS 计划。种子 `154997167` 在第 4 手前已发生分歧，其余 7 对到该手前动作一致。进入 48 对终测要求区间下界超过 50%，本轮停在实战筛选，候选保留为实验配置。
 
+#### 最后一手落骰后的缓存键
+
+两人第三轮最后一手落骰后，合法后续行动和终局计分已不依赖桥上骰子、端点侧或放置区的骰子占用。候选打开 `compactLastHandKey`，仅在精确末手求解的已落骰状态省去这些缓存字段。落骰前保留骰子完整信息，缓存仍区分行动队列、资源、单位、卡牌与影响力等结算状态。候选从正式档生成，实战只切换这一项。
+
+固定节点回归从上一轮的短预算及实战报告提取正式档第 4 手局面，沿用原计划和原节点上限。两套诊断都保留已证明更优的计划，便于区分搜索增益和提前完整求解。终局分差及排名由正式档末两手精确搜索复核。短预算对照的原始结果使用上一轮 `Logs/fourth-hand-review/fixed-node-budget.json`。
+
+```powershell
+$review = 'Logs/compact-last-hand'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-compare `
+  --report Logs/fourth-hand-review/fixed-independent.json --compact-last-hand-key --jobs 2 `
+  --output "$review/fixed-nodes-compact.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-compare `
+  --report Logs/fourth-hand-review/live-independent.json --jobs 2 --output "$review/live-nodes-baseline.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-compare `
+  --report Logs/fourth-hand-review/live-independent.json --compact-last-hand-key --jobs 2 `
+  --output "$review/live-nodes-compact.json"
+$candidate = Join-Path $review 'strong-2p-compact-last-hand.json'
+$preset = Get-Content -Raw -Encoding UTF8 assets/Resources/AI/strong-2p.json | ConvertFrom-Json
+$preset | Add-Member -NotePropertyName compactLastHandKey -NotePropertyValue $true -Force
+$preset | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $candidate
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --pairs 8 --jobs 3 `
+  --seed 2025638737 --iterations 128 --milliseconds 6000 --preset $candidate --preset current `
+  --output "$review/fixed-independent.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
+  --report "$review/fixed-independent.json" --output "$review/fixed-independent.divergence.html"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune arena --players 2 --budget live --pairs 8 --jobs 4 `
+  --seed 1295517155 --preset $candidate --preset current --output "$review/live-independent.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
+  --report "$review/live-independent.json" --output "$review/live-independent.divergence.html"
+```
+
+16 个固定节点回归局面来自 16 个独立种子。两边均完成证明的 5 个局面终局分差与排名一致，候选减少 22% 至 49% 的节点。短预算局面 `2038257206` 在相同上限内从超时变为完整证明，分差仍为 +3。旧实战局面 `2001984704` 与 `97017529` 各多验证了 1 分，其余未完整求解的回归局面分差和排名一致。
+
+短预算换座为 8 胜 8 负，配对均分差 −1.13，95% 区间为 −3.72 至 +1.47。配对混合回报为 48.9%，95% 区间为 44.1% 至 53.7%。16 局回放通过。候选在负责第 4 手的 7 局中完整证明 2 局，基线负责该手的 9 局均超时。`724016911` 在第 4 手才分歧，候选完成证明并多得 1 分。3 对换座局在第 4 手前已有分歧，实战预算筛选延续固定节点回归观察到的求解收益，并按独立批次判定整局表现。
+
+实战预算另取 8 个独立种子，双方每手最多 3200 次迭代和 30 秒。16 局回放通过。候选 7 胜 9 负，配对均分差 −4.31，95% 区间为 −9.42 至 +0.80。配对混合回报为 43.0%，95% 区间为 36.8% 至 49.1%。候选完成第 4 手证明 2/7 局，基线为 5/9 局。8 对中有 4 对全局一致、3 对在第 4 手前已经分歧。
+
+其余一对 `1225584760` 在同局面开始第 4 手。候选 MCTS 完成 286 次迭代，证明访问 1151871 个节点后超时。基线 MCTS 完成 2068 次迭代，证明访问 2360574 个节点后完成，第 4 手行动席位的终局分差多 14 分。反向对照 `1470674407` 的两局全局动作一致，候选完成证明，基线超时。这两对记录了实战中搜索起点和节点吞吐量的波动。候选保留作实验配置，实战区间下界 36.8%，本轮停在筛选阶段。
+
 ## 调优与诊断
 
 以下命令在仓库根目录运行。合并脚本支持强档双人。弱档或多人档可单独调用 `autotune run --mode weak|strong --players 2|multi --no-apply`。

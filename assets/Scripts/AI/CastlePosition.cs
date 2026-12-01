@@ -77,9 +77,10 @@ namespace WhiteCastle
             return new CastlePosition(fields);
         }
 
-        internal CastlePosition ReadLastHand(State state) => Read(state,includeHidden:true,state.active);
+        internal CastlePosition ReadLastHand(State state, bool compact = false) =>
+            Read(state,includeHidden:true,state.active,compact && state.placed);
 
-        CastlePosition Read(State state, bool includeHidden, int lastActor)
+        CastlePosition Read(State state, bool includeHidden, int lastActor, bool omitDice = false)
         {
             fields.Clear();
             fields.Add(state.version);
@@ -95,7 +96,7 @@ namespace WhiteCastle
                 state.players[lastActor].influenceStamp.CompareTo(state.players[1-lastActor].influenceStamp));
             fields.Add(state.nextDie);
             fields.Add(state.domainBonusMask);
-            fields.Add(state.rightBridgeMask);
+            if (!omitDice) fields.Add(state.rightBridgeMask);
             fields.Add(state.daimyo);
             Add(state.order);
             Add(state.rooms);
@@ -109,14 +110,18 @@ namespace WhiteCastle
             Add(state.draftResources);
             Add(state.draftActions);
             Add(state.roundGardeners);
-            AddDice(state.bridge);
-            fields.Add(state.spaces.Count);
-            foreach (var space in state.spaces)
+            // After the final placement neither the bridge nor occupancy can affect a legal action or the score.
+            if (!omitDice)
             {
-                fields.Add(space.id);
-                fields.Add(space.owner);
-                fields.Add(space.value);
-                AddDice(space.dice);
+                AddDice(state.bridge);
+                fields.Add(state.spaces.Count);
+                foreach (var space in state.spaces)
+                {
+                    fields.Add(space.id);
+                    fields.Add(space.owner);
+                    fields.Add(space.value);
+                    AddDice(space.dice);
+                }
             }
             fields.Add(state.players.Length);
             for (int index = 0; index < state.players.Length; index++)

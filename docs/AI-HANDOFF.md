@@ -16,6 +16,7 @@
 - 成对模型的首次分歧复核已完成。512 次迭代复现 7 对首次分歧和 1 对一致走法。三处负例的首次分歧各不相同，三处同落骰对照在配对续跑中的结果有升有降。成对候选结束筛选，局面留作回归。 [首次分歧复核](AI.md#成对训练模型首次分歧复核)
 - 跨报告回归复跑了 8 个落骰根。512 次迭代复现 7 处分歧，3200 次迭代的 4 处分歧均更换了动作组合。补齐 4 处原落骰分歧的配对续跑后，2 处平均分差增加、2 处下降。历史反例支持将本轮结果保留作离线回归。 [跨报告回归](AI.md#成对训练分歧跨报告回归)
 - 第三轮第 4 手超时候选在 6 个历史超时局面中复现 3 个增分，在 8 对短预算新种子中复现 2 个增分。独立实战 8 胜 8 负，配对混合回报为 51.1%，95% 区间下界 49.7%，本轮停在筛选。候选用 `retainFourthHandImprovement` 启用。 [第 4 手实验](AI.md#第三轮第-4-手超时保留已验证计划)
+- 最后一手落骰后压缩缓存键，5 个两边均完成证明的回归局面减少了 22%–49% 的节点，终局分差及排名一致。独立实战 7 胜 9 负，配对混合回报区间下界 36.8%，本轮停在筛选。`1225584760` 和 `1470674407` 可用于对照同局面下的证明超时。 [末手缓存实验](AI.md#最后一手落骰后的缓存键)
 - 最近几轮集中在离线诊断。已比较同落骰续招、一条和两条备选、贪心复核、两手搜索以及终局复核。独立的 15 个局面上，64 次迭代的终局复核平均 +1.16 分，有备选时平均用时 49.41 秒。0 次与 16 次终局复核分别为 −0.38 和 −1.05 分。现有结果适合保留为离线回归材料。先暂停继续扫这些预算和备选数量。
 
 ## 后续步骤
@@ -27,7 +28,7 @@
 ## 新会话提示词
 
 ```text
-读取 docs/AI-HANDOFF.md 和 AGENTS.md，继续姬路城强双人 AI 实验。先看 docs/AI.md 的「第三轮第 4 手超时保留已验证计划」和「成对训练分歧跨报告回归」。两项候选均已结束本轮筛选，复核局面可用于回归。
+读取 docs/AI-HANDOFF.md 和 AGENTS.md，继续姬路城强双人 AI 实验。先看 docs/AI.md 的「最后一手落骰后的缓存键」和「第三轮第 4 手超时保留已验证计划」。这些候选均已结束本轮筛选，复核局面可用于回归。
 
 优先检查多个独立种子是否出现同一个规则或搜索问题，使用已有回归报告核对反例。有可验证的假设时，完成一项单变量改动和独立种子换座。证据分散时，记录可以复现的结论。
 
@@ -76,4 +77,5 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- inventory-bga
 - 同目录的 `fixed-head-to-head.divergence.html`、`first-divergences.json` 和 `first-divergences-chain.json` 分别保存回放、首次分歧的根节点复跑和同落骰分歧的终局续跑。
 - 同目录的 `first-divergences-budget-check.json` 保存同一批落骰根的三档固定迭代结果，`first-divergences-placement.json` 保存 4 处改落骰的终局续跑。
 - `Logs/fourth-hand-review/` 保存第 4 手候选 `strong-2p-retain-improvement.json`、历史证明回归 `historical-node-budget.json`、短预算换座 `fixed-independent.json`、同节点上限复核 `fixed-node-budget.json`、实战预算换座 `live-independent.json` 和逐局回放 `live-independent.divergence.html`。
+- `Logs/compact-last-hand/` 保存末手缓存候选 `strong-2p-compact-last-hand.json`、固定节点报告 `fixed-nodes-compact.json`、`live-nodes-baseline.json`、`live-nodes-compact.json`，以及独立换座 `fixed-independent.json`、`live-independent.json` 和对应 `.divergence.html` 回放。
 - 低预算实验提交为 `7110ad8`。构建和提交遵循仓库的 [AGENTS.md](../AGENTS.md)。

@@ -15,12 +15,14 @@ static class FourthHandComparison
         string[] sources = args.Many("report").ToArray();
         int jobs = args.Int("jobs",1,1,64);
         string output = args.Text("output");
+        bool compactLastHandKey = args.Flag("compact-last-hand-key");
         args.Done();
         var preset = Program.Current("strong-2p");
         var samples = ReadSamples(sources,preset);
         if (samples.Count == 0) throw new InvalidDataException("No recorded fourth-hand proofs for the formal preset.");
         var candidate = preset.Copy();
         candidate.retainFourthHandImprovement = true;
+        candidate.compactLastHandKey = compactLastHandKey;
         var results = new Result[samples.Count];
         int completed = 0;
         Parallel.For(0,samples.Count,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },i =>

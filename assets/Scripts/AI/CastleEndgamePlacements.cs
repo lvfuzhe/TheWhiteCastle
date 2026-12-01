@@ -146,7 +146,7 @@ namespace WhiteCastle
             var level = At(index);
             var rules = level.Rules;
             var state = rules.State;
-            var key = keys.ReadLastHand(state);
+            var key = keys.ReadLastHand(state,preset.compactLastHandKey);
             if (TryRead(key,Exact,out var cached) && (cached.Bound == Bound.Exact || cached.Value >= cutoff))
                 return (int)cached.Value;
             rules.FillChoices(level.Choices);
@@ -191,7 +191,7 @@ namespace WhiteCastle
             while (rules.State.turn == turn)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var key = keys.ReadLastHand(rules.State);
+                var key = keys.ReadLastHand(rules.State,preset.compactLastHandKey);
                 if (!TryRead(key,Exact,out var cached) || cached.Bound != Bound.Exact)
                 {
                     At(scratchIndex).Load(rules.State);

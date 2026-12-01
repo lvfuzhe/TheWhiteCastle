@@ -86,6 +86,7 @@ namespace WhiteCastle
         public int finalRoundIterations, finalRoundMilliseconds;
         public string finalRoundSearch;
         public bool retainFourthHandImprovement;
+        public bool compactLastHandKey;
         public double exploration, noiseProbability, noiseAmplitude;
         public AiRoundWeights[] rounds;
         public CastlePlacementPolicy placementPolicy;
@@ -128,7 +129,7 @@ namespace WhiteCastle
                 (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "placement" && finalRoundSearch != "exact" &&
                     finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
                 (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||
-                (retainFourthHandImprovement && finalRoundSearch != "placement") ||
+                ((retainFourthHandImprovement || compactLastHandKey) && finalRoundSearch != "placement") ||
                 (placementPolicy != null && (id != "strong-2p" || !placementPolicy.IsValid())) ||
                 treeDepth < 1 || treeDepth > 96 || rolloutSteps < 1 || rolloutSteps > 160 ||
                 !Between(exploration, .05, 4) || !Between(noiseProbability, 0, 1) || !Between(noiseAmplitude, 0, 4) ||

@@ -86,7 +86,7 @@ static class AiDiagnostics
         Console.WriteLine("autotune chain-compare --report PATH [--iterations N] [--placement-differences] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune chain-review --report PATH [--alternatives 1|2] [--include-agreements] [--jobs 1] [--output PATH]");
         Console.WriteLine("autotune chain-recheck --report PATH [--roots PATH] [--terminal | --terminal-iterations 0..64] [--jobs 1] [--output PATH]");
-        Console.WriteLine("autotune fourth-hand-compare --report PATH [--report PATH ...] [--jobs 1] [--output PATH]");
+        Console.WriteLine("autotune fourth-hand-compare --report PATH [--report PATH ...] [--compact-last-hand-key] [--jobs 1] [--output PATH]");
         return 0;
     }
     private static int RunTuning(string[] args)
