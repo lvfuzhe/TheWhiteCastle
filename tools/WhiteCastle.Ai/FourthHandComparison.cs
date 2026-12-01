@@ -4,8 +4,8 @@ namespace WhiteCastle.AiTools;
 
 static class FourthHandComparison
 {
-    sealed record Value(int Margin,bool Won);
-    sealed record Sample(string Report,int Seed,string Game,int ActionIndex,State State,string[] Original,
+    internal sealed record Value(int Margin,bool Won);
+    internal sealed record Sample(string Report,int Seed,string Game,int ActionIndex,State State,string[] Original,
         int Nodes,bool OriginallyExact,Value Recorded);
     sealed record Result(string Report,int Seed,string Game,int ActionIndex,int NodeLimit,int Nodes,
         bool OriginallyExact,string Proof,string[] Original,string[] Alternative,Value Baseline,Value Candidate);
@@ -48,7 +48,7 @@ static class FourthHandComparison
         return 0;
     }
 
-    static List<Sample> ReadSamples(string[] sources,AiPreset preset)
+    internal static List<Sample> ReadSamples(string[] sources,AiPreset preset)
     {
         var samples = new List<Sample>();
         foreach (string path in sources)
@@ -85,7 +85,7 @@ static class FourthHandComparison
         return samples;
     }
 
-    static Value Score(State state,string[] actions,AiPreset preset)
+    internal static Value Score(State state,string[] actions,AiPreset preset)
     {
         var rules = new Rules(ChainComparison.Settle(state,actions));
         var solver = new CastleEndgameSearch(preset);

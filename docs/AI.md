@@ -182,6 +182,32 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune diverge `
 
 其余一对 `1225584760` 在同局面开始第 4 手。候选 MCTS 完成 286 次迭代，证明访问 1151871 个节点后超时。基线 MCTS 完成 2068 次迭代，证明访问 2360574 个节点后完成，第 4 手行动席位的终局分差多 14 分。反向对照 `1470674407` 的两局全局动作一致，候选完成证明，基线超时。这两对记录了实战中搜索起点和节点吞吐量的波动。候选保留作实验配置，实战区间下界 36.8%，本轮停在筛选阶段。
 
+#### 第 4 手初始计划与证明预算复核
+
+逐局重放两个独立实战筛选。从换座局中选取第三轮第 4 手前动作完全一致、搜索从落骰前开始的局面。固定局面和原决策种子，按两局各自实际完成的 MCTS 迭代数重建初始完整计划，再由正式档精确求解末两手，比较规则终局分差和排名。重建关闭时间限制，回合内复核可用时间因此也会变化。
+
+末手缓存实验的每条重建计划都交给两种缓存键的证明器。节点上限取该对换座局两次实际访问数的较小值，原先完成证明的记录在取最小值前加 1，给末尾检查留出空间。两边均保留已证明严格更优的计划，并用正式档精确求解末两手核对结果。该对照固定初始计划及节点上限。第 4 手超时保留计划的报告只用于独立比较初始计划的质量。
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-hints `
+  --report Logs/compact-last-hand/live-independent.json `
+  --report Logs/fourth-hand-review/live-independent.json `
+  --jobs 4 --output Logs/fourth-hand-hints/matched-roots.json
+dotnet run --project tools/WhiteCastle.Ai -c Release -- autotune fourth-hand-hints `
+  --report Logs/bga-training/multiplayer/live-rounds-2-3.json `
+  --report Logs/bga-training/strength-sweep/live.json `
+  --baseline-iterations 512 --baseline-iterations 2048 --jobs 4 `
+  --output Logs/fourth-hand-hints/independent-iterations.json
+```
+
+两份实战报告共 16 对，12 对到第 4 手前保持相同走法。11 对记录了不同的 MCTS 迭代数。较高迭代数在 `95560180`、`534948083` 和 `2026265434` 分别使初始计划多 1、3、4 分，其余 8 对的分差持平，11 对排名均一致。
+
+固定迭代复核从另外两份旧实战报告提取正式档的第 4 手局面，每个种子取首个符合条件的局面，共 13 个独立种子。2048 次相对 512 次，4 个局面增加 2 至 5 分，9 个持平，平均增加 1.00 分。13 个局面的胜负一致。`668424699` 从落后 4 分变成同分判负，保留为分差增加但胜负未变的对照。
+
+`1225584760` 的 286 次和 2068 次迭代重建出同一条计划，精确应手后的分差为 +6。在共同的 1151871 节点上限内，两种缓存都验证到 +7，两边均未完成证明。原实战的 14 分差出现在不同证明节点数下，这批控制结果无法将其归因于缓存键或所记录的 MCTS 迭代数。在 5 个缓存复核种子中，`95560180` 和 `1470674407` 的两条重建计划均只有压缩键能在共同上限内完成证明。`997570312` 的同一初始计划和节点上限也复现了压缩键的局面收益，已验证分差从 +19 提至 +22。
+
+本轮的直接比较覆盖初始计划价值和固定节点的局面证明。固定迭代下的增分信号可重复，仍需在同局面、相同总时限下验证增加 MCTS 时间后留给证明的时间是否足够。本轮保留为诊断，正式实战独立筛选仍采用配对混合回报 95% 区间下界超过 50% 的终测门槛。
+
 ## 调优与诊断
 
 以下命令在仓库根目录运行。合并脚本支持强档双人。弱档或多人档可单独调用 `autotune run --mode weak|strong --players 2|multi --no-apply`。
