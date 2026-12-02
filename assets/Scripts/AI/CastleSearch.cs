@@ -218,20 +218,19 @@ namespace WhiteCastle
             int priorNodes=0;
             if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
             {
-                int allowance=hand==13 ? 30000 : hand==14 ? 12000 : 4000;
-                int priorBudget=Math.Min(allowance,time/2);
-                long priorStop=start+(long)(Stopwatch.Frequency*(priorBudget/1000.0));
-                if (duelPrior.TryRank(state,duelCandidates,priorStop,cancellation))
+                if (duelPrior.TryRank(state,duelCandidates,plan,deadline,cancellation))
                 {
                     prior=duelCandidates;
                     rootWidth=prior.Count;
                 }
+                if (plan.Count>0) firstStop=deadline;
                 priorMilliseconds=CastleDuelSearch.Elapsed(start);
                 priorNodes=duelPrior.Nodes;
             }
             double fallback=0;
             if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth,softStop,firstStop:firstStop,prior:prior))
                 EndgameAlgorithm=anchor ? "duel-anchor" : "duel-terminal";
+            else if (plan.Count>0) EndgameAlgorithm="duel-prior";
             else
             {
                 long fallbackStart=Stopwatch.GetTimestamp();

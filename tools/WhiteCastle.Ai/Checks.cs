@@ -200,10 +200,14 @@ static class Checks
             }
         }
         var engine=new CastleSearch(preset,2);
-        engine.Capture(state.State);
-        engine.PlanTurn(75,moves,iterations:32,milliseconds:1);
-        Require(engine.EndgameAlgorithm=="duel-mcts" && engine.DuelStats.Passes==0 && moves[^1].Is("confirm"),
+        var withoutPrior=preset.Copy();
+        withoutPrior.duelSelfishPrior=false;
+        var fallbackEngine=new CastleSearch(withoutPrior,2);
+        fallbackEngine.Capture(state.State);
+        fallbackEngine.PlanTurn(75,moves,iterations:32,milliseconds:1);
+        Require(fallbackEngine.EndgameAlgorithm=="duel-mcts" && fallbackEngine.DuelStats.Passes==0 && moves[^1].Is("confirm"),
             "Duel search did not preserve a legal fallback after exhausting its first-pass budget.");
+        engine.Capture(state.State);
         engine.PlanTurn(75,moves,iterations:32,milliseconds:2500);
         Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==4 &&
             engine.DuelStats.FallbackMilliseconds==0,
@@ -213,12 +217,22 @@ static class Checks
         if (preset.duelSelfishPrior)
         {
             var prior=new CastleDuelPrior(preset);
-            Require(prior.TryRank(state.State,placements,long.MaxValue,default) &&
+            var priorPlan=new List<CastleMove>();
+            Require(prior.TryRank(state.State,placements,priorPlan,long.MaxValue,default) &&
                 placements.Count==5 && placements.Select(move=>move.Move.ActionIndex).Distinct().Count()==5,
                 "Selfish search did not rank five distinct endgame candidates.");
             var shortlist=placements.Select(move=>move.Move.Id).ToArray();
-            Require(!prior.TryRank(state.State,placements,0,default) && placements.Count==0,
-                "An expired selfish search returned a partial shortlist.");
+            var bestPlan=priorPlan.ToArray();
+            Require(bestPlan.First(move=>move.Is("place")).Id==shortlist[0] && bestPlan[^1].Is("confirm"),
+                "The provisional plan did not come from the highest-ranked prior candidate.");
+            var alphaBeta=new CastleDuelSearch(preset,preset.DuelPolicy,preset.DuelValue);
+            Require(!alphaBeta.TryPlan(state.State,priorPlan,0,default,false,5,5,prior:placements) &&
+                priorPlan.SequenceEqual(bestPlan),"An expired alpha-beta search replaced the prior plan.");
+            var replay=new Rules(state.State.Copy());
+            foreach (var move in priorPlan) replay.Apply(move.Id);
+            Require(CastleDuelTurn.Hand(replay.State)==17,"The provisional plan did not settle the current hand.");
+            Require(!prior.TryRank(state.State,placements,priorPlan,0,default) && placements.Count==0 && priorPlan.Count==0,
+                "An expired selfish search reused candidates from another call.");
             engine.Capture(state.State);
             engine.PlanTurn(75,moves,iterations:32,milliseconds:12000);
             Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3 &&

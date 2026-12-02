@@ -23,6 +23,7 @@ namespace WhiteCastle
         readonly Dictionary<CastlePosition,int> cache=new Dictionary<CastlePosition,int>();
         readonly List<Level> levels=new List<Level>();
         readonly List<(CastleDuelTurn.Placement Move,int Points)> ranking=new List<(CastleDuelTurn.Placement,int)>(66);
+        readonly List<CastleMove> rootPlan=new List<CastleMove>();
         readonly Score score=new Score();
         CancellationToken cancellation;
         long deadline;
@@ -36,9 +37,11 @@ namespace WhiteCastle
 
         internal int Nodes { get; private set; }
 
-        internal bool TryRank(State state,List<CastleDuelTurn.Placement> candidates,long stop,CancellationToken token)
+        internal bool TryRank(State state,List<CastleDuelTurn.Placement> candidates,List<CastleMove> bestPlan,
+            long stop,CancellationToken token)
         {
             candidates.Clear();
+            bestPlan.Clear();
             ranking.Clear();
             Nodes=0;
             seat=state.active;
@@ -50,21 +53,34 @@ namespace WhiteCastle
                 var root=At(0);
                 turns.Rank(state,null,root.Moves,DuelOrdering.Heuristic);
                 var next=At(1).Position;
+                (CastleDuelTurn.Placement Move,int Points) best=default;
                 foreach (var move in root.Moves)
-                    ranking.Add((move,After(state,move,next,1)));
-                ranking.Sort((left,right)=>
                 {
-                    int points=right.Points.CompareTo(left.Points);
-                    if (points!=0) return points;
-                    int rank=right.Move.Rank.CompareTo(left.Move.Rank);
-                    return rank!=0 ? rank : left.Move.Move.ActionIndex.CompareTo(right.Move.Move.ActionIndex);
-                });
-                CheckBudget();
+                    CheckBudget();
+                    turns.Settle(state,move,next,false,rootPlan,cancellation,detectAlternative:false);
+                    var result=(Move:move,Points:Search(1));
+                    if (ranking.Count==0 || Compare(result,best)<0)
+                    {
+                        best=result;
+                        bestPlan.Clear();
+                        bestPlan.AddRange(rootPlan);
+                    }
+                    ranking.Add(result);
+                }
+                ranking.Sort(Compare);
                 for (int i=0; i<Math.Min(CandidateCount,ranking.Count); i++) candidates.Add(ranking[i].Move);
                 return candidates.Count>0;
             }
             catch (SearchLimit) { return false; }
             finally { cache.Clear(); }
+        }
+
+        static int Compare((CastleDuelTurn.Placement Move,int Points) left,(CastleDuelTurn.Placement Move,int Points) right)
+        {
+            int points=right.Points.CompareTo(left.Points);
+            if (points!=0) return points;
+            int rank=right.Move.Rank.CompareTo(left.Move.Rank);
+            return rank!=0 ? rank : left.Move.Move.ActionIndex.CompareTo(right.Move.Move.ActionIndex);
         }
 
         int Search(int index)
