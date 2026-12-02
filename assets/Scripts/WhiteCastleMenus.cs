@@ -1614,6 +1614,7 @@ namespace WhiteCastle
         }
         IEnumerator SmokeBoardGestures(string output)
         {
+            yield return SmokeBoardContact();
             var regions=gestures.Select(g=>(RectTransform)g.transform).ToArray();
             var positions=regions.Select(r=>r.anchoredPosition).ToArray();
             var angles=regions.Select(r=>r.localRotation).ToArray();
@@ -1674,6 +1675,60 @@ namespace WhiteCastle
                 throw new Exception("Smoke: board transformations changed gameplay or history");
             Debug.Log("WHITE_CASTLE_BOARD_GESTURES_OK: independent pinch, rotation, bounds, collision and settings reset");
         }
+        IEnumerator SmokeBoardContact()
+        {
+            var area = Rect(table, "ContactTest", Vector2.zero, table.rect.size);
+            var moving = Rect(area, "MovingBoard", Vector2.zero, new Vector2(200, 100));
+            var obstacle = Rect(area, "Neighbor", new Vector2(205.75f, 0), new Vector2(200, 300));
+            var gesture = moving.gameObject.AddComponent<TabletopBoardGesture>();
+            gesture.Configure();
+            gesture.SetBlockers(new[] { obstacle });
+
+            void Drag(Vector2 delta)
+            {
+                var pointer = TestFinger(102, RectTransformUtility.WorldToScreenPoint(UiEventCamera, moving.position));
+                gesture.OnPointerDown(pointer);
+                gesture.OnBeginDrag(pointer);
+                pointer.position = RectTransformUtility.WorldToScreenPoint(UiEventCamera, moving.position + area.TransformVector(delta));
+                gesture.OnDrag(pointer);
+                gesture.OnEndDrag(pointer);
+            }
+
+            Drag(new Vector2(-24, 0));
+            if (Vector2.Distance(moving.anchoredPosition, new Vector2(-24, 0)) > .05f || !gesture.IsPlacementValid())
+                throw new Exception("Smoke: a board inside the clearance margin must drag away at its current size");
+
+            gesture.ResetLayout();
+            moving.localRotation = obstacle.localRotation = Quaternion.Euler(0, 0, 30);
+            Vector2 normal = obstacle.right;
+            Vector2 tangent = obstacle.up;
+            obstacle.anchoredPosition = normal * 206.1f;
+            Drag(normal * 80 + tangent * 40);
+            if (Mathf.Abs(Vector2.Dot(moving.anchoredPosition, tangent) - 40) > .05f || !gesture.IsPlacementValid())
+                throw new Exception("Smoke: a diagonal drag must slide along the neighboring board");
+
+            gesture.ResetLayout();
+            obstacle.localRotation = Quaternion.identity;
+            obstacle.anchoredPosition = new Vector2(206.4f, 0);
+            yield return Pinch(gesture, 1f, 18f);
+            var angle = moving.localEulerAngles.z;
+            if (angle < .1f || angle > 2f || !gesture.IsPlacementValid())
+                throw new Exception("Smoke: rotation must use the small remaining gap");
+            yield return Pinch(gesture, 1f, -angle);
+            if (Mathf.Abs(Mathf.DeltaAngle(0, moving.localEulerAngles.z)) > .02f)
+                throw new Exception("Smoke: rotation must reverse at contact");
+            yield return Pinch(gesture, 1.5f, 0f);
+            if (moving.localScale.x > 1.005f || !gesture.IsPlacementValid())
+                throw new Exception("Smoke: growth must stop at the neighboring board");
+            Drag(new Vector2(-30, 0));
+            yield return Pinch(gesture, 1.2f, 0f);
+            if (moving.localScale.x < 1.19f || !gesture.IsPlacementValid())
+                throw new Exception("Smoke: dragging away must make room to grow again");
+
+            Destroy(area.gameObject);
+            Debug.Log("WHITE_CASTLE_BOARD_CONTACT_OK");
+        }
+
         IEnumerator SmokeBoardEdges()
         {
             var backing = Box(root, "Edge test background", Vector2.zero, new Vector2(3840, 2160), Color.black);
@@ -1843,6 +1898,22 @@ namespace WhiteCastle
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
             if (Environment.GetCommandLineArgs().Contains("-aiOnly")) { yield return SmokeAiSeats(); yield break; }
+            if (Environment.GetCommandLineArgs().Contains("-boardGesturesOnly"))
+            {
+                while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+                for (var count = 2; count <= 4; count++)
+                {
+                    StartGame(count, 2026 + count);
+                    while (Game.State.phase == Phase.Draft)
+                        Game.Apply(Game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+                    Refresh();
+                    yield return new WaitForEndOfFrame();
+                    ValidatePhysicalGeometry();
+                }
+                yield return SmokeBoardGestures(output);
+                Application.Quit(0);
+                yield break;
+            }
             if (Environment.GetCommandLineArgs().Contains("-roundDiceOnly"))
             {
                 while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;

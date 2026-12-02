@@ -6,12 +6,18 @@ using UnityEngine.EventSystems;
 public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, IPointerUpHandler,
     IBeginDragHandler, IDragHandler, IEndDragHandler, IInitializePotentialDragHandler
 {
+    private const float ContactBackoff = 0.002f;
     private const float Clearance = 6f;
     private const float MinimumScale = 0.5f;
     private readonly List<PointerEventData> pointers = new List<PointerEventData>();
     private readonly List<RectTransform> blockers = new List<RectTransform>();
     private readonly Vector3[] corners = new Vector3[4];
-    private readonly Vector3[] otherCorners = new Vector3[4];
+    private readonly Vector3[] startCorners = new Vector3[4];
+    private readonly List<Vector3[]> blockerCorners = new List<Vector3[]>();
+    private readonly List<float> blockerClearances = new List<float>();
+    private int activeBlockers;
+    private Vector2 placementPivot;
+    private Rect placementBounds;
     private RectTransform board, parentRect;
     private Vector2 defaultPosition, lastDragPosition, lastPinchVector;
     private Quaternion defaultRotation;
@@ -35,6 +41,11 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
         blockers.Clear();
         foreach (var region in regions)
             if (region != null && region != board && !blockers.Contains(region)) blockers.Add(region);
+        while (blockerCorners.Count < blockers.Count)
+        {
+            blockerCorners.Add(new Vector3[4]);
+            blockerClearances.Add(Clearance);
+        }
     }
 
     public void SetInputSuspended(bool suspended)
@@ -92,17 +103,7 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, e.position, e.pressEventCamera, out var currentLocal)
             || !RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, previous, e.pressEventCamera, out var previousLocal))
             return;
-        var delta = currentLocal - previousLocal;
-        var steps = Mathf.Clamp(Mathf.CeilToInt(delta.magnitude / 8f), 1, 512);
-        for (var i = 0; i < steps; i++)
-        {
-            var oldPosition = board.anchoredPosition;
-            board.anchoredPosition += delta / steps;
-            ClampToParent();
-            if (IsPlacementValid()) continue;
-            board.anchoredPosition = oldPosition;
-            break;
-        }
+        MoveBoard(currentLocal - previousLocal);
     }
 
     private void LateUpdate()
@@ -114,46 +115,184 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
         lastPinchVector = current;
         if (current == previous || current.sqrMagnitude < 64f || previous.sqrMagnitude < 64f) return;
 
-        float scale = board.localScale.x / defaultScale.x;
-        float requested = Mathf.Max(MinimumScale, scale * (current.magnitude / previous.magnitude));
-        // Give a simultaneous inward pinch room to turn, then limit any outward pinch
-        // against the geometry at the new orientation.
-        if (requested < scale) board.localScale = defaultScale * requested;
-        Rotate(Vector2.SignedAngle(previous, current));
-        if (requested > scale) Grow(scale, requested);
+        var requestedScale = Mathf.Max(defaultScale.x * MinimumScale, board.localScale.x * (current.magnitude / previous.magnitude));
+        TransformBoard(Vector2.SignedAngle(previous, current), requestedScale);
     }
 
-    private void Rotate(float angle)
+    private void MoveBoard(Vector2 delta)
     {
-        if (Mathf.Abs(angle) < 0.001f) return;
-        int steps = Mathf.CeilToInt(Mathf.Abs(angle) / 2f);
-        for (int i = 0; i < steps; i++)
+        if (delta == Vector2.zero) return;
+        PreparePlacement();
+
+        var min = (Vector2)startCorners[0];
+        var max = min;
+        for (var i = 1; i < startCorners.Length; i++)
         {
-            var rotation = board.localRotation;
-            board.Rotate(0f, 0f, angle / steps, Space.Self);
-            if (IsPlacementValid()) continue;
-            board.localRotation = rotation;
+            min = Vector2.Min(min, startCorners[i]);
+            max = Vector2.Max(max, startCorners[i]);
+        }
+        var minOffset = Vector2.Min(placementBounds.min - min, Vector2.zero);
+        var maxOffset = Vector2.Max(placementBounds.max - max, Vector2.zero);
+        var offset = Vector2.zero;
+        for (var pass = 0; pass <= activeBlockers; pass++)
+        {
+            delta.x = Mathf.Clamp(delta.x, minOffset.x - offset.x, maxOffset.x - offset.x);
+            delta.y = Mathf.Clamp(delta.y, minOffset.y - offset.y, maxOffset.y - offset.y);
+            var distance = delta.magnitude;
+            if (distance <= 0.0001f) break;
+
+            // Sweep the whole path so a fast swipe still hits the first blocker.
+            var fraction = 1f;
+            var contactNormal = Vector2.zero;
+            for (var i = 0; i < activeBlockers; i++)
+            {
+                var obstacle = blockerCorners[i];
+                var clearance = blockerClearances[i];
+                var enter = float.NegativeInfinity;
+                var exit = fraction;
+                var normal = Vector2.zero;
+                if (!ConstrainSweep(obstacle, startCorners, offset, delta, clearance, ref enter, ref exit, ref normal) ||
+                    !ConstrainSweep(obstacle, obstacle, offset, delta, clearance, ref enter, ref exit, ref normal)) continue;
+                fraction = Mathf.Max(0f, enter);
+                contactNormal = normal;
+            }
+            if (contactNormal == Vector2.zero)
+            {
+                offset += delta;
+                break;
+            }
+
+            var safeFraction = Mathf.Max(0f, fraction - ContactBackoff / distance);
+            offset += safeFraction * delta;
+            delta *= 1f - safeFraction;
+            // Keep the part of the drag that runs along the contact edge.
+            delta -= contactNormal * Vector2.Dot(delta, contactNormal);
+        }
+        board.anchoredPosition += offset;
+    }
+
+    private bool ConstrainSweep(Vector3[] obstacle, Vector3[] axesFrom, Vector2 offset, Vector2 delta,
+        float clearance, ref float enter, ref float exit, ref Vector2 normal)
+    {
+        for (var edge = 0; edge < 2; edge++)
+        {
+            var axis = EdgeNormal(axesFrom, edge);
+            Project(startCorners, axis, out var movingMin, out var movingMax);
+            Project(obstacle, axis, out var obstacleMin, out var obstacleMax);
+            var shift = Vector2.Dot(offset, axis);
+            var low = obstacleMin - movingMax - clearance - shift;
+            var high = clearance - (movingMin - obstacleMax) - shift;
+            var speed = Vector2.Dot(delta, axis);
+            if (Mathf.Abs(speed) <= 0.00001f)
+            {
+                if (low >= 0f || high <= 0f) return false;
+                continue;
+            }
+
+            var first = low / speed;
+            var last = high / speed;
+            var axisEnter = Mathf.Min(first, last);
+            if (axisEnter > enter)
+            {
+                enter = axisEnter;
+                normal = axis;
+            }
+            exit = Mathf.Min(exit, Mathf.Max(first, last));
+            if (exit <= 0f || enter >= exit) return false;
+        }
+        return true;
+    }
+
+    private void TransformBoard(float angle, float requestedScale)
+    {
+        var initialScale = board.localScale.x;
+        if (Mathf.Abs(angle) < 0.001f) angle = 0f;
+        if (Mathf.Abs(requestedScale - initialScale) < 0.00001f) requestedScale = initialScale;
+
+        // At fixed orientation a rectangle only releases space when it shrinks.
+        if (angle == 0f && requestedScale <= initialScale)
+        {
+            if (requestedScale < initialScale) board.localScale = defaultScale * (requestedScale / defaultScale.x);
+            return;
+        }
+
+        PreparePlacement();
+        var scale = Mathf.Min(initialScale, requestedScale);
+        var acceptedAngle = LimitRotation(angle, scale / initialScale);
+
+        if (requestedScale > scale)
+        {
+            ProjectCorners(acceptedAngle, 1f);
+            var limit = GrowthLimit();
+            if (requestedScale > initialScale * limit)
+                requestedScale = initialScale * (limit - 0.000002f);
+            scale = Mathf.Max(scale, requestedScale);
+        }
+        if (acceptedAngle != 0f) board.Rotate(0f, 0f, acceptedAngle, Space.Self);
+        if (scale != initialScale) board.localScale = defaultScale * (scale / defaultScale.x);
+    }
+
+    private float LimitRotation(float angle, float scale)
+    {
+        var acceptedAngle = 0f;
+        var steps = Mathf.CeilToInt(Mathf.Abs(angle) / 2f);
+        for (var i = 1; i <= steps; i++)
+        {
+            var candidate = angle * i / steps;
+            if (CanPlace(candidate, scale, true))
+            {
+                acceptedAngle = candidate;
+                continue;
+            }
+
+            // A contact can occur partway through the first rotation step.
+            for (var refinement = 0; refinement < 10; refinement++)
+            {
+                var middle = (acceptedAngle + candidate) * .5f;
+                if (CanPlace(middle, scale, true)) acceptedAngle = middle;
+                else candidate = middle;
+            }
             break;
         }
+        return acceptedAngle;
     }
 
-    private void Grow(float current, float requested)
+    private float GrowthLimit()
     {
-        board.localScale = defaultScale * requested;
-        if (IsPlacementValid()) return;
-
-        // Increasing size at a fixed centre and orientation only adds occupied area.
-        float low = current, high = requested;
-        for (int i = 0; i < 16; i++)
+        var limit = float.PositiveInfinity;
+        foreach (Vector2 corner in corners)
         {
-            float middle = (low + high) * .5f;
-            board.localScale = defaultScale * middle;
-            if (IsPlacementValid()) low = middle;
-            else high = middle;
+            var offset = corner - placementPivot;
+            if (offset.x > 0f) limit = Mathf.Min(limit, (placementBounds.xMax - placementPivot.x) / offset.x);
+            if (offset.x < 0f) limit = Mathf.Min(limit, (placementBounds.xMin - placementPivot.x) / offset.x);
+            if (offset.y > 0f) limit = Mathf.Min(limit, (placementBounds.yMax - placementPivot.y) / offset.y);
+            if (offset.y < 0f) limit = Mathf.Min(limit, (placementBounds.yMin - placementPivot.y) / offset.y);
         }
-        board.localScale = defaultScale * low;
+        for (var i = 0; i < activeBlockers; i++)
+        {
+            var obstacle = blockerCorners[i];
+            // Contact starts when the last separating axis closes. At a fixed
+            // angle each projected edge travels linearly as the board grows.
+            var contact = 0f;
+            for (var edge = 0; edge < 2; edge++)
+            {
+                contact = Mathf.Max(contact, GrowthOnAxis(obstacle, EdgeNormal(corners, edge)));
+                contact = Mathf.Max(contact, GrowthOnAxis(obstacle, EdgeNormal(obstacle, edge)));
+            }
+            limit = Mathf.Min(limit, contact);
+        }
+        return limit;
     }
 
+    private float GrowthOnAxis(Vector3[] obstacle, Vector2 axis)
+    {
+        var pivot = Vector2.Dot(placementPivot, axis);
+        Project(corners, axis, out var min, out var max);
+        Project(obstacle, axis, out var obstacleMin, out var obstacleMax);
+        if (obstacleMin - Clearance > pivot) return (obstacleMin - Clearance - pivot) / (max - pivot);
+        if (obstacleMax + Clearance < pivot) return (pivot - obstacleMax - Clearance) / (pivot - min);
+        return 0f;
+    }
     private void EndPointer(PointerEventData e)
     {
         int index = pointers.IndexOf(e);
@@ -174,54 +313,91 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
     public bool IsPlacementValid()
     {
         if (board == null || !board.gameObject.activeInHierarchy) return true;
-        GetLocalCorners(board, corners);
-        var bounds = parentRect.rect;
-        foreach (var p in corners)
-            if (p.x < bounds.xMin - 0.1f || p.x > bounds.xMax + 0.1f || p.y < bounds.yMin - 0.1f || p.y > bounds.yMax + 0.1f) return false;
+        PreparePlacement();
+        return CanPlace(0f, 1f, false);
+    }
+
+    private void PreparePlacement()
+    {
+        GetLocalCorners(board, startCorners);
+        placementPivot = parentRect.InverseTransformPoint(board.position);
+        placementBounds = parentRect.rect;
+        activeBlockers = 0;
         foreach (var blocker in blockers)
         {
             if (blocker == null || !blocker.gameObject.activeInHierarchy) continue;
-            GetLocalCorners(blocker, otherCorners);
-            if (OverlapOnAxes(corners, otherCorners) && OverlapOnAxes(otherCorners, corners)) return false;
+            var obstacle = blockerCorners[activeBlockers];
+            GetLocalCorners(blocker, obstacle);
+            // Recover from an existing contact without making its separation worse.
+            blockerClearances[activeBlockers++] = Mathf.Min(Clearance, Separation(startCorners, obstacle));
+        }
+    }
+
+    private bool CanPlace(float angle, float scale, bool keepExistingClearance)
+    {
+        ProjectCorners(angle, scale);
+        var bounds = placementBounds;
+        foreach (var p in corners)
+            if (p.x < bounds.xMin - 0.1f || p.x > bounds.xMax + 0.1f || p.y < bounds.yMin - 0.1f || p.y > bounds.yMax + 0.1f) return false;
+        for (var i = 0; i < activeBlockers; i++)
+        {
+            var clearance = Clearance - ContactBackoff;
+            if (keepExistingClearance) clearance = Mathf.Min(clearance, blockerClearances[i]);
+            if (Separation(corners, blockerCorners[i]) < clearance) return false;
         }
         return true;
     }
+
+    private void ProjectCorners(float angle, float scale)
+    {
+        var radians = angle * Mathf.Deg2Rad;
+        var right = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians));
+        var up = new Vector2(-right.y, right.x);
+        for (var i = 0; i < corners.Length; i++)
+        {
+            var point = ((Vector2)startCorners[i] - placementPivot) * scale;
+            corners[i] = placementPivot + right * point.x + up * point.y;
+        }
+    }
+
     private void GetLocalCorners(RectTransform rect, Vector3[] result)
     {
         rect.GetWorldCorners(result);
         for (var i = 0; i < 4; i++) result[i] = parentRect.InverseTransformPoint(result[i]);
     }
-    private static bool OverlapOnAxes(Vector3[] a, Vector3[] b)
+    private static float Separation(Vector3[] a, Vector3[] b)
     {
+        return Mathf.Max(SeparationOnAxes(a, b), SeparationOnAxes(b, a));
+    }
+
+    private static float SeparationOnAxes(Vector3[] a, Vector3[] b)
+    {
+        var gap = float.NegativeInfinity;
         for (var edge = 0; edge < 2; edge++)
         {
-            Vector2 direction = a[edge + 1] - a[edge];
-            var axis = new Vector2(-direction.y, direction.x).normalized;
-            var minA = float.PositiveInfinity; var maxA = float.NegativeInfinity;
-            var minB = float.PositiveInfinity; var maxB = float.NegativeInfinity;
-            for (var i = 0; i < 4; i++)
-            {
-                var pa = Vector2.Dot(a[i], axis); var pb = Vector2.Dot(b[i], axis);
-                minA = Mathf.Min(minA, pa); maxA = Mathf.Max(maxA, pa);
-                minB = Mathf.Min(minB, pb); maxB = Mathf.Max(maxB, pb);
-            }
-            if (maxA + Clearance <= minB || maxB + Clearance <= minA) return false;
+            var axis = EdgeNormal(a, edge);
+            Project(a, axis, out var minA, out var maxA);
+            Project(b, axis, out var minB, out var maxB);
+            gap = Mathf.Max(gap, Mathf.Max(minB - maxA, minA - maxB));
         }
-        return true;
+        return gap;
     }
-    private void ClampToParent()
+
+    private static Vector2 EdgeNormal(Vector3[] points, int edge)
     {
-        GetLocalCorners(board, corners);
-        var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
-        var max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
-        foreach (Vector2 point in corners) { min = Vector2.Min(min, point); max = Vector2.Max(max, point); }
-        var bounds = parentRect.rect;
-        var correction = Vector2.zero;
-        if (min.x < bounds.xMin) correction.x = bounds.xMin - min.x;
-        else if (max.x > bounds.xMax) correction.x = bounds.xMax - max.x;
-        if (min.y < bounds.yMin) correction.y = bounds.yMin - min.y;
-        else if (max.y > bounds.yMax) correction.y = bounds.yMax - max.y;
-        board.anchoredPosition += correction;
+        Vector2 direction = points[edge + 1] - points[edge];
+        return new Vector2(-direction.y, direction.x).normalized;
+    }
+
+    private static void Project(Vector3[] points, Vector2 axis, out float min, out float max)
+    {
+        min = max = Vector2.Dot(points[0], axis);
+        for (var i = 1; i < points.Length; i++)
+        {
+            var value = Vector2.Dot(points[i], axis);
+            min = Mathf.Min(min, value);
+            max = Mathf.Max(max, value);
+        }
     }
     private void CancelPointers()
     {
