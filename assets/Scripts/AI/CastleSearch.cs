@@ -194,6 +194,7 @@ namespace WhiteCastle
             var state=snapshot.State;
             return duelSearch!=null && (!milliseconds.HasValue || milliseconds.Value>0) &&
                 (CastleDuelTurn.AtPlacement(state) && CastleDuelTurn.Hand(state)<=15 ||
+                    state.round==2 && state.phase==Phase.Playing && !snapshot.IsChance ||
                     state.phase==Phase.RoundEnd && !snapshot.IsChance || UsesSelfishPriorPhase(state));
         }
 
@@ -203,8 +204,9 @@ namespace WhiteCastle
         void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
         {
             var state=snapshot.State;
-            bool anchor=state.round==1;
+            bool anchor=state.round<State.RoundCount;
             int hand=CastleDuelTurn.Hand(state);
+            bool proveBoundary=state.round==2 && hand>=11;
             int width=hand<=9 ? 3 : hand<=11 ? 4 : 5;
             int rootWidth=hand<=9 ? 6 : 8;
             long start=Stopwatch.GetTimestamp();
@@ -213,6 +215,8 @@ namespace WhiteCastle
                 start+(long)(Stopwatch.Frequency*(Math.Min(time,preset.duelWidenMilliseconds)/1000.0));
             int fallbackBudget=Math.Min(3000,Math.Max(1,time/8));
             long firstStop=deadline-(long)(Stopwatch.Frequency*(fallbackBudget/1000.0));
+            if (proveBoundary)
+                softStop=Math.Min(softStop,start+(long)(Stopwatch.Frequency*(fallbackBudget/1000.0)));
             List<CastleDuelTurn.Placement> prior=null;
             double priorMilliseconds=0;
             int priorNodes=0;
@@ -246,6 +250,15 @@ namespace WhiteCastle
             DuelStats.PriorNodes=priorNodes;
             DuelStats.PriorCandidates=prior?.Count ?? 0;
             if (DuelStats.Passes>0) DuelStats.FirstMilliseconds+=priorMilliseconds;
+            if (proveBoundary && DuelStats.Passes>0 && Stopwatch.GetTimestamp()<deadline)
+            {
+                long proofStart=Stopwatch.GetTimestamp();
+                if (endgame.TryPlanToValueBoundary(state,plan,duelSearch.BoundaryValue,deadline,cancellation))
+                    EndgameAlgorithm="duel-anchor-exact";
+                DuelStats.ProofMilliseconds=CastleDuelSearch.Elapsed(proofStart);
+                DuelStats.ProofNodes=endgame.Nodes;
+                EndgameNodes+=endgame.Nodes;
+            }
         }
 
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)
@@ -449,6 +462,9 @@ namespace WhiteCastle
             return false;
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
+        internal void WriteDuelFeatures(int seat,float[] features,Score score) =>
+            CastleDuelFeatures.Write(rules,seat,features,score);
+        internal double EvaluateDuelValue(CastleDuelValue value,int seat) => value.Evaluate(rules,estimates,seat);
         internal int PlacementDifference(CastleMove move)
         {
             foreach (var die in State.bridge)

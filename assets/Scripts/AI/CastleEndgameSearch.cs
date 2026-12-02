@@ -16,11 +16,13 @@ namespace WhiteCastle
         readonly CastlePositionKeys keys = new CastlePositionKeys();
         readonly AiPreset preset;
         readonly Level planLevel;
+        readonly List<CastleMove> proofPlan = new List<CastleMove>();
         readonly Score own = new Score(), other = new Score();
         int seat, nodeLimit;
         long deadline;
         bool reachedHorizon;
         CancellationToken cancellation;
+        CastleDuelValue boundaryValue;
 
         enum Bound { Exact, Lower, Upper }
         sealed class SearchLimit : Exception { }
@@ -69,6 +71,24 @@ namespace WhiteCastle
         {
             if (index == levels.Count) levels.Add(new Level(preset));
             return levels[index];
+        }
+
+        internal bool TryPlanToValueBoundary(State state, List<CastleMove> plan, CastleDuelValue value,
+            long stop, CancellationToken token)
+        {
+            boundaryValue = value;
+            try
+            {
+                if (!TryPlan(state,proofPlan,true,int.MaxValue,stop,token)) return false;
+                plan.Clear();
+                plan.AddRange(proofPlan);
+                return true;
+            }
+            finally
+            {
+                boundaryValue = null;
+                proofPlan.Clear();
+            }
         }
 
         internal bool TryPlan(State state, List<CastleMove> plan, bool exact, int limit, long stop, CancellationToken token)
@@ -131,6 +151,13 @@ namespace WhiteCastle
             if (TryRead(key,depth,out var previous) && (previous.Bound == Bound.Exact ||
                 previous.Bound == Bound.Lower && previous.Value >= beta || previous.Bound == Bound.Upper && previous.Value <= alpha))
                 return previous.Value;
+
+            if (boundaryValue != null && CastleDuelTurn.AtValueBoundary(state))
+            {
+                double estimate = boundaryValue.Evaluate(rules,level.Heuristics,seat);
+                exactTable[CacheSlot(key)] = (key,new Entry(estimate,Bound.Exact,null));
+                return estimate;
+            }
 
             if (depth == 0)
             {
@@ -207,7 +234,8 @@ namespace WhiteCastle
             var line = planLevel;
             line.Load(root.Rules.State);
             var rules = line.Rules;
-            while ((depth == Exact || plan.Count < MaxActions) && rules.State.phase != Phase.Finished && rules.State.active == seat)
+            while ((depth == Exact || plan.Count < MaxActions) && rules.State.phase != Phase.Finished &&
+                rules.State.active == seat && (boundaryValue == null || !CastleDuelTurn.AtValueBoundary(rules.State)))
             {
                 cancellation.ThrowIfCancellationRequested();
                 string id = null;

@@ -188,7 +188,7 @@ static class DuelTraining
         float[] Features(CastleSimulation simulation,int seat)
         {
             var features=new float[CastleDuelFeatures.Count];
-            CastleDuelFeatures.Write(simulation,seat,features,score);
+            simulation.WriteDuelFeatures(seat,features,score);
             return features;
         }
     }

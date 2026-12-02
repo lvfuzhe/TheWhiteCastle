@@ -165,7 +165,8 @@ static class Checks
         var placements=new List<CastleDuelTurn.Placement>();
         var simulation=new CastleSimulation(2,preset);
         var moves=new List<CastleMove>();
-        for (int target=6;target<=15;target+=9)
+        var engine=new CastleSearch(preset,2);
+        foreach (int target in new[]{6,7,12,15})
         {
             while (!CastleDuelTurn.AtPlacement(state.State) || CastleDuelTurn.Hand(state.State)<target)
             {
@@ -179,10 +180,10 @@ static class Checks
                 foreach (var move in moves) state.Apply(move.Id);
                 EqualPosition(state.State,simulation.State);
             }
-            bool anchor=target==6;
+            bool anchor=target<=12;
             var search=new CastleDuelSearch(preset,preset.DuelPolicy,anchor ? preset.DuelValue : null);
             Require(search.TryPlan(state.State,moves,long.MaxValue,default,anchor,1,1) &&
-                search.CompletedDepth==(anchor ? 7 : 4) && Math.Abs(search.Value)<=1,
+                search.CompletedDepth==(anchor ? 13 : 19)-target && Math.Abs(search.Value)<=1,
                 "Duel search missed the requested value boundary.");
             var completed=moves.ToArray();
             Require(!search.TryPlan(state.State,moves,0,default,anchor,1,1) && moves.SequenceEqual(completed),
@@ -191,15 +192,29 @@ static class Checks
             foreach (var move in moves) replay.Apply(move.Id);
             Require(moves[^1].Is("confirm") && replay.State.turn!=state.State.turn,
                 "Duel search returned an incomplete turn.");
-            if (anchor)
+            if (target==6)
             {
                 var runs=new CastleDuelSearch(preset,preset.DuelPolicy,preset.DuelValue,DuelOrdering.Diverse);
                 Require(runs.TryPlan(state.State,moves,long.MaxValue,default,true,1,3,softStop:0) &&
                     runs.Stats().Passes==1 && runs.Stats().RootWidth==1 && runs.Stats().FirstAction>=0,
                     "Soft stop did not retain the first completed duel pass.");
             }
+            if (target==7)
+            {
+                engine.Capture(state.State);
+                engine.PlanTurn(75,moves,milliseconds:12000);
+                Require(engine.EndgameAlgorithm=="duel-anchor" && engine.EndgameDepth==6 && engine.DuelStats.ProofNodes==0,
+                    "The seventh hand did not use the third-round value boundary.");
+            }
+            if (target==12)
+            {
+                round.Rank(state.State,preset.DuelPolicy,placements);
+                round.Settle(state.State,placements[0],simulation,false,moves,default);
+                var placed=new Rules(state.State.Copy());
+                foreach (var move in moves.TakeWhile(move=>!move.Is("confirm"))) placed.Apply(move.Id);
+                CheckDuelBoundaryProof(preset,placed.State);
+            }
         }
-        var engine=new CastleSearch(preset,2);
         var withoutPrior=preset.Copy();
         withoutPrior.duelSelfishPrior=false;
         var fallbackEngine=new CastleSearch(withoutPrior,2);
@@ -246,6 +261,63 @@ static class Checks
                 "The selfish shortlist leaked into exact endgame search.");
         }
         Console.WriteLine("PASS duel models: legal settlement, value boundary, terminal search and live routing.");
+    }
+
+    static void CheckDuelBoundaryProof(AiPreset preset,State placed)
+    {
+        int seat=placed.active, nextSeat=1-seat;
+        foreach (var player in placed.players)
+        {
+            Array.Clear(player.resources);
+            Array.Fill(player.gardeners,-1);
+        }
+        placed.players[nextSeat].resources[(int)Resource.Influence]=1;
+        int garden=2*placed.bridge[0].color;
+        placed.gardens[garden]=6;
+        placed.players[seat].gardeners[0]=garden;
+        var gardener=new Rules(placed.Copy());
+        gardener.Apply("confirm");
+        Require(gardener.State.phase==Phase.RoundEnd && gardener.State.active==seat,
+            "The boundary proof fixture must include a second-round gardener decision.");
+
+        // Reward the root player's food from the next active player's perspective.
+        var before=new float[CastleDuelFeatures.Count];
+        var after=new float[CastleDuelFeatures.Count];
+        var probe=new Rules(gardener.State.Copy());
+        CastleDuelFeatures.Write(probe,nextSeat,before,new Score());
+        probe.State.players[seat].resources[(int)Resource.Food]=1;
+        CastleDuelFeatures.Write(probe,nextSeat,after,new Score());
+        int food=Enumerable.Range(0,before.Length).Single(i=>before[i]!=after[i]);
+        var model=new CastleDuelModel
+        {
+            version=1,inputs=before.Length,hidden=1,outputs=1,
+            firstWeights=new float[before.Length],firstBias=new float[1],
+            lastWeights=new[]{-2f},lastBias=new float[1]
+        };
+        model.firstWeights[food]=1;
+        var config=preset.Copy();
+        config.duelHeuristicLeaves=false;
+        config.LoadDuelModels(preset.DuelPolicy,model);
+        var engine=new CastleSearch(config,2);
+        var plan=new List<CastleMove>();
+        engine.Capture(placed);
+        engine.PlanTurn(75,plan,milliseconds:2000);
+        Require(engine.EndgameAlgorithm=="duel-anchor-exact" && engine.EndgameDepth==1 &&
+            engine.DuelStats.ProofNodes>0 && plan.Count==1 && plan[0].Is("confirm"),
+            "The twelfth hand did not prove a plan through the third-round boundary.");
+
+        var proof=new CastleEndgameSearch(config);
+        var fallback=plan.ToArray();
+        Require(!proof.TryPlanToValueBoundary(placed,plan,new CastleDuelValue(model),0,default) &&
+            plan.SequenceEqual(fallback),"An expired proof replaced a completed boundary plan.");
+        engine.Capture(gardener.State);
+        engine.PlanTurn(75,plan,milliseconds:2000);
+        Require(engine.EndgameAlgorithm=="duel-anchor-exact" && engine.EndgameDepth==0 && plan[^1].Is("confirm"),
+            "The second-round gardener decision did not use the boundary proof.");
+        foreach (var move in plan) gardener.Apply(move.Id);
+        Require(CastleDuelTurn.AtValueBoundary(gardener.State) && gardener.State.active==nextSeat &&
+            gardener.State.players[seat].Get(Resource.Food)==2,
+            "The proof did not maximize the root player's model value after gardener rewards and the new initiative.");
     }
 
     static void CheckActionMaskAndTrades()

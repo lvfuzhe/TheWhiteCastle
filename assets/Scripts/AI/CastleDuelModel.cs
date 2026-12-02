@@ -46,13 +46,36 @@ namespace WhiteCastle
         }
     }
 
+    internal sealed class CastleDuelValue
+    {
+        readonly CastleDuelModel model;
+        readonly float[] features=new float[CastleDuelFeatures.Count], activations=new float[256], estimate=new float[1];
+        readonly double[] utilities=new double[2];
+        readonly Score score=new Score();
+
+        internal CastleDuelValue(CastleDuelModel model) => this.model=model;
+
+        internal double Evaluate(Rules rules,CastleHeuristics heuristics,int seat)
+        {
+            if (model==null)
+            {
+                heuristics.Evaluate(utilities);
+                return utilities[seat];
+            }
+            int active=rules.State.active;
+            CastleDuelFeatures.Write(rules,active,features,score);
+            model.Predict(features,activations,estimate);
+            return Math.Max(-1,Math.Min(1,estimate[0]))*(active==seat ? 1 : -1);
+        }
+    }
+
     internal static class CastleDuelFeatures
     {
         internal const int Count = 201;
 
-        internal static void Write(CastleSimulation simulation,int seat,float[] features,Score score)
+        internal static void Write(Rules rules,int seat,float[] features,Score score)
         {
-            var state=simulation.State;
+            var state=rules.State;
             int index=0;
             features[index++]=(state.round-1)*.5f;
             features[index++]=state.turn/6f;
@@ -99,7 +122,7 @@ namespace WhiteCastle
                 foreach (var effect in player.lantern)
                     if (effect.kind=="gain" && effect.arg>=0 && effect.arg<7) features[index+effect.arg]+=effect.amount/6f;
                 index+=7;
-                simulation.Score(playerIndex,score);
+                rules.ScorePlayer(playerIndex,score);
                 features[index++]=score.total/50f;
             }
         }

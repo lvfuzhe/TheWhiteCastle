@@ -42,7 +42,7 @@ namespace WhiteCastle
             {
                 if (ordering!=DuelOrdering.Heuristic)
                 {
-                    CastleDuelFeatures.Write(scratch,state.active,features,score);
+                    scratch.WriteDuelFeatures(state.active,features,score);
                     policy.Predict(features,activations,logits);
                 }
                 int currentCoins=state.players[state.active].Get(Resource.Coin);

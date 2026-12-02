@@ -7,8 +7,9 @@ namespace WhiteCastle
 {
     internal sealed class DuelSearchStats
     {
-        public double FirstMilliseconds, FallbackMilliseconds, PriorMilliseconds;
+        public double FirstMilliseconds, FallbackMilliseconds, PriorMilliseconds, ProofMilliseconds;
         public int FirstAction, Passes, RootWidth, ReplyWidth, Changes, CacheHits, Leaves, Settlements, PriorNodes, PriorCandidates;
+        public int ProofNodes;
     }
 
     internal sealed class CastleDuelSearch
@@ -26,7 +27,7 @@ namespace WhiteCastle
         }
 
         readonly CastleDuelTurn turns;
-        readonly CastleDuelModel policy, value;
+        readonly CastleDuelModel policy;
         readonly DuelOrdering ordering;
         readonly List<Level> levels=new List<Level>();
         readonly AiPreset preset;
@@ -34,7 +35,6 @@ namespace WhiteCastle
         readonly Dictionary<(CastlePosition Position,int AlternativeLayers),(double Value,Bound Bound)> cache=new();
         readonly Dictionary<CastlePosition,double> boundaryValues=new();
         readonly List<CastleMove> candidate=new List<CastleMove>(), passPlan=new List<CastleMove>();
-        readonly float[] features=new float[CastleDuelFeatures.Count], activations=new float[256], estimate=new float[1];
         readonly Score score=new Score();
         readonly double[] utilities=new double[2];
         int seat, width, alternativeDepth;
@@ -49,13 +49,14 @@ namespace WhiteCastle
         internal int Nodes { get; private set; }
         internal int CompletedDepth { get; private set; }
         internal double Value { get; private set; }
+        internal CastleDuelValue BoundaryValue { get; }
 
         internal CastleDuelSearch(AiPreset preset,CastleDuelModel policy=null,CastleDuelModel value=null,
             DuelOrdering ordering=DuelOrdering.Mixed)
         {
             this.preset=preset;
             this.policy=policy;
-            this.value=value;
+            BoundaryValue=new CastleDuelValue(value);
             this.ordering=ordering;
             turns=new CastleDuelTurn(preset);
         }
@@ -107,7 +108,7 @@ namespace WhiteCastle
                 }
                 return true;
             }
-            catch (SearchLimit) { return CompletedDepth!=0; }
+            catch (SearchLimit) { return passes!=0; }
             finally { cache.Clear(); boundaryValues.Clear(); referenceValues=referenceGreedy=null; rootPrior=null; }
 
             void Solve(int limit,CastleMove preferred)
@@ -175,17 +176,12 @@ namespace WhiteCastle
                 { cacheHits++; return saved; }
                 leaves++;
                 double evaluation;
-                if (referenceHand>0 || value==null)
+                if (referenceHand>0)
                 {
                     simulation.Evaluate(utilities);
                     evaluation=utilities[seat];
                 }
-                else
-                {
-                    CastleDuelFeatures.Write(simulation,state.active,features,score);
-                    value.Predict(features,activations,estimate);
-                    evaluation=Math.Max(-1,Math.Min(1,estimate[0]))*(state.active==seat ? 1 : -1);
-                }
+                else evaluation=simulation.EvaluateDuelValue(BoundaryValue,seat);
                 if (key.Item1!=null && boundaryValues.Count<MaxCachedLeaves) boundaryValues[key.Item1]=evaluation;
                 return evaluation;
             }
