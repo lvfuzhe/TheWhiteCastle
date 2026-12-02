@@ -3,6 +3,7 @@
   "id": "strong-2p",
   "iterations": 3200,
   "milliseconds": 30000,
+  "duelSearchMilliseconds": 60000,
   "finalRoundSearch": "placement",
   "treeDepth": 26,
   "rolloutSteps": 32,

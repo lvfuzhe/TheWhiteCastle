@@ -64,6 +64,7 @@ namespace WhiteCastle
         readonly CastleTurnPlan turnPlan;
         readonly CastleTurnReview turnReview;
         readonly CastleEndgameSearch endgame;
+        readonly CastleDuelSearch duelSearch;
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
@@ -79,6 +80,12 @@ namespace WhiteCastle
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
             if (!string.IsNullOrEmpty(this.preset.finalRoundSearch))
                 endgame = new CastleEndgameSearch(this.preset);
+            if (preset.duelSearchMilliseconds>0)
+            {
+                if (preset.DuelPolicy==null || preset.DuelValue==null)
+                    throw new ArgumentException("Duel search requires both trained models.",nameof(preset));
+                duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,preset.DuelValue);
+            }
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
@@ -103,7 +110,7 @@ namespace WhiteCastle
             int? iterations = null, int? milliseconds = null)
         {
             int round = snapshot.State.round;
-            if (UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
+            if (UsesDuelSearch(milliseconds) || UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
                 milliseconds ?? preset.MillisecondsFor(round)))
             {
                 var plan = new List<CastleMove>();
@@ -153,6 +160,13 @@ namespace WhiteCastle
             plan.Clear();
             if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation)) return;
 
+            if (UsesDuelSearch(milliseconds))
+            {
+                PlanDuel(seed,plan,visits,Math.Min(milliseconds ?? preset.duelSearchMilliseconds,
+                    preset.duelSearchMilliseconds),cancellation);
+                return;
+            }
+
             bool proveFourth = UsesFourthHandReview(visits,time);
             long fourthDeadline = proveFourth ? Stopwatch.GetTimestamp() + (long)(time*(Stopwatch.Frequency/1000.0)) : 0;
             int mctsTime = proveFourth ? Math.Min(FourthHandMctsMilliseconds,time/2) : time;
@@ -164,6 +178,30 @@ namespace WhiteCastle
                 EndgameNodes = endgame.Nodes;
                 EndgameDepth = endgame.CompletedDepth;
             }
+        }
+
+        bool UsesDuelSearch(int? milliseconds)
+        {
+            var state=snapshot.State;
+            return duelSearch!=null && (!milliseconds.HasValue || milliseconds.Value>0) &&
+                (CastleDuelTurn.AtPlacement(state) && CastleDuelTurn.Hand(state)<=15 ||
+                    state.phase==Phase.RoundEnd && !snapshot.IsChance);
+        }
+
+        void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
+        {
+            var state=snapshot.State;
+            bool anchor=state.round==1;
+            int hand=CastleDuelTurn.Hand(state);
+            int width=hand<=9 ? 3 : hand<=11 ? 4 : 5;
+            int rootWidth=hand<=9 ? 6 : 8;
+            long deadline=Stopwatch.GetTimestamp()+(long)(Stopwatch.Frequency*(time/1000.0));
+            PlanMctsTurn(seed,plan,cancellation,visits,Math.Min(3000,Math.Max(1,time/8)));
+            if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth))
+                EndgameAlgorithm=anchor ? "duel-anchor" : "duel-terminal";
+            else EndgameAlgorithm="duel-mcts";
+            EndgameNodes=duelSearch.Nodes;
+            EndgameDepth=duelSearch.CompletedDepth;
         }
 
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)
@@ -367,12 +405,19 @@ namespace WhiteCastle
             return false;
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
+        internal int PlacementDifference(CastleMove move)
+        {
+            foreach (var die in State.bridge)
+                if (die.id==move.First) return rules.Difference(die,State.spaces[move.Second]);
+            throw new ArgumentException("Placement die is absent.",nameof(move));
+        }
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
         internal double DevelopmentOutlook(int seat) => estimates.DevelopmentOutlook(seat);
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
+        internal double PlacementValue(CastleMove move) => estimates.MoveValue(move,out _,out _,assessOpponent:false);
         public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
     }
 }

@@ -13,6 +13,8 @@ static class Program
     };
     internal static readonly string Root = FindRoot();
     internal static readonly CancellationTokenSource Stop = new();
+    static readonly Lazy<(CastleDuelModel Policy,CastleDuelModel Value)> DuelModels = new(() =>
+        (ReadDuelModel("policy"),ReadDuelModel("value")));
 
     static int Main(string[] argv)
     {
@@ -32,13 +34,16 @@ static class Program
                     break;
                 case "autotune":
                     return AiDiagnostics.Run(argv);
+                case "duel-data":
+                    DuelTraining.Run(args);
+                    break;
                 case "apply":
                     string path = args.RequiredPosition("report path");
                     args.Done();
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | duel-data | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
@@ -69,6 +74,14 @@ static class Program
         preset.Validate(expected ?? preset.id);
         return preset;
     }
+    internal static void ConfigureDuelModels(AiPreset preset)
+    {
+        if (preset.duelSearchMilliseconds==0) return;
+        var models=DuelModels.Value;
+        preset.LoadDuelModels(models.Policy,models.Value);
+    }
+    static CastleDuelModel ReadDuelModel(string name) =>
+        Read<CastleDuelModel>(Path.Combine(Root,"assets","Resources","AI","duel-"+name+".json"));
     internal static bool Equal(AiPreset a,AiPreset b) => JsonSerializer.Serialize(a,Json)==JsonSerializer.Serialize(b,Json);
     internal static T Read<T>(string path)
     {
@@ -118,7 +131,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             RejectArchivedField("placementPolicy");
         var preset=record.Deserialize<AiPreset>(Fields);
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
-            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch));
+            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.
@@ -147,6 +160,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             }
         }
         preset.Validate(preset.id);
+        Program.ConfigureDuelModels(preset);
         return preset;
     }
 

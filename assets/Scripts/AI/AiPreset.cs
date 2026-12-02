@@ -35,9 +35,21 @@ namespace WhiteCastle
         public string id;
         public int iterations, milliseconds, treeDepth, rolloutSteps;
         public int finalRoundIterations, finalRoundMilliseconds;
+        public int duelSearchMilliseconds;
         public string finalRoundSearch;
         public double exploration, noiseProbability, noiseAmplitude;
         public AiRoundWeights[] rounds;
+        internal CastleDuelModel DuelPolicy { get; private set; }
+        internal CastleDuelModel DuelValue { get; private set; }
+
+        internal void LoadDuelModels(CastleDuelModel policy,CastleDuelModel value)
+        {
+            if (policy==null || value==null) throw new ArgumentException("Missing White Castle duel model.");
+            policy.Validate(CastleMove.PlacementActionCount);
+            value.Validate(1);
+            DuelPolicy=policy;
+            DuelValue=value;
+        }
 
         public bool Omniscient => id == "strong-2p" || id == "strong-multi";
         public bool Duel => id == "weak-2p" || id == "strong-2p";
@@ -73,6 +85,8 @@ namespace WhiteCastle
                 (id != "weak-2p" && id != "weak-multi" && id != "strong-2p" && id != "strong-multi") ||
                 iterations < 0 || iterations > 20000 || milliseconds < 1 || milliseconds > 30000 ||
                 finalRoundIterations < 0 || finalRoundIterations > 20000 || finalRoundMilliseconds < 0 || finalRoundMilliseconds > 30000 ||
+                duelSearchMilliseconds < 0 || duelSearchMilliseconds > 60000 ||
+                duelSearchMilliseconds != 0 && (id != "strong-2p" || finalRoundSearch != "placement") ||
                 (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "placement" && finalRoundSearch != "exact" &&
                     finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
                 (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||

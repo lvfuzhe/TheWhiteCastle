@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace WhiteCastle
+{
+    internal sealed class CastleDuelTurn
+    {
+        internal readonly struct Placement
+        {
+            internal readonly CastleMove Move;
+            internal readonly int Coins;
+            internal readonly double Rank;
+
+            internal Placement(CastleMove move,int coins,double rank)
+            { Move=move; Coins=coins; Rank=rank; }
+        }
+
+        readonly CastleSimulation scratch;
+        readonly CastleMove[] moves=new CastleMove[512];
+        readonly float[] features=new float[CastleDuelFeatures.Count], activations=new float[256];
+        readonly float[] logits=new float[CastleMove.PlacementActionCount];
+        readonly Score score=new Score();
+        static readonly CastleMove CoinTrade=new CastleMove("trade:3");
+        static readonly Comparison<Placement> ByRank=(a,b) =>
+            b.Rank!=a.Rank ? b.Rank.CompareTo(a.Rank) : a.Move.ActionIndex.CompareTo(b.Move.ActionIndex);
+
+        internal CastleDuelTurn(AiPreset preset) => scratch=new CastleSimulation(2,preset);
+
+        internal static bool AtPlacement(State state) => state.phase==Phase.Playing && !state.placed && state.tasks.Count==0;
+        internal static int Hand(State state) => 6*(state.round-1)+state.turn+1;
+        internal static bool AtValueBoundary(State state) => state.round==3 && state.turn==0 && AtPlacement(state);
+
+        internal void Rank(State state,CastleDuelModel policy,List<Placement> placements)
+        {
+            placements.Clear();
+            scratch.State.CopyFrom(state);
+            if (policy!=null)
+            {
+                CastleDuelFeatures.Write(scratch,state.active,features,score);
+                policy.Predict(features,activations,logits);
+                int currentCoins=state.players[state.active].Get(Resource.Coin);
+                int availableSeals=state.players[state.active].Get(Resource.Seal);
+                var stock=scratch.State.players[state.active].resources;
+                for (int i=0; i<availableSeals; i++) scratch.Apply(CoinTrade);
+                int count=scratch.WriteMoves(moves);
+                for (int i=0; i<count; i++)
+                {
+                    var move=moves[i];
+                    if (!move.Is("place")) continue;
+                    int coins=Math.Max(0,-scratch.PlacementDifference(move)-currentCoins);
+                    stock[(int)Resource.Coin]=currentCoins+coins;
+                    stock[(int)Resource.Seal]=availableSeals-coins;
+                    // Keep the prior responsive to concrete payments and board rewards.
+                    double rank=logits[move.ActionIndex]+.4*scratch.PlacementValue(move)-.5*coins;
+                    placements.Add(new Placement(move,coins,rank));
+                }
+                placements.Sort(ByRank);
+                return;
+            }
+            ulong seen=0;
+            int seenOverflow=0;
+            int seals=state.players[state.active].Get(Resource.Seal);
+            for (int coins=0; coins<=seals; coins++)
+            {
+                int count=scratch.WriteMoves(moves);
+                for (int i=0; i<count; i++)
+                {
+                    var move=moves[i];
+                    if (!move.Is("place")) continue;
+                    int index=move.ActionIndex;
+                    if (index<64)
+                    {
+                        ulong bit=1UL<<index;
+                        if ((seen&bit)!=0) continue;
+                        seen|=bit;
+                    }
+                    else
+                    {
+                        int bit=1<<(index-64);
+                        if ((seenOverflow&bit)!=0) continue;
+                        seenOverflow|=bit;
+                    }
+                    placements.Add(new Placement(move,coins,scratch.MoveValue(move)-1.25*coins));
+                }
+                if (coins<seals) scratch.Apply(CoinTrade);
+            }
+            placements.Sort(ByRank);
+        }
+
+        // The second line changes at most one choice before continuing greedily.
+        internal bool Settle(State state,Placement placement,CastleSimulation destination,bool alternate,
+            List<CastleMove> plan,CancellationToken cancellation)
+        {
+            destination.State.CopyFrom(state);
+            plan?.Clear();
+            bool changed=false;
+            bool hasAlternative=false;
+            for (int i=0; i<placement.Coins; i++) Apply(CoinTrade);
+            if (placement.Move.Id!=null) Apply(placement.Move);
+            for (int step=0; step<124; step++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                int count=destination.WriteMoves(moves,pruneRewards:false);
+                var best=moves[0];
+                double bestRank=double.NegativeInfinity;
+                for (int i=0; i<count; i++)
+                {
+                    var move=moves[i];
+                    double rank=destination.MoveValue(move);
+                    if (rank<=bestRank) continue;
+                    bestRank=rank;
+                    best=move;
+                }
+                if (alternate ? !changed : !hasAlternative)
+                {
+                    double nextRank=double.NegativeInfinity;
+                    var option=best;
+                    for (int i=0; i<count; i++)
+                    {
+                        var move=moves[i];
+                        if (move.Equals(best) || !RetainAlternative(destination.State,best,move)) continue;
+                        hasAlternative=true;
+                        if (!alternate) break;
+                        double rank=destination.MoveValue(move);
+                        if (rank<=nextRank) continue;
+                        nextRank=rank;
+                        option=move;
+                    }
+                    changed=!option.Equals(best);
+                    best=option;
+                }
+                Apply(best);
+                if (best.Is("confirm")) return alternate ? changed : hasAlternative;
+            }
+            throw new InvalidOperationException("Could not finish the White Castle action chain.");
+
+            void Apply(CastleMove move)
+            {
+                destination.Apply(move);
+                plan?.Add(move);
+            }
+        }
+
+        static bool RetainAlternative(State state,CastleMove best,CastleMove move)
+        {
+            var player=state.players[state.active];
+            if (best.Is("resource") && move.Is("resource"))
+                return Threshold(state,player,best.First) || Threshold(state,player,move.First);
+            if (best.Is("confirm") && move.Is("trade")) return Threshold(state,player,move.First);
+            return best.Is("garden") && move.Is("garden") && best.First%2!=move.First%2 ||
+                best.Is("climb") && move.Is("climb") && best.Second!=move.Second ||
+                best.Is("yard") && move.Is("yard") && best.First!=move.First;
+        }
+
+        static bool Threshold(State state,Player player,int resource)
+        {
+            int after=player.resources[resource]+1;
+            switch ((Resource)resource)
+            {
+                case Resource.Food:
+                    foreach (int garden in state.gardens)
+                        if (Catalog.GardenCost[garden-1]==after) return true;
+                    return false;
+                case Resource.Iron: return after==1 || after==3 || after==5;
+                case Resource.Pearl: return after==2 || after==5;
+                case Resource.Coin: return after==2 || after==3 || after==5;
+                default: return false;
+            }
+        }
+    }
+}

@@ -39,6 +39,7 @@ static class Checks
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
         CheckEndgameSearch();
+        CheckDuelSearch();
         CheckPromotionEndgame();
         CheckResourcePreparation();
         CheckDevelopmentPreparation();
@@ -151,6 +152,54 @@ static class Checks
         MeasureCopy(benchmark);
         Console.WriteLine($"PASS check: {movesChecked} legal/transition checks, {rolls} repeatable rolls, {draws} repeatable refills, "+
             "2/3/4 seats, fixed opening rolls, old-save migration, hidden-order invariance, score tiebreak, cancellation and MCTS.");
+    }
+
+    static void CheckDuelSearch()
+    {
+        var preset=Program.Current("strong-2p");
+        if (preset.duelSearchMilliseconds==0) return;
+        var round=new CastleDuelTurn(preset);
+        var state=Rules.NewGame(2,71039);
+        while (state.State.phase==Phase.Draft)
+            state.Apply(state.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
+        var placements=new List<CastleDuelTurn.Placement>();
+        var simulation=new CastleSimulation(2,preset);
+        var moves=new List<CastleMove>();
+        for (int target=6;target<=15;target+=9)
+        {
+            while (!CastleDuelTurn.AtPlacement(state.State) || CastleDuelTurn.Hand(state.State)<target)
+            {
+                var place=default(CastleDuelTurn.Placement);
+                if (CastleDuelTurn.AtPlacement(state.State))
+                {
+                    round.Rank(state.State,preset.DuelPolicy,placements);
+                    place=placements[0];
+                }
+                round.Settle(state.State,place,simulation,false,moves,default);
+                foreach (var move in moves) state.Apply(move.Id);
+                EqualPosition(state.State,simulation.State);
+            }
+            bool anchor=target==6;
+            var search=new CastleDuelSearch(preset,preset.DuelPolicy,anchor ? preset.DuelValue : null);
+            Require(search.TryPlan(state.State,moves,long.MaxValue,default,anchor,1,1) &&
+                search.CompletedDepth==(anchor ? 7 : 4) && Math.Abs(search.Value)<=1,
+                "Duel search missed the requested value boundary.");
+            var completed=moves.ToArray();
+            Require(!search.TryPlan(state.State,moves,0,default,anchor,1,1) && moves.SequenceEqual(completed),
+                "An expired duel search replaced the fallback plan.");
+            var replay=new Rules(state.State.Copy());
+            foreach (var move in moves) replay.Apply(move.Id);
+            Require(moves[^1].Is("confirm") && replay.State.turn!=state.State.turn,
+                "Duel search returned an incomplete turn.");
+        }
+        var engine=new CastleSearch(preset,2);
+        engine.Capture(state.State);
+        engine.PlanTurn(75,moves,iterations:32,milliseconds:2500);
+        Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==4,
+            "The duel preset did not route to terminal search.");
+        foreach (var move in moves) state.Apply(move.Id);
+        Require(CastleDuelTurn.Hand(state.State)==16,"Duel plan did not reach the final-three-hand route.");
+        Console.WriteLine("PASS duel models: legal settlement, value boundary, terminal search and live routing.");
     }
 
     static void CheckActionMaskAndTrades()
@@ -1099,6 +1148,7 @@ static class Checks
         var root = rules.State.Copy();
         var preset = Program.Current("strong-2p");
         var minimax = preset.Copy();
+        minimax.duelSearchMilliseconds = 0;
         minimax.finalRoundSearch = "minimax";
         minimax.finalRoundMilliseconds = 15000;
         minimax.finalRoundIterations = 12000;

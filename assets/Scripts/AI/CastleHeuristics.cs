@@ -30,7 +30,7 @@ namespace WhiteCastle
 
         internal double MoveValue(CastleMove move, out double gain) => MoveValue(move, out gain, out _);
 
-        internal double MoveValue(CastleMove move, out double gain, out double development)
+        internal double MoveValue(CastleMove move, out double gain, out double development, bool assessOpponent = true)
         {
             var weights = preset.ForRound(S.round);
             var p = rules.Current;
@@ -57,7 +57,7 @@ namespace WhiteCastle
                 risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
                 futureRisk = Risk(p, p.Get(Resource.Coin)+coins, true);
                 opportunity = coins > 0 && p.Get(Resource.Coin) < 5 ? .35*coins : 0;
-                if (preset.Duel)
+                if (preset.Duel && assessOpponent)
                 {
                     if (weights.opponentPlacement < 1)
                         opponent = (1-weights.opponentPlacement)*OpponentValue(die, space, weights);

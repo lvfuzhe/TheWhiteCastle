@@ -95,6 +95,8 @@ namespace WhiteCastle
             {
                 var preset=JsonUtility.FromJson<AiPreset>(Resources.Load<TextAsset>("AI/"+key).text);
                 preset.Validate(key);
+                if (preset.duelSearchMilliseconds>0)
+                    preset.LoadDuelModels(ReadDuelModel("policy"),ReadDuelModel("value"));
                 search=new CastleSearch(preset,state.players.Length);
                 aiSearches.Add(engineKey,search);
             }
@@ -110,6 +112,9 @@ namespace WhiteCastle
                 return plan;
             },token);
         }
+
+        static CastleDuelModel ReadDuelModel(string kind) =>
+            JsonUtility.FromJson<CastleDuelModel>(Resources.Load<TextAsset>("AI/duel-"+kind).text);
 
         IEnumerator SmokeAiSeats()
         {
