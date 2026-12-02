@@ -191,11 +191,22 @@ static class Checks
             foreach (var move in moves) replay.Apply(move.Id);
             Require(moves[^1].Is("confirm") && replay.State.turn!=state.State.turn,
                 "Duel search returned an incomplete turn.");
+            if (anchor)
+            {
+                var runs=new CastleDuelSearch(preset,preset.DuelPolicy,preset.DuelValue,DuelOrdering.Diverse);
+                Require(runs.TryPlan(state.State,moves,long.MaxValue,default,true,1,3,softStop:0) &&
+                    runs.Stats().Passes==1 && runs.Stats().RootWidth==1 && runs.Stats().FirstAction>=0,
+                    "Soft stop did not retain the first completed duel pass.");
+            }
         }
         var engine=new CastleSearch(preset,2);
         engine.Capture(state.State);
+        engine.PlanTurn(75,moves,iterations:32,milliseconds:1);
+        Require(engine.EndgameAlgorithm=="duel-mcts" && engine.DuelStats.Passes==0 && moves[^1].Is("confirm"),
+            "Duel search did not preserve a legal fallback after exhausting its first-pass budget.");
         engine.PlanTurn(75,moves,iterations:32,milliseconds:2500);
-        Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==4,
+        Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==4 &&
+            engine.DuelStats.FallbackMilliseconds==0,
             "The duel preset did not route to terminal search.");
         foreach (var move in moves) state.Apply(move.Id);
         Require(CastleDuelTurn.Hand(state.State)==16,"Duel plan did not reach the final-three-hand route.");
@@ -1149,6 +1160,9 @@ static class Checks
         var preset = Program.Current("strong-2p");
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
+        minimax.duelWidenMilliseconds = 0;
+        minimax.duelOrdering = null;
+        minimax.duelHeuristicLeaves = false;
         minimax.finalRoundSearch = "minimax";
         minimax.finalRoundMilliseconds = 15000;
         minimax.finalRoundIterations = 12000;

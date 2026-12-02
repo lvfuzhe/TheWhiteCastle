@@ -36,6 +36,9 @@ namespace WhiteCastle
         public int iterations, milliseconds, treeDepth, rolloutSteps;
         public int finalRoundIterations, finalRoundMilliseconds;
         public int duelSearchMilliseconds;
+        public int duelWidenMilliseconds;
+        public string duelOrdering;
+        public bool duelHeuristicLeaves;
         public string finalRoundSearch;
         public double exploration, noiseProbability, noiseAmplitude;
         public AiRoundWeights[] rounds;
@@ -87,6 +90,9 @@ namespace WhiteCastle
                 finalRoundIterations < 0 || finalRoundIterations > 20000 || finalRoundMilliseconds < 0 || finalRoundMilliseconds > 30000 ||
                 duelSearchMilliseconds < 0 || duelSearchMilliseconds > 60000 ||
                 duelSearchMilliseconds != 0 && (id != "strong-2p" || finalRoundSearch != "placement") ||
+                duelWidenMilliseconds < 0 || duelWidenMilliseconds > duelSearchMilliseconds ||
+                (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
+                duelSearchMilliseconds==0 && (duelHeuristicLeaves || !string.IsNullOrEmpty(duelOrdering)) ||
                 (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "placement" && finalRoundSearch != "exact" &&
                     finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
                 (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||

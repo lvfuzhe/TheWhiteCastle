@@ -30,12 +30,15 @@ static class Program
                     break;
                 case "match":
                 case "preset-match":
-                    Matches.Run(args);
+                    Matches.Run(args,progress:true);
                     break;
                 case "autotune":
                     return AiDiagnostics.Run(argv);
                 case "duel-data":
                     DuelTraining.Run(args);
+                    break;
+                case "duel-eval":
+                    DuelEvaluation.Run(args);
                     break;
                 case "apply":
                     string path = args.RequiredPosition("report path");
@@ -43,7 +46,7 @@ static class Program
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | duel-data | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | duel-data | duel-eval | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
@@ -131,7 +134,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             RejectArchivedField("placementPolicy");
         var preset=record.Deserialize<AiPreset>(Fields);
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
-            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds));
+            nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
+            nameof(AiPreset.duelWidenMilliseconds) or nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.
@@ -191,7 +195,7 @@ sealed class Arguments
 {
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
-    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report" };
+    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","wide-policy","hard-value" };
     public string Command { get; }
     public Arguments(string[] args)
     {

@@ -13,6 +13,7 @@ static class DuelTraining
         int pairs=args.Int("seeds",1024,1,1_000_000);
         int jobs=args.Int("jobs",4,1,64);
         int seed=args.Int("seed",27651,1,int.MaxValue);
+        bool widePolicy=args.Flag("wide-policy"), hardValue=args.Flag("hard-value");
         var directory=Path.GetFullPath(args.Text("out",Path.Combine(Program.Root,"Logs","duel-training")));
         args.Done();
         var preset=Program.Current("strong-2p");
@@ -23,7 +24,7 @@ static class DuelTraining
         var clock=Stopwatch.StartNew();
         int done=0;
         Parallel.For(0,pairs,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },
-            () => new Collector(preset), (index,_,collector) =>
+            () => new Collector(preset,widePolicy,hardValue), (index,_,collector) =>
             {
                 collector.Collect(index,seeds[index],policy[index]=new(),value[index]=new());
                 int complete=Interlocked.Increment(ref done);
@@ -56,17 +57,22 @@ static class DuelTraining
     {
         readonly CastleDuelTurn turns;
         readonly CastleDuelSearch teacher;
+        readonly CastleDuelSearch policyTeacher;
+        readonly bool hardValue;
         readonly CastleSimulation first, second, probe;
         readonly List<CastleDuelTurn.Placement> placements=new(Actions);
         readonly List<CastleMove> plan=new();
         readonly Score score=new();
         readonly double[] utilities=new double[2];
+        readonly double[] teacherValues=new double[Actions], greedyValues=new double[Actions];
         static CancellationToken Stop => Program.Stop.Token;
 
-        internal Collector(AiPreset preset)
+        internal Collector(AiPreset preset,bool widePolicy,bool hardValue)
         {
             turns=new(preset);
             teacher=new(preset);
+            if (widePolicy) policyTeacher=new(preset,preset.DuelPolicy,null,DuelOrdering.Diverse);
+            this.hardValue=hardValue;
             first=new(2,preset);
             second=new(2,preset);
             probe=new(2,preset);
@@ -84,7 +90,7 @@ static class DuelTraining
             first.State.CopyFrom(game.State);
             State fork=null;
             Play(first,second,keepPolicy:true);
-            if (group%3==0 && fork!=null)
+            if ((hardValue || group%3==0) && fork!=null)
             {
                 first.State.CopyFrom(fork);
                 Play(first,second,keepPolicy:false);
@@ -105,7 +111,7 @@ static class DuelTraining
                     if (CastleDuelTurn.AtPlacement(state))
                     {
                         turns.Rank(state,null,placements);
-                        if (keepPolicy && CastleDuelTurn.Hand(state)==11) fork=state.Copy();
+                        if (keepPolicy && CastleDuelTurn.Hand(state)==(hardValue ? 12 : 11)) fork=state.Copy();
                         if (keepPolicy) policy.Add(new Row(group,Features(current,state.active),PolicyTarget(state)));
                         move=placements[random.Next(Math.Min(placements.Count,random.Next(4)==0 ? 6 : 3))];
                     }
@@ -117,6 +123,21 @@ static class DuelTraining
 
         float[] PolicyTarget(State state)
         {
+            if (policyTeacher!=null)
+            {
+                Array.Fill(teacherValues,double.NaN);
+                if (policyTeacher.TryPlan(state,plan,Deadline(1200),Stop,anchor:false,width:6,rootWidth:Actions,
+                    referenceDepth:2,actionValues:teacherValues,greedyValues:greedyValues))
+                {
+                    double best=teacherValues.Where(double.IsFinite).Max();
+                    var labelsFromSearch=teacherValues.Select(value=>double.IsFinite(value) ?
+                        (float)Math.Exp((value-best)/.12) : -1).ToArray();
+                    float sum=labelsFromSearch.Where(value=>value>=0).Sum();
+                    for (int i=0; i<labelsFromSearch.Length; i++)
+                        if (labelsFromSearch[i]>=0) labelsFromSearch[i]/=sum;
+                    return labelsFromSearch;
+                }
+            }
             var labels=new float[Actions];
             Array.Fill(labels,-1);
             double largest=double.NegativeInfinity;
@@ -149,8 +170,15 @@ static class DuelTraining
             var state=anchor.State;
             if (!teacher.TryPlan(state,plan,Deadline(1800),Stop,anchor:false,width:4,rootWidth:4)) return;
             double result=teacher.Value;
-            if ((Math.Abs(result)<.35 || group%5==0) &&
-                teacher.TryPlan(state,plan,Deadline(4000),Stop,anchor:false,width:6,rootWidth:6)) result=teacher.Value;
+            if ((hardValue || Math.Abs(result)<.35 || group%5==0) &&
+                teacher.TryPlan(state,plan,Deadline(4000),Stop,anchor:false,width:6,rootWidth:6))
+            {
+                double broad=teacher.Value;
+                bool disputed=Math.Sign(broad)!=Math.Sign(result) || Math.Abs(broad-result)>.15;
+                result=broad;
+                if (hardValue && disputed &&
+                    teacher.TryPlan(state,plan,Deadline(5500),Stop,anchor:false,width:8,rootWidth:8)) result=teacher.Value;
+            }
             for (int seat=0; seat<2; seat++)
                 value.Add(new Row(group,Features(anchor,seat),new[] { (float)(seat==state.active ? result : -result) }));
         }

@@ -84,7 +84,10 @@ namespace WhiteCastle
             {
                 if (preset.DuelPolicy==null || preset.DuelValue==null)
                     throw new ArgumentException("Duel search requires both trained models.",nameof(preset));
-                duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,preset.DuelValue);
+                var ordering=preset.duelOrdering=="heuristic" ? DuelOrdering.Heuristic :
+                    preset.duelOrdering=="diverse" ? DuelOrdering.Diverse : DuelOrdering.Mixed;
+                duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,
+                    preset.duelHeuristicLeaves ? null : preset.DuelValue,ordering);
             }
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
@@ -128,6 +131,7 @@ namespace WhiteCastle
         internal string EndgameAlgorithm { get; private set; }
         internal int EndgameNodes { get; private set; }
         internal int EndgameDepth { get; private set; }
+        internal DuelSearchStats DuelStats { get; private set; }
         internal int TranspositionHits => search.TranspositionHits;
         internal int MaximumDepth => search.MaximumDepth;
 
@@ -156,6 +160,7 @@ namespace WhiteCastle
             EndgameAlgorithm = null;
             EndgameNodes = 0;
             EndgameDepth = 0;
+            DuelStats = null;
             CompletedIterations = 0;
             plan.Clear();
             if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation)) return;
@@ -168,6 +173,7 @@ namespace WhiteCastle
             }
 
             bool proveFourth = UsesFourthHandReview(visits,time);
+            if (proveFourth) time=Math.Min(time,30000);
             long fourthDeadline = proveFourth ? Stopwatch.GetTimestamp() + (long)(time*(Stopwatch.Frequency/1000.0)) : 0;
             int mctsTime = proveFourth ? Math.Min(FourthHandMctsMilliseconds,time/2) : time;
             PlanMctsTurn(seed,plan,cancellation,visits,mctsTime);
@@ -195,13 +201,26 @@ namespace WhiteCastle
             int hand=CastleDuelTurn.Hand(state);
             int width=hand<=9 ? 3 : hand<=11 ? 4 : 5;
             int rootWidth=hand<=9 ? 6 : 8;
-            long deadline=Stopwatch.GetTimestamp()+(long)(Stopwatch.Frequency*(time/1000.0));
-            PlanMctsTurn(seed,plan,cancellation,visits,Math.Min(3000,Math.Max(1,time/8)));
-            if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth))
+            long start=Stopwatch.GetTimestamp();
+            long deadline=start+(long)(Stopwatch.Frequency*(time/1000.0));
+            long softStop=preset.duelWidenMilliseconds==0 ? deadline :
+                start+(long)(Stopwatch.Frequency*(Math.Min(time,preset.duelWidenMilliseconds)/1000.0));
+            int fallbackBudget=Math.Min(3000,Math.Max(1,time/8));
+            long firstStop=deadline-(long)(Stopwatch.Frequency*(fallbackBudget/1000.0));
+            double fallback=0;
+            if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth,softStop,firstStop:firstStop))
                 EndgameAlgorithm=anchor ? "duel-anchor" : "duel-terminal";
-            else EndgameAlgorithm="duel-mcts";
+            else
+            {
+                long fallbackStart=Stopwatch.GetTimestamp();
+                int remaining=Math.Max(1,(int)(time-CastleDuelSearch.Elapsed(start)));
+                PlanMctsTurn(seed,plan,cancellation,visits,Math.Min(fallbackBudget,remaining));
+                fallback=CastleDuelSearch.Elapsed(fallbackStart);
+                EndgameAlgorithm="duel-mcts";
+            }
             EndgameNodes=duelSearch.Nodes;
             EndgameDepth=duelSearch.CompletedDepth;
+            DuelStats=duelSearch.Stats(fallback);
         }
 
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)

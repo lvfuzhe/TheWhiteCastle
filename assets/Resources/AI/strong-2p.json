@@ -4,6 +4,7 @@
   "iterations": 3200,
   "milliseconds": 30000,
   "duelSearchMilliseconds": 60000,
+  "duelOrdering": "diverse",
   "finalRoundSearch": "placement",
   "treeDepth": 26,
   "rolloutSteps": 32,

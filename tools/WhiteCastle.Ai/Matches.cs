@@ -7,7 +7,7 @@ namespace WhiteCastle.AiTools;
 sealed record Budget(int? Iterations,int? Milliseconds);
 sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
 sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false,
-    string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0);
+    string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0,DuelSearchStats Duel=null);
 sealed record GameResult(int[] Scores,int[] Order,int[] Ranking,Turn[] Turns);
 sealed record PairResult(MatchPlan Plan,GameResult Original,GameResult Swapped)
 {
@@ -80,7 +80,7 @@ static class Matches
         return new Comparison(nameA,nameB,a,b,other,budget,pairs,Summarize(pairs));
     }
 
-    static GameResult Play(MatchPlan plan,AiPreset[] presets,Budget budget,Action reportProgress)
+    internal static GameResult Play(MatchPlan plan,AiPreset[] presets,Budget budget,Action reportProgress)
     {
         var game=Rules.NewGame(plan.Players,plan.Seed);
         var engines=presets.Select(preset=>new CastleSearch(preset,plan.Players)).ToArray();
@@ -106,7 +106,8 @@ static class Matches
                 Program.Stop.Token.ThrowIfCancellationRequested();
                 if (seat!=game.State.active) throw new InvalidOperationException("Plan crossed into another seat's turn.");
                 turns.Add(new Turn(seat,moves[i].Id,elapsed,iterations,i>0,
-                    i==0 ? search.EndgameAlgorithm : null,i==0 ? search.EndgameNodes : 0,i==0 ? search.EndgameDepth : 0));
+                    i==0 ? search.EndgameAlgorithm : null,i==0 ? search.EndgameNodes : 0,i==0 ? search.EndgameDepth : 0,
+                    i==0 ? search.DuelStats : null));
                 game.Apply(moves[i].Id);
                 elapsed=0;
                 iterations=0;
@@ -198,7 +199,7 @@ static class Matches
             _=>throw new ArgumentException("--players 2|3|4|multi|all") };
         int pairs=args.Int("pairs",4,1,10000), seed=args.Int("seed",46271,1,int.MaxValue);
         int jobs=args.Int("jobs",1,1,64);
-        int iterations=args.Int("iterations",-1,0,20000), ms=args.Int("milliseconds",-1,0,30000);
+        int iterations=args.Int("iterations",-1,0,20000), ms=args.Int("milliseconds",-1,0,60000);
         bool live=args.Text("budget","fixed") switch { "live"=>true, "fixed"=>false, _=>throw new ArgumentException("--budget fixed|live") };
         var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms);
         var refs=args.Many("preset");

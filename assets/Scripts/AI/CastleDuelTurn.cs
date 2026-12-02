@@ -4,6 +4,8 @@ using System.Threading;
 
 namespace WhiteCastle
 {
+    internal enum DuelOrdering { Mixed, Heuristic, Diverse }
+
     internal sealed class CastleDuelTurn
     {
         internal readonly struct Placement
@@ -31,19 +33,25 @@ namespace WhiteCastle
         internal static int Hand(State state) => 6*(state.round-1)+state.turn+1;
         internal static bool AtValueBoundary(State state) => state.round==3 && state.turn==0 && AtPlacement(state);
 
-        internal void Rank(State state,CastleDuelModel policy,List<Placement> placements)
+        internal void Rank(State state,CastleDuelModel policy,List<Placement> placements,
+            DuelOrdering ordering=DuelOrdering.Mixed)
         {
             placements.Clear();
             scratch.State.CopyFrom(state);
-            if (policy!=null)
+            if (policy!=null || ordering==DuelOrdering.Heuristic)
             {
-                CastleDuelFeatures.Write(scratch,state.active,features,score);
-                policy.Predict(features,activations,logits);
+                if (ordering!=DuelOrdering.Heuristic)
+                {
+                    CastleDuelFeatures.Write(scratch,state.active,features,score);
+                    policy.Predict(features,activations,logits);
+                }
                 int currentCoins=state.players[state.active].Get(Resource.Coin);
                 int availableSeals=state.players[state.active].Get(Resource.Seal);
                 var stock=scratch.State.players[state.active].resources;
                 for (int i=0; i<availableSeals; i++) scratch.Apply(CoinTrade);
                 int count=scratch.WriteMoves(moves);
+                int heuristicIndex=-1;
+                double bestHeuristic=double.NegativeInfinity;
                 for (int i=0; i<count; i++)
                 {
                     var move=moves[i];
@@ -51,11 +59,26 @@ namespace WhiteCastle
                     int coins=Math.Max(0,-scratch.PlacementDifference(move)-currentCoins);
                     stock[(int)Resource.Coin]=currentCoins+coins;
                     stock[(int)Resource.Seal]=availableSeals-coins;
-                    // Keep the prior responsive to concrete payments and board rewards.
-                    double rank=logits[move.ActionIndex]+.4*scratch.PlacementValue(move)-.5*coins;
+                    double heuristic=.4*scratch.PlacementValue(move)-.5*coins;
+                    double rank=ordering==DuelOrdering.Heuristic ? heuristic : logits[move.ActionIndex]+heuristic;
+                    if (heuristic>bestHeuristic || heuristic==bestHeuristic && move.ActionIndex<heuristicIndex)
+                    {
+                        bestHeuristic=heuristic;
+                        heuristicIndex=move.ActionIndex;
+                    }
                     placements.Add(new Placement(move,coins,rank));
                 }
                 placements.Sort(ByRank);
+                if (ordering==DuelOrdering.Diverse && placements.Count>2)
+                {
+                    int alternative=placements.FindIndex(move=>move.Move.ActionIndex==heuristicIndex);
+                    if (alternative>1)
+                    {
+                        var reserved=placements[alternative];
+                        placements.RemoveAt(alternative);
+                        placements.Insert(1,reserved);
+                    }
+                }
                 return;
             }
             ulong seen=0;
