@@ -113,7 +113,7 @@ namespace WhiteCastle
 
         // The second line changes at most one choice before continuing greedily.
         internal bool Settle(State state,Placement placement,CastleSimulation destination,bool alternate,
-            List<CastleMove> plan,CancellationToken cancellation)
+            List<CastleMove> plan,CancellationToken cancellation,bool detectAlternative=true)
         {
             destination.State.CopyFrom(state);
             plan?.Clear();
@@ -135,7 +135,7 @@ namespace WhiteCastle
                     bestRank=rank;
                     best=move;
                 }
-                if (alternate ? !changed : !hasAlternative)
+                if (alternate ? !changed : detectAlternative && !hasAlternative)
                 {
                     double nextRank=double.NegativeInfinity;
                     var option=best;

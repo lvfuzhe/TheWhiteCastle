@@ -112,6 +112,7 @@ static class DuelEvaluation
         baseline.duelSearchMilliseconds=baseline.duelWidenMilliseconds=0;
         baseline.duelOrdering=null;
         baseline.duelHeuristicLeaves=false;
+        baseline.duelSelfishPrior=false;
         var samples=new Sample[count][];
         Parallel.For(0,count,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },index=>
         {

@@ -135,7 +135,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         var preset=record.Deserialize<AiPreset>(Fields);
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
-            nameof(AiPreset.duelWidenMilliseconds) or nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves));
+            nameof(AiPreset.duelWidenMilliseconds) or nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or
+            nameof(AiPreset.duelSelfishPrior));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.

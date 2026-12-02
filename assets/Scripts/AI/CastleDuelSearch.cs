@@ -7,8 +7,8 @@ namespace WhiteCastle
 {
     internal sealed class DuelSearchStats
     {
-        public double FirstMilliseconds, FallbackMilliseconds;
-        public int FirstAction, Passes, RootWidth, ReplyWidth, Changes, CacheHits, Leaves, Settlements;
+        public double FirstMilliseconds, FallbackMilliseconds, PriorMilliseconds;
+        public int FirstAction, Passes, RootWidth, ReplyWidth, Changes, CacheHits, Leaves, Settlements, PriorNodes, PriorCandidates;
     }
 
     internal sealed class CastleDuelSearch
@@ -41,6 +41,7 @@ namespace WhiteCastle
         int firstAction, passes, lastRootWidth, lastReplyWidth, changes, cacheHits, leaves, settlements, referenceHand;
         double firstMilliseconds;
         double[] referenceValues, referenceGreedy;
+        IReadOnlyList<CastleDuelTurn.Placement> rootPrior;
         long deadline;
         CancellationToken cancellation;
         bool useValue;
@@ -61,7 +62,8 @@ namespace WhiteCastle
 
         internal bool TryPlan(State state,List<CastleMove> plan,long stop,CancellationToken token,
             bool anchor,int width,int rootWidth,long softStop=long.MaxValue,int referenceDepth=0,
-            double[] actionValues=null,double[] greedyValues=null,long firstStop=long.MaxValue)
+            double[] actionValues=null,double[] greedyValues=null,long firstStop=long.MaxValue,
+            IReadOnlyList<CastleDuelTurn.Placement> prior=null)
         {
             long start=Stopwatch.GetTimestamp();
             seat=state.active;
@@ -75,6 +77,7 @@ namespace WhiteCastle
             referenceHand=referenceDepth==0 ? 0 : CastleDuelTurn.Hand(state)+referenceDepth;
             referenceValues=actionValues;
             referenceGreedy=greedyValues;
+            rootPrior=prior;
             cache.Clear();
             boundaryValues.Clear();
             var root=At(0);
@@ -91,7 +94,7 @@ namespace WhiteCastle
                     Solve(rootWidth,default);
                     return true;
                 }
-                Solve(width,default);
+                Solve(Math.Min(width,rootWidth),default);
                 deadline=Math.Min(stop,softStop);
                 if (rootWidth>width && CastleDuelTurn.AtPlacement(state))
                     Solve(rootWidth,plan.Find(move=>move.Is("place")));
@@ -105,7 +108,7 @@ namespace WhiteCastle
                 return true;
             }
             catch (SearchLimit) { return CompletedDepth!=0; }
-            finally { cache.Clear(); boundaryValues.Clear(); referenceValues=referenceGreedy=null; }
+            finally { cache.Clear(); boundaryValues.Clear(); referenceValues=referenceGreedy=null; rootPrior=null; }
 
             void Solve(int limit,CastleMove preferred)
             {
@@ -188,7 +191,12 @@ namespace WhiteCastle
             }
 
             bool placement=CastleDuelTurn.AtPlacement(state);
-            if (placement) turns.Rank(state,policy,level.Moves,ordering);
+            if (index==0 && rootPrior!=null)
+            {
+                level.Moves.Clear();
+                level.Moves.AddRange(rootPrior);
+            }
+            else if (placement) turns.Rank(state,policy,level.Moves,ordering);
             else
             {
                 level.Moves.Clear();

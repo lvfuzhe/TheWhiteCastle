@@ -65,6 +65,8 @@ namespace WhiteCastle
         readonly CastleTurnReview turnReview;
         readonly CastleEndgameSearch endgame;
         readonly CastleDuelSearch duelSearch;
+        readonly CastleDuelPrior duelPrior;
+        readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(5);
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
@@ -88,6 +90,7 @@ namespace WhiteCastle
                     preset.duelOrdering=="diverse" ? DuelOrdering.Diverse : DuelOrdering.Mixed;
                 duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,
                     preset.duelHeuristicLeaves ? null : preset.DuelValue,ordering);
+                if (preset.duelSelfishPrior) duelPrior=new CastleDuelPrior(this.preset);
             }
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
@@ -191,8 +194,11 @@ namespace WhiteCastle
             var state=snapshot.State;
             return duelSearch!=null && (!milliseconds.HasValue || milliseconds.Value>0) &&
                 (CastleDuelTurn.AtPlacement(state) && CastleDuelTurn.Hand(state)<=15 ||
-                    state.phase==Phase.RoundEnd && !snapshot.IsChance);
+                    state.phase==Phase.RoundEnd && !snapshot.IsChance || UsesSelfishPriorPhase(state));
         }
+
+        bool UsesSelfishPriorPhase(State state) => duelPrior!=null && state.round==3 && state.turn<=3 &&
+            state.phase==Phase.Playing && !snapshot.IsChance;
 
         void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
         {
@@ -207,8 +213,24 @@ namespace WhiteCastle
                 start+(long)(Stopwatch.Frequency*(Math.Min(time,preset.duelWidenMilliseconds)/1000.0));
             int fallbackBudget=Math.Min(3000,Math.Max(1,time/8));
             long firstStop=deadline-(long)(Stopwatch.Frequency*(fallbackBudget/1000.0));
+            List<CastleDuelTurn.Placement> prior=null;
+            double priorMilliseconds=0;
+            int priorNodes=0;
+            if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
+            {
+                int allowance=hand==13 ? 30000 : hand==14 ? 12000 : 4000;
+                int priorBudget=Math.Min(allowance,time/2);
+                long priorStop=start+(long)(Stopwatch.Frequency*(priorBudget/1000.0));
+                if (duelPrior.TryRank(state,duelCandidates,priorStop,cancellation))
+                {
+                    prior=duelCandidates;
+                    rootWidth=prior.Count;
+                }
+                priorMilliseconds=CastleDuelSearch.Elapsed(start);
+                priorNodes=duelPrior.Nodes;
+            }
             double fallback=0;
-            if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth,softStop,firstStop:firstStop))
+            if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth,softStop,firstStop:firstStop,prior:prior))
                 EndgameAlgorithm=anchor ? "duel-anchor" : "duel-terminal";
             else
             {
@@ -221,6 +243,10 @@ namespace WhiteCastle
             EndgameNodes=duelSearch.Nodes;
             EndgameDepth=duelSearch.CompletedDepth;
             DuelStats=duelSearch.Stats(fallback);
+            DuelStats.PriorMilliseconds=priorMilliseconds;
+            DuelStats.PriorNodes=priorNodes;
+            DuelStats.PriorCandidates=prior?.Count ?? 0;
+            if (DuelStats.Passes>0) DuelStats.FirstMilliseconds+=priorMilliseconds;
         }
 
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)

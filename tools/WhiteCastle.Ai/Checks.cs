@@ -209,7 +209,28 @@ static class Checks
             engine.DuelStats.FallbackMilliseconds==0,
             "The duel preset did not route to terminal search.");
         foreach (var move in moves) state.Apply(move.Id);
-        Require(CastleDuelTurn.Hand(state.State)==16,"Duel plan did not reach the final-three-hand route.");
+        Require(CastleDuelTurn.Hand(state.State)==16,"Duel plan did not reach the next hand.");
+        if (preset.duelSelfishPrior)
+        {
+            var prior=new CastleDuelPrior(preset);
+            Require(prior.TryRank(state.State,placements,long.MaxValue,default) &&
+                placements.Count==5 && placements.Select(move=>move.Move.ActionIndex).Distinct().Count()==5,
+                "Selfish search did not rank five distinct endgame candidates.");
+            var shortlist=placements.Select(move=>move.Move.Id).ToArray();
+            Require(!prior.TryRank(state.State,placements,0,default) && placements.Count==0,
+                "An expired selfish search returned a partial shortlist.");
+            engine.Capture(state.State);
+            engine.PlanTurn(75,moves,iterations:32,milliseconds:12000);
+            Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3 &&
+                engine.DuelStats.PriorCandidates==5 && engine.DuelStats.RootWidth==5 &&
+                shortlist.Contains(moves.Find(move=>move.Is("place")).Id),
+                "The 16th hand did not use terminal alpha-beta over the selfish shortlist.");
+            foreach (var move in moves) state.Apply(move.Id);
+            engine.Capture(state.State);
+            engine.PlanTurn(75,moves,iterations:32,milliseconds:3000);
+            Require(engine.EndgameAlgorithm=="placement-minimax" && engine.DuelStats==null,
+                "The selfish shortlist leaked into exact endgame search.");
+        }
         Console.WriteLine("PASS duel models: legal settlement, value boundary, terminal search and live routing.");
     }
 
@@ -1158,6 +1179,7 @@ static class Checks
             rules.Apply(rules.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
         var root = rules.State.Copy();
         var preset = Program.Current("strong-2p");
+        preset.duelSelfishPrior = false;
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
         minimax.duelWidenMilliseconds = 0;
