@@ -197,7 +197,7 @@ namespace WhiteCastle
                     state.phase==Phase.RoundEnd && !snapshot.IsChance || UsesSelfishPriorPhase(state));
         }
 
-        bool UsesSelfishPriorPhase(State state) => duelPrior!=null && state.round>=2 && state.turn<4 &&
+        bool UsesSelfishPriorPhase(State state) => duelPrior!=null && state.round>=2 && !CanProveEndgame(state) &&
             state.phase==Phase.Playing && !snapshot.IsChance;
 
         void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
@@ -311,7 +311,8 @@ namespace WhiteCastle
                 (preset.finalRoundSearch == "minimax" || CanProveEndgame(state));
         }
 
-        static bool CanProveEndgame(State state) => state.turn >= 2*state.players.Length;
+        static bool CanProveEndgame(State state) =>
+            state.turn >= (state.round == 2 ? 3*state.players.Length-1 : 2*state.players.Length);
 
         bool TryPlanEndgame(List<CastleMove> plan, int visits, ref int time, CancellationToken cancellation)
         {

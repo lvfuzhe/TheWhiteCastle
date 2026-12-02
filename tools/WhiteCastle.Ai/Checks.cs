@@ -199,7 +199,7 @@ static class Checks
                     runs.Stats().Passes==1 && runs.Stats().RootWidth==1 && runs.Stats().FirstAction>=0,
                     "Soft stop did not retain the first completed duel pass.");
             }
-            if (target==7 || target==10)
+            if (target==7 || target==10 || target==11)
             {
                 engine.Capture(state.State);
                 engine.PlanTurn(75,moves,milliseconds:12000);
@@ -217,26 +217,17 @@ static class Checks
                     {
                         Require(stats.PriorCandidates>0 && stats.PriorCandidates<=5 && stats.RootWidth==stats.PriorCandidates,
                             "The boundary alpha-beta pass did not search the complete root shortlist.");
-                        if (target==10) CheckDuelBoundaryPrior(preset,state.State,moves,stats.PriorScoredRoots);
+                        if (target>=10) CheckDuelBoundaryPrior(preset,state.State,moves,stats.PriorScoredRoots);
                     }
                 }
             }
-            if (target==11 || target==12)
+            if (target==12)
             {
                 round.Rank(state.State,preset.DuelPolicy,placements);
                 round.Settle(state.State,placements[0],simulation,false,moves,default);
                 var placed=new Rules(state.State.Copy());
                 foreach (var move in moves.TakeWhile(move=>!move.Is("confirm"))) placed.Apply(move.Id);
-                if (target==11)
-                {
-                    foreach (var player in placed.State.players) Array.Clear(player.resources);
-                    engine.Capture(placed.State);
-                    engine.PlanTurn(75,moves,milliseconds:1);
-                    Require(engine.EndgameAlgorithm=="duel-anchor-exact" && engine.EndgameDepth==2 &&
-                        engine.EndgameNodes>1 && engine.DuelStats==null && moves.Count==1 && moves[0].Is("confirm"),
-                        "The eleventh hand did not directly solve both remaining placements to the model boundary.");
-                }
-                else CheckDuelBoundaryProof(preset,placed.State);
+                CheckDuelBoundaryProof(preset,placed.State);
             }
         }
         var withoutPrior=preset.Copy();
@@ -297,7 +288,7 @@ static class Checks
             prior.ScoredRoots==scoredRoots && shortlist.Count==5 &&
             shortlist.Select(move=>move.Move.ActionIndex).Distinct().Count()==5 &&
             shortlist.Any(move=>move.Move.Equals(plan.Find(action=>action.Is("place")))),
-            "The tenth hand did not choose from the model's five highest-ranked root placements.");
+            "The midgame hand did not choose from the model's five highest-ranked root placements.");
 
         var zeroModel=new CastleDuelModel
         {
