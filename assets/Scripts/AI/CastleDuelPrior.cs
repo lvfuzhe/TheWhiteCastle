@@ -51,11 +51,10 @@ namespace WhiteCastle
             deadline=stop;
             cancellation=token;
             boundaryValue=valueAtBoundary;
-            var root=At(0);
-            root.Moves.Clear();
             try
             {
                 CheckBudget();
+                var root=At(0);
                 turns.Rank(state,null,root.Moves,DuelOrdering.Heuristic);
                 var next=At(1).Position;
                 (CastleDuelTurn.Placement Move,double Value) best=default;
@@ -72,20 +71,12 @@ namespace WhiteCastle
                     }
                     ranking.Add(result);
                 }
-            }
-            catch (SearchLimit) { if (valueAtBoundary==null) return false; }
-            finally { cache.Clear(); boundaryValue=null; }
-
-            if (ranking.Count>0)
-            {
                 ranking.Sort(Compare);
                 for (int i=0; i<Math.Min(CandidateCount,ranking.Count); i++) candidates.Add(ranking[i].Move);
+                return candidates.Count>0;
             }
-            else if (valueAtBoundary!=null)
-            {
-                for (int i=0; i<Math.Min(CandidateCount,root.Moves.Count); i++) candidates.Add(root.Moves[i]);
-            }
-            return candidates.Count>0;
+            catch (SearchLimit) { return false; }
+            finally { cache.Clear(); boundaryValue=null; }
         }
 
         static int Compare((CastleDuelTurn.Placement Move,double Value) left,(CastleDuelTurn.Placement Move,double Value) right)
@@ -123,11 +114,7 @@ namespace WhiteCastle
                     else
                     {
                         best=double.NegativeInfinity;
-                        foreach (var move in level.Moves)
-                        {
-                            best=Math.Max(best,After(state,move,next,index+1));
-                            if (boundaryValue!=null && best>=1) break;
-                        }
+                        foreach (var move in level.Moves) best=Math.Max(best,After(state,move,next,index+1));
                     }
                 }
             }

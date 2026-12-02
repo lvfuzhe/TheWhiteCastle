@@ -166,7 +166,7 @@ static class Checks
         var simulation=new CastleSimulation(2,preset);
         var moves=new List<CastleMove>();
         var engine=new CastleSearch(preset,2);
-        foreach (int target in new[]{6,7,10,12,15})
+        foreach (int target in new[]{6,7,10,11,12,15})
         {
             while (!CastleDuelTurn.AtPlacement(state.State) || CastleDuelTurn.Hand(state.State)<target)
             {
@@ -203,23 +203,40 @@ static class Checks
             {
                 engine.Capture(state.State);
                 engine.PlanTurn(75,moves,milliseconds:12000);
-                Require(engine.EndgameAlgorithm=="duel-anchor" && engine.EndgameDepth==13-target &&
-                    engine.DuelStats.ProofNodes==0,"The midgame hand did not use the third-round value boundary.");
-                if (preset.duelSelfishPrior)
+                var stats=engine.DuelStats;
+                if (target==7 && preset.duelSelfishPrior && engine.EndgameAlgorithm=="duel-prior")
                 {
-                    Require(engine.DuelStats.PriorCandidates>0 && engine.DuelStats.PriorCandidates<=5 &&
-                        engine.DuelStats.RootWidth==engine.DuelStats.PriorCandidates,
-                        "The boundary alpha-beta pass did not search the complete root shortlist.");
-                    if (target==10) CheckDuelBoundaryPrior(preset,state.State,moves,engine.DuelStats.PriorScoredRoots);
+                    Require(stats.Passes==0 && stats.PriorScoredRoots>0 && moves[^1].Is("confirm"),
+                        "A timed-out midgame shortlist did not retain its highest fully scored plan.");
+                }
+                else
+                {
+                    Require(engine.EndgameAlgorithm=="duel-anchor" && engine.EndgameDepth==13-target && stats.ReplyWidth==5,
+                        "The midgame hand did not use the late-search reply width and the third-round value boundary.");
+                    if (preset.duelSelfishPrior)
+                    {
+                        Require(stats.PriorCandidates>0 && stats.PriorCandidates<=5 && stats.RootWidth==stats.PriorCandidates,
+                            "The boundary alpha-beta pass did not search the complete root shortlist.");
+                        if (target==10) CheckDuelBoundaryPrior(preset,state.State,moves,stats.PriorScoredRoots);
+                    }
                 }
             }
-            if (target==12)
+            if (target==11 || target==12)
             {
                 round.Rank(state.State,preset.DuelPolicy,placements);
                 round.Settle(state.State,placements[0],simulation,false,moves,default);
                 var placed=new Rules(state.State.Copy());
                 foreach (var move in moves.TakeWhile(move=>!move.Is("confirm"))) placed.Apply(move.Id);
-                CheckDuelBoundaryProof(preset,placed.State);
+                if (target==11)
+                {
+                    foreach (var player in placed.State.players) Array.Clear(player.resources);
+                    engine.Capture(placed.State);
+                    engine.PlanTurn(75,moves,milliseconds:1);
+                    Require(engine.EndgameAlgorithm=="duel-anchor-exact" && engine.EndgameDepth==2 &&
+                        engine.EndgameNodes>1 && engine.DuelStats==null && moves.Count==1 && moves[0].Is("confirm"),
+                        "The eleventh hand did not directly solve both remaining placements to the model boundary.");
+                }
+                else CheckDuelBoundaryProof(preset,placed.State);
             }
         }
         var withoutPrior=preset.Copy();
@@ -258,7 +275,7 @@ static class Checks
             engine.Capture(state.State);
             engine.PlanTurn(75,moves,iterations:32,milliseconds:12000);
             Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3 &&
-                engine.DuelStats.PriorCandidates==5 && engine.DuelStats.RootWidth==5 &&
+                engine.DuelStats.PriorCandidates==5 && engine.DuelStats.RootWidth==5 && engine.DuelStats.ReplyWidth==5 &&
                 shortlist.Contains(moves.Find(move=>move.Is("place")).Id),
                 "The 16th hand did not use terminal alpha-beta over the selfish shortlist.");
             foreach (var move in moves) state.Apply(move.Id);
@@ -338,17 +355,14 @@ static class Checks
         var engine=new CastleSearch(config,2);
         var plan=new List<CastleMove>();
         engine.Capture(placed);
-        engine.PlanTurn(75,plan,milliseconds:2000);
+        engine.PlanTurn(75,plan,milliseconds:1);
         Require(engine.EndgameAlgorithm=="duel-anchor-exact" && engine.EndgameDepth==1 &&
-            engine.DuelStats.ProofNodes>0 && plan.Count==1 && plan[0].Is("confirm"),
-            "The twelfth hand did not prove a plan through the third-round boundary.");
-
-        var proof=new CastleEndgameSearch(config);
-        var fallback=plan.ToArray();
-        Require(!proof.TryPlanToValueBoundary(placed,plan,new CastleDuelValue(model),0,default) &&
-            plan.SequenceEqual(fallback),"An expired proof replaced a completed boundary plan.");
+            engine.EndgameNodes>0 && engine.DuelStats==null && plan.Count==1 && plan[0].Is("confirm"),
+            "The twelfth hand did not directly solve through the third-round boundary.");
+        Require(engine.TryFindMove(75,out var first,milliseconds:0) && first.Equals(plan[0]) &&
+            engine.EndgameAlgorithm=="duel-anchor-exact","Single-move requests bypassed the exact boundary solve.");
         engine.Capture(gardener.State);
-        engine.PlanTurn(75,plan,milliseconds:2000);
+        engine.PlanTurn(75,plan,milliseconds:1);
         Require(engine.EndgameAlgorithm=="duel-anchor-exact" && engine.EndgameDepth==0 && plan[^1].Is("confirm"),
             "The second-round gardener decision did not use the boundary proof.");
         foreach (var move in plan) gardener.Apply(move.Id);

@@ -16,7 +16,6 @@ namespace WhiteCastle
         readonly CastlePositionKeys keys = new CastlePositionKeys();
         readonly AiPreset preset;
         readonly Level planLevel;
-        readonly List<CastleMove> proofPlan = new List<CastleMove>();
         readonly Score own = new Score(), other = new Score();
         int seat, nodeLimit;
         long deadline;
@@ -73,22 +72,16 @@ namespace WhiteCastle
             return levels[index];
         }
 
-        internal bool TryPlanToValueBoundary(State state, List<CastleMove> plan, CastleDuelValue value,
-            long stop, CancellationToken token)
+        internal void PlanToValueBoundary(State state, List<CastleMove> plan, CastleDuelValue value,
+            CancellationToken token)
         {
             boundaryValue = value;
             try
             {
-                if (!TryPlan(state,proofPlan,true,int.MaxValue,stop,token)) return false;
-                plan.Clear();
-                plan.AddRange(proofPlan);
-                return true;
+                if (!TryPlan(state,plan,true,int.MaxValue,long.MaxValue,token))
+                    throw new InvalidOperationException("Could not complete the exact third-round boundary plan.");
             }
-            finally
-            {
-                boundaryValue = null;
-                proofPlan.Clear();
-            }
+            finally { boundaryValue = null; }
         }
 
         internal bool TryPlan(State state, List<CastleMove> plan, bool exact, int limit, long stop, CancellationToken token)
@@ -193,7 +186,7 @@ namespace WhiteCastle
                 }
                 if (maximize) alpha = Math.Max(alpha,best);
                 else beta = Math.Min(beta,best);
-                if (alpha >= beta) break;
+                if (alpha >= beta || boundaryValue != null && best == (maximize ? 1 : -1)) break;
             }
             var entry = new Entry(best,best <= lower ? Bound.Upper : best >= upper ? Bound.Lower : Bound.Exact,bestMove);
             if (depth == Exact) exactTable[CacheSlot(key)] = (key,entry);
