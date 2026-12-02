@@ -66,7 +66,7 @@ namespace WhiteCastle
         readonly CastleEndgameSearch endgame;
         readonly CastleDuelSearch duelSearch;
         readonly CastleDuelPrior duelPrior;
-        readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(5);
+        readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(CastleDuelPrior.CandidateCount);
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
@@ -206,6 +206,7 @@ namespace WhiteCastle
             var state=snapshot.State;
             bool anchor=state.round<State.RoundCount;
             int hand=CastleDuelTurn.Hand(state);
+            bool boundaryPrior=duelPrior!=null && state.round==2 && hand<=10;
             bool proveBoundary=state.round==2 && hand>=11;
             int width=hand<=9 ? 3 : hand<=11 ? 4 : 5;
             int rootWidth=hand<=9 ? 6 : 8;
@@ -219,10 +220,18 @@ namespace WhiteCastle
                 softStop=Math.Min(softStop,start+(long)(Stopwatch.Frequency*(fallbackBudget/1000.0)));
             List<CastleDuelTurn.Placement> prior=null;
             double priorMilliseconds=0;
-            int priorNodes=0;
-            if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
+            int priorNodes=0, priorScoredRoots=0;
+            if ((boundaryPrior || UsesSelfishPriorPhase(state)) && CastleDuelTurn.AtPlacement(state))
             {
-                if (duelPrior.TryRank(state,duelCandidates,plan,deadline,cancellation))
+                long priorStop=deadline;
+                if (boundaryPrior)
+                {
+                    int replyBudget=Math.Min(15000,Math.Max(1,time/2));
+                    priorStop-= (long)(Stopwatch.Frequency*(replyBudget/1000.0));
+                    rootWidth=CastleDuelPrior.CandidateCount;
+                }
+                if (duelPrior.TryRank(state,duelCandidates,plan,priorStop,cancellation,
+                    boundaryPrior ? duelSearch.BoundaryValue : null))
                 {
                     prior=duelCandidates;
                     rootWidth=prior.Count;
@@ -230,6 +239,7 @@ namespace WhiteCastle
                 if (plan.Count>0) firstStop=deadline;
                 priorMilliseconds=CastleDuelSearch.Elapsed(start);
                 priorNodes=duelPrior.Nodes;
+                priorScoredRoots=duelPrior.ScoredRoots;
             }
             double fallback=0;
             if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth,softStop,firstStop:firstStop,prior:prior))
@@ -249,6 +259,7 @@ namespace WhiteCastle
             DuelStats.PriorMilliseconds=priorMilliseconds;
             DuelStats.PriorNodes=priorNodes;
             DuelStats.PriorCandidates=prior?.Count ?? 0;
+            DuelStats.PriorScoredRoots=priorScoredRoots;
             if (DuelStats.Passes>0) DuelStats.FirstMilliseconds+=priorMilliseconds;
             if (proveBoundary && DuelStats.Passes>0 && Stopwatch.GetTimestamp()<deadline)
             {

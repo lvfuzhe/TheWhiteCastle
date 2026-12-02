@@ -9,7 +9,7 @@ namespace WhiteCastle
     {
         public double FirstMilliseconds, FallbackMilliseconds, PriorMilliseconds, ProofMilliseconds;
         public int FirstAction, Passes, RootWidth, ReplyWidth, Changes, CacheHits, Leaves, Settlements, PriorNodes, PriorCandidates;
-        public int ProofNodes;
+        public int ProofNodes, PriorScoredRoots;
     }
 
     internal sealed class CastleDuelSearch
@@ -95,9 +95,10 @@ namespace WhiteCastle
                     Solve(rootWidth,default);
                     return true;
                 }
-                Solve(Math.Min(width,rootWidth),default);
+                int firstRootWidth=anchor && prior!=null ? rootWidth : Math.Min(width,rootWidth);
+                Solve(firstRootWidth,default);
                 deadline=Math.Min(stop,softStop);
-                if (rootWidth>width && CastleDuelTurn.AtPlacement(state))
+                if (rootWidth>firstRootWidth && CastleDuelTurn.AtPlacement(state))
                     Solve(rootWidth,plan.Find(move=>move.Is("place")));
                 if (startNarrow)
                 {

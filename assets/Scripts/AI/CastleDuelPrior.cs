@@ -7,7 +7,8 @@ namespace WhiteCastle
 {
     internal sealed class CastleDuelPrior
     {
-        const int CandidateCount=5, CacheLimit=32768;
+        internal const int CandidateCount=5;
+        const int CacheLimit=32768;
         sealed class SearchLimit : Exception { }
 
         sealed class Level
@@ -20,12 +21,13 @@ namespace WhiteCastle
         readonly AiPreset preset;
         readonly CastleDuelTurn turns;
         readonly CastlePositionKeys keys=new CastlePositionKeys();
-        readonly Dictionary<CastlePosition,int> cache=new Dictionary<CastlePosition,int>();
+        readonly Dictionary<CastlePosition,double> cache=new Dictionary<CastlePosition,double>();
         readonly List<Level> levels=new List<Level>();
-        readonly List<(CastleDuelTurn.Placement Move,int Points)> ranking=new List<(CastleDuelTurn.Placement,int)>(66);
+        readonly List<(CastleDuelTurn.Placement Move,double Value)> ranking=new List<(CastleDuelTurn.Placement,double)>(66);
         readonly List<CastleMove> rootPlan=new List<CastleMove>();
         readonly Score score=new Score();
         CancellationToken cancellation;
+        CastleDuelValue boundaryValue;
         long deadline;
         int seat;
 
@@ -36,9 +38,10 @@ namespace WhiteCastle
         }
 
         internal int Nodes { get; private set; }
+        internal int ScoredRoots => ranking.Count;
 
         internal bool TryRank(State state,List<CastleDuelTurn.Placement> candidates,List<CastleMove> bestPlan,
-            long stop,CancellationToken token)
+            long stop,CancellationToken token,CastleDuelValue valueAtBoundary=null)
         {
             candidates.Clear();
             bestPlan.Clear();
@@ -47,18 +50,20 @@ namespace WhiteCastle
             seat=state.active;
             deadline=stop;
             cancellation=token;
+            boundaryValue=valueAtBoundary;
+            var root=At(0);
+            root.Moves.Clear();
             try
             {
                 CheckBudget();
-                var root=At(0);
                 turns.Rank(state,null,root.Moves,DuelOrdering.Heuristic);
                 var next=At(1).Position;
-                (CastleDuelTurn.Placement Move,int Points) best=default;
+                (CastleDuelTurn.Placement Move,double Value) best=default;
                 foreach (var move in root.Moves)
                 {
                     CheckBudget();
                     turns.Settle(state,move,next,false,rootPlan,cancellation,detectAlternative:false);
-                    var result=(Move:move,Points:Search(1));
+                    var result=(Move:move,Value:Search(1));
                     if (ranking.Count==0 || Compare(result,best)<0)
                     {
                         best=result;
@@ -67,23 +72,31 @@ namespace WhiteCastle
                     }
                     ranking.Add(result);
                 }
+            }
+            catch (SearchLimit) { if (valueAtBoundary==null) return false; }
+            finally { cache.Clear(); boundaryValue=null; }
+
+            if (ranking.Count>0)
+            {
                 ranking.Sort(Compare);
                 for (int i=0; i<Math.Min(CandidateCount,ranking.Count); i++) candidates.Add(ranking[i].Move);
-                return candidates.Count>0;
             }
-            catch (SearchLimit) { return false; }
-            finally { cache.Clear(); }
+            else if (valueAtBoundary!=null)
+            {
+                for (int i=0; i<Math.Min(CandidateCount,root.Moves.Count); i++) candidates.Add(root.Moves[i]);
+            }
+            return candidates.Count>0;
         }
 
-        static int Compare((CastleDuelTurn.Placement Move,int Points) left,(CastleDuelTurn.Placement Move,int Points) right)
+        static int Compare((CastleDuelTurn.Placement Move,double Value) left,(CastleDuelTurn.Placement Move,double Value) right)
         {
-            int points=right.Points.CompareTo(left.Points);
-            if (points!=0) return points;
+            int value=right.Value.CompareTo(left.Value);
+            if (value!=0) return value;
             int rank=right.Move.Rank.CompareTo(left.Move.Rank);
             return rank!=0 ? rank : left.Move.Move.ActionIndex.CompareTo(right.Move.Move.ActionIndex);
         }
 
-        int Search(int index)
+        double Search(int index)
         {
             CheckBudget();
             Nodes++;
@@ -96,24 +109,33 @@ namespace WhiteCastle
             }
 
             var key=keys.Read(state,includeHidden:true);
-            if (cache.TryGetValue(key,out int best)) return best;
-            var next=At(index+1).Position;
-            if (!CastleDuelTurn.AtPlacement(state)) best=After(state,default,next,index+1);
+            if (cache.TryGetValue(key,out double best)) return best;
+            if (boundaryValue!=null && CastleDuelTurn.AtValueBoundary(state))
+                best=level.Position.EvaluateDuelValue(boundaryValue,seat);
             else
             {
-                turns.Rank(state,null,level.Moves,DuelOrdering.Heuristic);
-                if (state.active!=seat) best=After(state,level.Moves[0],next,index+1);
+                var next=At(index+1).Position;
+                if (!CastleDuelTurn.AtPlacement(state)) best=After(state,default,next,index+1);
                 else
                 {
-                    best=int.MinValue;
-                    foreach (var move in level.Moves) best=Math.Max(best,After(state,move,next,index+1));
+                    turns.Rank(state,null,level.Moves,DuelOrdering.Heuristic);
+                    if (state.active!=seat) best=After(state,level.Moves[0],next,index+1);
+                    else
+                    {
+                        best=double.NegativeInfinity;
+                        foreach (var move in level.Moves)
+                        {
+                            best=Math.Max(best,After(state,move,next,index+1));
+                            if (boundaryValue!=null && best>=1) break;
+                        }
+                    }
                 }
             }
             if (cache.Count<CacheLimit) cache.Add(key,best);
             return best;
         }
 
-        int After(State state,CastleDuelTurn.Placement move,CastleSimulation next,int index)
+        double After(State state,CastleDuelTurn.Placement move,CastleSimulation next,int index)
         {
             CheckBudget();
             turns.Settle(state,move,next,false,null,cancellation,detectAlternative:false);

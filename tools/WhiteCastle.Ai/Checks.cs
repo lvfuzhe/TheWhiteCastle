@@ -166,7 +166,7 @@ static class Checks
         var simulation=new CastleSimulation(2,preset);
         var moves=new List<CastleMove>();
         var engine=new CastleSearch(preset,2);
-        foreach (int target in new[]{6,7,12,15})
+        foreach (int target in new[]{6,7,10,12,15})
         {
             while (!CastleDuelTurn.AtPlacement(state.State) || CastleDuelTurn.Hand(state.State)<target)
             {
@@ -199,12 +199,19 @@ static class Checks
                     runs.Stats().Passes==1 && runs.Stats().RootWidth==1 && runs.Stats().FirstAction>=0,
                     "Soft stop did not retain the first completed duel pass.");
             }
-            if (target==7)
+            if (target==7 || target==10)
             {
                 engine.Capture(state.State);
                 engine.PlanTurn(75,moves,milliseconds:12000);
-                Require(engine.EndgameAlgorithm=="duel-anchor" && engine.EndgameDepth==6 && engine.DuelStats.ProofNodes==0,
-                    "The seventh hand did not use the third-round value boundary.");
+                Require(engine.EndgameAlgorithm=="duel-anchor" && engine.EndgameDepth==13-target &&
+                    engine.DuelStats.ProofNodes==0,"The midgame hand did not use the third-round value boundary.");
+                if (preset.duelSelfishPrior)
+                {
+                    Require(engine.DuelStats.PriorCandidates>0 && engine.DuelStats.PriorCandidates<=5 &&
+                        engine.DuelStats.RootWidth==engine.DuelStats.PriorCandidates,
+                        "The boundary alpha-beta pass did not search the complete root shortlist.");
+                    if (target==10) CheckDuelBoundaryPrior(preset,state.State,moves,engine.DuelStats.PriorScoredRoots);
+                }
             }
             if (target==12)
             {
@@ -261,6 +268,36 @@ static class Checks
                 "The selfish shortlist leaked into exact endgame search.");
         }
         Console.WriteLine("PASS duel models: legal settlement, value boundary, terminal search and live routing.");
+    }
+
+    static void CheckDuelBoundaryPrior(AiPreset preset,State state,List<CastleMove> plan,int scoredRoots)
+    {
+        var prior=new CastleDuelPrior(preset);
+        var shortlist=new List<CastleDuelTurn.Placement>();
+        var fallback=new List<CastleMove>();
+        var value=new CastleDuelValue(preset.duelHeuristicLeaves ? null : preset.DuelValue);
+        Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default,value) &&
+            prior.ScoredRoots==scoredRoots && shortlist.Count==5 &&
+            shortlist.Select(move=>move.Move.ActionIndex).Distinct().Count()==5 &&
+            shortlist.Any(move=>move.Move.Equals(plan.Find(action=>action.Is("place")))),
+            "The tenth hand did not choose from the model's five highest-ranked root placements.");
+
+        var zeroModel=new CastleDuelModel
+        {
+            inputs=CastleDuelFeatures.Count,hidden=1,outputs=1,
+            firstWeights=new float[CastleDuelFeatures.Count],firstBias=new float[1],
+            lastWeights=new float[1],lastBias=new float[1]
+        };
+        value=new CastleDuelValue(zeroModel);
+        var ordered=new List<CastleDuelTurn.Placement>();
+        new CastleDuelTurn(preset).Rank(state,null,ordered,DuelOrdering.Heuristic);
+        Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default,value) &&
+            prior.ScoredRoots==ordered.Count &&
+            shortlist.Select(move=>move.Move).SequenceEqual(ordered.Take(5).Select(move=>move.Move)) &&
+            fallback.Find(move=>move.Is("place")).Equals(shortlist[0].Move) && fallback[^1].Is("confirm"),
+            "Tied boundary leaves did not use the root heuristic order or retain the complete leading plan.");
+        Require(!prior.TryRank(state,shortlist,fallback,0,default,value) && prior.ScoredRoots==0 &&
+            shortlist.Count==0 && fallback.Count==0,"An expired boundary prior retained stale roots.");
     }
 
     static void CheckDuelBoundaryProof(AiPreset preset,State placed)
