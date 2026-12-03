@@ -22,6 +22,11 @@ namespace WhiteCastle
         bool reachedHorizon;
         CancellationToken cancellation;
         CastleDuelValue boundaryValue;
+        CastleEndgameSearch lastTwo;
+        Dictionary<CastlePosition, CastleMove[]> lastTwoRefutations;
+        CastleMove[] hint;
+        int boundaryHand = 13;
+        bool fullDuel, winOnly;
 
         enum Bound { Exact, Lower, Upper }
         sealed class SearchLimit : Exception { }
@@ -59,6 +64,7 @@ namespace WhiteCastle
 
         internal int Nodes { get; private set; }
         internal int CompletedDepth { get; private set; }
+        internal double Value { get; private set; }
 
         internal CastleEndgameSearch(AiPreset preset)
         {
@@ -84,6 +90,47 @@ namespace WhiteCastle
             finally { boundaryValue = null; }
         }
 
+        internal bool TryPlanFullDuel(State state, List<CastleMove> plan, int hand, CastleDuelValue value,
+            long stop, CancellationToken token)
+        {
+            fullDuel = true;
+            winOnly = hand == 19;
+            boundaryHand = hand;
+            boundaryValue = value;
+            hint = plan.ToArray();
+            var proved = new List<CastleMove>();
+            if (winOnly)
+            {
+                lastTwo ??= new CastleEndgameSearch(preset);
+                lastTwo.exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
+                lastTwo.deadline = stop;
+                lastTwo.cancellation = token;
+                lastTwo.Nodes = 0;
+                lastTwoRefutations = new Dictionary<CastlePosition, CastleMove[]>();
+            }
+            try
+            {
+                if (!TryPlan(state,proved,true,int.MaxValue,stop,token)) return false;
+                CompletedDepth = hand-CastleDuelTurn.Hand(state);
+                plan.Clear();
+                plan.AddRange(proved);
+                return true;
+            }
+            finally
+            {
+                if (winOnly)
+                {
+                    Nodes += lastTwo.Nodes;
+                    Array.Clear(lastTwo.exactTable,0,lastTwo.exactTable.Length);
+                    lastTwoRefutations = null;
+                }
+                hint = null;
+                fullDuel = winOnly = false;
+                boundaryHand = 13;
+                boundaryValue = null;
+            }
+        }
+
         internal bool TryPlan(State state, List<CastleMove> plan, bool exact, int limit, long stop, CancellationToken token)
         {
             seat = state.active;
@@ -100,7 +147,7 @@ namespace WhiteCastle
                 exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
                 try
                 {
-                    Search(0,Exact,double.NegativeInfinity,double.PositiveInfinity);
+                    Value = Search(0,Exact,double.NegativeInfinity,double.PositiveInfinity);
                     return ReadPlan(Exact,plan);
                 }
                 catch (SearchLimit)
@@ -127,8 +174,9 @@ namespace WhiteCastle
         double Search(int index, int depth, double alpha, double beta)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (Nodes >= nodeLimit || Stopwatch.GetTimestamp() >= deadline || depth != Exact && index >= MaxActions) throw new SearchLimit();
-            Nodes++;
+            if (nodeLimit != int.MaxValue && Nodes >= nodeLimit || Stopwatch.GetTimestamp() >= deadline ||
+                depth != Exact && index >= MaxActions) throw new SearchLimit();
+            if (Nodes < int.MaxValue) Nodes++;
             var level = At(index);
             var rules = level.Rules;
             var state = rules.State;
@@ -138,18 +186,29 @@ namespace WhiteCastle
                 rules.ScorePlayer(1-seat,other);
                 int margin = own.total-other.total;
                 int outcome = margin == 0 ? (state.order[0] == seat ? 1 : -1) : Math.Sign(margin);
-                return depth == Exact ? 2.0*margin+outcome : CastleHeuristics.HybridUtility(outcome,margin);
+                return winOnly ? outcome : depth == Exact ? 2.0*margin+outcome : CastleHeuristics.HybridUtility(outcome,margin);
             }
             var key = keys.Read(state,includeHidden:true);
-            if (TryRead(key,depth,out var previous) && (previous.Bound == Bound.Exact ||
+            bool known = TryRead(key,depth,out var previous);
+            if (known && (previous.Bound == Bound.Exact ||
                 previous.Bound == Bound.Lower && previous.Value >= beta || previous.Bound == Bound.Upper && previous.Value <= alpha))
                 return previous.Value;
 
-            if (boundaryValue != null && CastleDuelTurn.AtValueBoundary(state))
+            if (AtBoundary(state))
             {
                 double estimate = boundaryValue.Evaluate(rules,level.Heuristics,seat);
                 exactTable[CacheSlot(key)] = (key,new Entry(estimate,Bound.Exact,null));
                 return estimate;
+            }
+
+            if (winOnly && index > 0 && CastleDuelTurn.Hand(state) == 17 && CastleDuelTurn.AtPlacement(state))
+            {
+                lastTwo.At(0).Load(state);
+                // The specialized reply proof reports the previous player's result.
+                int result = Math.Sign(lastTwo.FourthHandValue(0,0,lastTwoRefutations));
+                if (state.active == seat) result = -result;
+                exactTable[CacheSlot(key)] = (key,new Entry(result,Bound.Exact,null));
+                return result;
             }
 
             if (depth == 0)
@@ -167,6 +226,22 @@ namespace WhiteCastle
             {
                 RankChoices(level);
                 count = Math.Min(count,index == 0 ? RootChoices : ReplyChoices);
+            }
+            else if (fullDuel)
+            {
+                if (CastleDuelTurn.AtPlacement(state))
+                {
+                    RankChoices(level);
+                    for (int i = 0; i < count; i++) level.Choices[i] = level.Ranked[i].Choice;
+                }
+                string preferred = known ? previous.Move : null;
+                if (preferred == null && hint != null && index < hint.Length) preferred = hint[index].Id;
+                if (preferred != null)
+                {
+                    int indexOfMove = level.Choices.FindIndex(choice=>choice.id == preferred);
+                    if (indexOfMove > 0)
+                        (level.Choices[0],level.Choices[indexOfMove]) = (level.Choices[indexOfMove],level.Choices[0]);
+                }
             }
             var next = At(index+1);
             bool maximize = state.active == seat;
@@ -186,13 +261,16 @@ namespace WhiteCastle
                 }
                 if (maximize) alpha = Math.Max(alpha,best);
                 else beta = Math.Min(beta,best);
-                if (alpha >= beta || boundaryValue != null && best == (maximize ? 1 : -1)) break;
+                if (alpha >= beta || (boundaryValue != null || winOnly) && best == (maximize ? 1 : -1)) break;
             }
             var entry = new Entry(best,best <= lower ? Bound.Upper : best >= upper ? Bound.Lower : Bound.Exact,bestMove);
             if (depth == Exact) exactTable[CacheSlot(key)] = (key,entry);
             else table[(key,depth)] = entry;
             return best;
         }
+
+        bool AtBoundary(State state) => boundaryValue != null && CastleDuelTurn.Hand(state) == boundaryHand &&
+            CastleDuelTurn.AtPlacement(state);
 
         static int CacheSlot(CastlePosition key)
         {
@@ -228,7 +306,7 @@ namespace WhiteCastle
             line.Load(root.Rules.State);
             var rules = line.Rules;
             while ((depth == Exact || plan.Count < MaxActions) && rules.State.phase != Phase.Finished &&
-                rules.State.active == seat && (boundaryValue == null || !CastleDuelTurn.AtValueBoundary(rules.State)))
+                rules.State.active == seat && !AtBoundary(rules.State))
             {
                 cancellation.ThrowIfCancellationRequested();
                 string id = null;

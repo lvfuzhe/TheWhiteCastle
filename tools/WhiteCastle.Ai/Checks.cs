@@ -40,6 +40,7 @@ static class Checks
         CheckLanternPlacementAndFinalWarriors();
         CheckEndgameSearch();
         CheckDuelSearch();
+        CheckFullDuelWinProof();
         CheckPromotionEndgame();
         CheckResourcePreparation();
         CheckDevelopmentPreparation();
@@ -158,6 +159,7 @@ static class Checks
     {
         var preset=Program.Current("strong-2p");
         if (preset.duelSearchMilliseconds==0) return;
+        preset.duelFullSearch=false;
         var round=new CastleDuelTurn(preset);
         var state=Rules.NewGame(2,71039);
         while (state.State.phase==Phase.Draft)
@@ -276,6 +278,85 @@ static class Checks
                 "The selfish shortlist leaked into exact endgame search.");
         }
         Console.WriteLine("PASS duel models: legal settlement, value boundary, terminal search and live routing.");
+    }
+
+    static void CheckFullDuelWinProof()
+    {
+        const int seed=220618279;
+        var preset=Program.Current("strong-2p");
+        Require(preset.duelFullSearch,"The strong preset must verify legal duel continuations.");
+        var game=Rules.NewGame(2,seed);
+        var random=new Random(seed);
+        while (game.State.phase==Phase.Draft)
+        {
+            var choices=game.Choices().Where(choice=>!choice.id.StartsWith("trade:")).ToArray();
+            game.Apply(choices[random.Next(choices.Length)].id);
+        }
+        var turns=new CastleDuelTurn(preset);
+        var current=new CastleSimulation(2,preset);
+        var next=new CastleSimulation(2,preset);
+        var placements=new List<CastleDuelTurn.Placement>();
+        current.State.CopyFrom(game.State);
+        while (CastleDuelTurn.Hand(current.State)<16)
+        {
+            var placement=default(CastleDuelTurn.Placement);
+            if (CastleDuelTurn.AtPlacement(current.State))
+            {
+                turns.Rank(current.State,preset.DuelPolicy,placements,DuelOrdering.Diverse);
+                placement=placements[random.Next(Math.Min(4,placements.Count))];
+            }
+            turns.Settle(current.State,placement,next,random.Next(5)==0,null,default);
+            (current,next)=(next,current);
+        }
+        var legacy=preset.Copy();
+        legacy.duelFullSearch=false;
+        var narrow=new CastleSearch(legacy,2);
+        var engine=new CastleSearch(preset,2);
+        var state=current.State;
+        var plan=new List<CastleMove>();
+        narrow.Capture(state);
+        narrow.PlanTurn(seed,plan,milliseconds:15000);
+        Require(ExactWinner(plan)!=state.active,"The regression must start with a losing shortlist plan.");
+
+        engine.Capture(state);
+        engine.PlanTurn(seed,plan,unlimitedDuel:true);
+        Require(engine.EndgameAlgorithm=="duel-win-proof" && engine.EndgameDepth==3 && ExactWinner(plan)==state.active,
+            "The 16th-hand proof failed to force a win after the shortlist plan lost.");
+
+        var proof=new CastleEndgameSearch(preset);
+        var winningPlan=plan.ToArray();
+        Require(!proof.TryPlanFullDuel(state,plan,19,null,0,default) && plan.SequenceEqual(winningPlan),
+            "An incomplete full proof changed the incumbent.");
+        Require(proof.TryPlanFullDuel(state,plan,19,null,long.MaxValue,default) &&
+            proof.Value==1 && ExactWinner(plan)==state.active,
+            "The full legal-action search disagreed with the specialized final reply proof.");
+        var winModel=new CastleDuelModel
+        {
+            version=2,inputs=CastleDuelFeatures.Count,hidden=1,outputs=2,
+            firstWeights=new float[CastleDuelFeatures.Count],firstBias=new float[1],
+            lastWeights=new float[2],lastBias=new[]{2f,-100f}
+        };
+        winModel.Validate(1);
+        var value=new CastleDuelValue(winModel);
+        double prediction=current.EvaluateDuelValue(value,state.active);
+        Require(value.SupportsLaterHands && prediction==Math.Tanh(1) &&
+            current.EvaluateDuelValue(value,1-state.active)==-prediction,
+            "The win model must use the rule-win head from the acting seat's perspective.");
+        Console.WriteLine("PASS full duel proof: legal forced win after a losing shortlist and atomic timeout fallback.");
+
+        int ExactWinner(List<CastleMove> first)
+        {
+            var reply=new Rules(state.Copy());
+            foreach (var move in first) reply.Apply(move.Id);
+            var solver=new CastleEndgameSearch(preset);
+            var tail=new List<CastleMove>();
+            while (reply.State.phase!=Phase.Finished)
+            {
+                solver.PlanByPlacement(reply.State,tail,default);
+                foreach (var move in tail) reply.Apply(move.Id);
+            }
+            return reply.Scores()[0].player;
+        }
     }
 
     static void CheckDuelBoundaryPrior(AiPreset preset,State state,List<CastleMove> plan,int scoredRoots)
@@ -1308,6 +1389,7 @@ static class Checks
         var root = rules.State.Copy();
         var preset = Program.Current("strong-2p");
         preset.duelSelfishPrior = false;
+        preset.duelFullSearch = false;
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
         minimax.duelWidenMilliseconds = 0;
@@ -1908,7 +1990,17 @@ static class Checks
             "Promotion must use the mixed reward acceptance gate.");
         Require(!Tuning.Eligible(Report(margin with { Pairs=margin.Pairs[..47] })),
             "Mixed-reward promotion still requires 48 pairs.");
-        Console.WriteLine("PASS mixed reward tuning: ranking and promotion use 25% paired wins plus 75% score margin.");
+        var strong=Program.Current("strong-2p");
+        var strongCandidate=strong.Copy();
+        strongCandidate.duelFullSearch=false;
+        var winResult=winner with { A=strongCandidate,B=strong };
+        var marginResult=margin with { A=strongCandidate,B=strong };
+        TuningReport StrongReport(Comparison result) => Report(result) with
+            { Preset=strong.id,Incumbent=strong,Challenger=strongCandidate };
+        Require(Tuning.Rank(new[]{marginResult,winResult}).First()==winResult &&
+            Tuning.Eligible(StrongReport(winResult)) && !Tuning.Eligible(StrongReport(marginResult)),
+            "Strong duel promotion must prioritize paired wins over mixed reward.");
+        Console.WriteLine("PASS tuning rewards: strong duel uses paired wins and weak duel retains mixed reward.");
     }
 
     static void CheckHybridReward()

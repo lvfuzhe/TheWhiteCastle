@@ -6,7 +6,10 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleEndgameSearch
     {
-        internal bool TryProveFourthHand(State state, List<CastleMove> plan, long stop, CancellationToken token)
+        internal int FourthHandResult { get; private set; }
+
+        internal bool TryProveFourthHand(State state, List<CastleMove> plan, long stop, CancellationToken token,
+            bool winOnly = false)
         {
             cancellation = token;
             deadline = stop;
@@ -26,16 +29,21 @@ namespace WhiteCastle
                     return false;
 
                 var refutations = new Dictionary<CastlePosition, CastleMove[]>();
-                int best = FourthHandValue(0,int.MinValue,refutations);
-                At(0).Load(state);
-                var bestPlan = new List<CastleMove>();
-                ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,refutations,ref best);
-                CheckSettlementBudget();
-                if (bestPlan.Count > 0)
+                int best = FourthHandValue(0,winOnly ? 0 : int.MinValue,refutations);
+                if (!winOnly || best < 0)
                 {
-                    plan.Clear();
-                    plan.AddRange(bestPlan);
+                    At(0).Load(state);
+                    var bestPlan = new List<CastleMove>();
+                    ProveFourthActions(0,plan,new List<CastleMove>(),bestPlan,refutations,ref best,winOnly);
+                    cancellation.ThrowIfCancellationRequested();
+                    if (bestPlan.Count > 0)
+                    {
+                        plan.Clear();
+                        plan.AddRange(bestPlan);
+                    }
                 }
+                cancellation.ThrowIfCancellationRequested();
+                FourthHandResult = best;
                 CompletedDepth = 3;
                 return true;
             }
@@ -47,7 +55,7 @@ namespace WhiteCastle
         }
 
         void ProveFourthActions(int index, List<CastleMove> hint, List<CastleMove> prefix, List<CastleMove> bestPlan,
-            Dictionary<CastlePosition, CastleMove[]> refutations, ref int best)
+            Dictionary<CastlePosition, CastleMove[]> refutations, ref int best, bool winOnly)
         {
             CheckSettlementBudget();
             Nodes++;
@@ -82,8 +90,9 @@ namespace WhiteCastle
                     }
                 }
                 else ProveFourthActions(index+1,hint != null && index < hint.Count && move.Equals(hint[index]) ? hint : null,
-                    prefix,bestPlan,refutations,ref best);
+                    prefix,bestPlan,refutations,ref best,winOnly);
                 prefix.RemoveAt(prefix.Count-1);
+                if (winOnly && best > 0) return;
             }
             // Every visit uses the same root perspective and the incumbent only improves.
             exactTable[CacheSlot(key)] = (key,default);
@@ -134,7 +143,7 @@ namespace WhiteCastle
                             ScoreDefense(settledIndex+1,score);
                         }
                         if (defense < -incumbent) return true;
-                        refutations[board] = replyMoves.ToArray();
+                        if (refutations.Count < MaxCachedPositions) refutations[board] = replyMoves.ToArray();
                         return false;
                     });
                 }

@@ -4,7 +4,7 @@ using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
 
-sealed record Budget(int? Iterations,int? Milliseconds);
+sealed record Budget(int? Iterations,int? Milliseconds,bool UnlimitedDuel=false);
 sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
 sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false,
     string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0,DuelSearchStats Duel=null,string Stage=null);
@@ -114,7 +114,7 @@ static class Matches
             search.Capture(game.State);
             int decisionSeed=unchecked(plan.Seed*397 + turns.Count*7919 + seat);
             search.PlanTurn(decisionSeed,moves,Program.Stop.Token,
-                budget.Iterations,budget.Milliseconds);
+                budget.Iterations,budget.Milliseconds,budget.UnlimitedDuel);
             if (moves.Count==0)
                 throw new InvalidOperationException("No action at a match decision.");
             double elapsed=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -169,6 +169,7 @@ static class Matches
         if (pairs.Length == 0) throw new ArgumentException("A comparison needs at least one pair.");
         var differences=new double[pairs.Length];
         var pairRewards=new double[pairs.Length];
+        var pairWins=pairs[0].Plan.Players==2 ? new double[pairs.Length] : null;
         int winsA=0,winsB=0,draws=0,movesA=0,movesB=0;
         long iterationsA=0,iterationsB=0;
         var firstPlace=new double[pairs.Max(pair=>pair.Plan.Players)];
@@ -202,6 +203,9 @@ static class Matches
         for (int i=0;i<pairs.Length;i++)
         {
             var pair=pairs[i];
+            if (pairWins!=null)
+                pairWins[i]=((pair.Original.Ranking[0]==pair.Plan.FirstSeat ? 1 : 0)+
+                    (pair.Swapped.Ranking[0]==pair.Plan.SecondSeat ? 1 : 0))/2.0;
             double originalMargin=Add(pair.Original,pair.Plan.FirstSeat,pair.Plan.SecondSeat,out double originalUtility);
             double swappedMargin=Add(pair.Swapped,pair.Plan.SecondSeat,pair.Plan.FirstSeat,out double swappedUtility);
             differences[i]=(originalMargin+swappedMargin)/2;
@@ -213,6 +217,8 @@ static class Matches
         // Treat a title by another seat as neutral.
         double pairWin=.5+(firstPlace[0]-firstPlace[1])/(2*games);
         var (winLow,winHigh)=WinInterval(pairWin,pairs.Length);
+        if (pairWins!=null && SampleRadius(pairWins,pairWin) is double winRadius)
+            (winLow,winHigh)=(Math.Max(0,pairWin-winRadius),Math.Min(1,pairWin+winRadius));
         double reward=pairRewards.Average();
         double? rewardRadius=SampleRadius(pairRewards,reward);
         double? rewardLow=rewardRadius.HasValue ? Math.Max(0,reward-rewardRadius.Value) : null;
@@ -246,8 +252,12 @@ static class Matches
         int jobs=args.Int("jobs",1,1,64);
         int iterations=args.Int("iterations",-1,0,20000);
         int ms=args.Int("milliseconds",-1,0,AiPreset.MaxDuelSearchMilliseconds);
-        bool live=args.Text("budget","fixed") switch { "live"=>true, "fixed"=>false, _=>throw new ArgumentException("--budget fixed|live") };
-        var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms);
+        string profile=args.Text("budget","fixed");
+        bool unlimited=profile=="unlimited-duel";
+        bool live=profile is "live" or "unlimited-duel";
+        if ((!live && profile!="fixed") || unlimited && (!counts.SequenceEqual(new[]{2}) || ms>=0))
+            throw new ArgumentException("--budget fixed|live|unlimited-duel (unlimited-duel requires --players 2 and no --milliseconds).");
+        var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms,unlimited);
         var refs=args.Many("preset");
         string mode=args.Text("mode","strong"), otherRef=args.Text("others","weak");
         string output=args.Text("output"), replay=args.Text("replay"), checkpoints=args.Text("checkpoints");

@@ -12,7 +12,9 @@ namespace WhiteCastle
 
         internal void Validate(int expectedOutputs)
         {
-            if (version != 1 || inputs != CastleDuelFeatures.Count || outputs != expectedOutputs ||
+            bool legacy = version == 1 && outputs == expectedOutputs;
+            bool winModel = version == 2 && expectedOutputs == 1 && outputs == 2;
+            if ((!legacy && !winModel) || inputs != CastleDuelFeatures.Count ||
                 hidden < 1 || hidden > 256 || !Valid(firstWeights,inputs*hidden) || !Valid(firstBias,hidden) ||
                 !Valid(lastWeights,hidden*outputs) || !Valid(lastBias,outputs))
                 throw new InvalidOperationException("Invalid White Castle model weights.");
@@ -49,11 +51,12 @@ namespace WhiteCastle
     internal sealed class CastleDuelValue
     {
         readonly CastleDuelModel model;
-        readonly float[] features=new float[CastleDuelFeatures.Count], activations=new float[256], estimate=new float[1];
+        readonly float[] features=new float[CastleDuelFeatures.Count], activations=new float[256], estimate=new float[2];
         readonly double[] utilities=new double[2];
         readonly Score score=new Score();
 
         internal CastleDuelValue(CastleDuelModel model) => this.model=model;
+        internal bool SupportsLaterHands => model?.version == 2;
 
         internal double Evaluate(Rules rules,CastleHeuristics heuristics,int seat)
         {
@@ -65,7 +68,8 @@ namespace WhiteCastle
             int active=rules.State.active;
             CastleDuelFeatures.Write(rules,active,features,score);
             model.Predict(features,activations,estimate);
-            return Math.Max(-1,Math.Min(1,estimate[0]))*(active==seat ? 1 : -1);
+            double value = SupportsLaterHands ? Math.Tanh(estimate[0]*.5) : Math.Max(-1,Math.Min(1,estimate[0]));
+            return value*(active==seat ? 1 : -1);
         }
     }
 

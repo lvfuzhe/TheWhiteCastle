@@ -10,7 +10,7 @@ sealed record TuningReport(int Version,string Preset,string Configuration,int Se
 static class Tuning
 {
     const int MinimumFinalPairs = 48;
-    internal const int ReportVersion = 8;
+    internal const int ReportVersion = 9;
     sealed record Parameter(string Field,double Minimum,double Maximum,int GameRound = 0)
     {
         public void Set(AiPreset preset,double fraction)
@@ -67,7 +67,7 @@ static class Tuning
             Rank(coarse.Results).Take(8),baseline,other,jobs,used);
         var screen=RunStage("screen",counts,screenPairs,random,screenBudget,
             Rank(rerank.Results).Take(2),baseline,other,jobs,used);
-        var finalist=Rank(screen.Results).FirstOrDefault(run=>run.Summary.PairRewardLow>.5);
+        var finalist=Rank(screen.Results).FirstOrDefault(run=>AcceptanceLow(run.A,run.Summary)>.5);
         var stages=new List<Stage> { coarse,rerank,screen };
         if (finalist!=null)
             stages.Add(RunStage("final",counts,finalPairs,random,new Budget(null,null),new[]{finalist},baseline,other,jobs,used));
@@ -172,15 +172,21 @@ static class Tuning
             for (int p=0;p<point.Length;p++) bounds[p].Set(next,point[p]);
             var candidate=Matches.Compare(prefix+(i+1),"current",next,baseline,other,budget,plans,jobs);
             tested[i]=candidate;
-            observations.Add((point,candidate.Summary.PairedReward));
+            observations.Add((point,RankingScore(candidate)));
             Print("coarse",candidate);
         }
         return tested;
     }
 
     internal static IEnumerable<Comparison> Rank(IEnumerable<Comparison> runs) =>
-        runs.OrderByDescending(run=>run.Summary.PairedReward)
+        runs.OrderByDescending(RankingScore)
             .ThenByDescending(run=>run.A.Duel ? run.Summary.MeanDifference : 0);
+
+    static double RankingScore(Comparison run) =>
+        run.A.id=="strong-2p" ? run.Summary.PairedWinRate : run.Summary.PairedReward;
+
+    static double? AcceptanceLow(AiPreset preset,MatchSummary summary) =>
+        preset.id=="strong-2p" ? summary.PairWinRateLow : summary.PairRewardLow;
 
     static Stage RunStage(string name,int[] counts,int pairs,Random random,Budget budget,
         IEnumerable<Comparison> incoming,AiPreset baseline,AiPreset other,int jobs,HashSet<int> used)
@@ -230,7 +236,8 @@ static class Tuning
         var baseline=Matches.Resolve("current",counts[0],mode);
         var candidate=Matches.Resolve(reference,counts[0],mode);
         candidate.Validate(baseline.id);
-        if (!LiveBudget(budget,baseline,candidate)) throw new ArgumentException("Use --budget live for promotion.");
+        if (!PromotionBudget(budget,baseline,candidate))
+            throw new ArgumentException("Use --budget live or, for strong two-player presets, --budget unlimited-duel for promotion.");
         var used=new HashSet<int>();
         int hash=reference.LastIndexOf('#');
         if (hash>=0)
@@ -249,7 +256,9 @@ static class Tuning
         Console.WriteLine($"eligible to apply={report.EligibleToApply}");
     }
 
-    static bool LiveBudget(Budget budget,AiPreset incumbent,AiPreset challenger) =>
+    static bool PromotionBudget(Budget budget,AiPreset incumbent,AiPreset challenger) => budget.UnlimitedDuel ?
+        budget.Iterations==null && budget.Milliseconds==null && incumbent.id=="strong-2p" &&
+            challenger.id=="strong-2p" && incumbent.duelSearchMilliseconds>0 && challenger.duelSearchMilliseconds>0 :
         new[]{incumbent,challenger}.All(preset => Enumerable.Range(1,State.RoundCount).All(round =>
             (budget.Iterations ?? preset.IterationsFor(round)) == preset.IterationsFor(round) &&
             (budget.Milliseconds ?? preset.MillisecondsFor(round)) == preset.MillisecondsFor(round) &&
@@ -262,9 +271,9 @@ static class Tuning
         if (final.Name!="final" || final.Results.Length!=1 || report.Configuration is not ("autotune" or "promotion") ||
             Program.Equal(report.Challenger,report.Incumbent)) return false;
         var run=final.Results[0];
-        if (!LiveBudget(final.Budget,report.Incumbent,report.Challenger) || run.Pairs.Length<MinimumFinalPairs) return false;
+        if (!PromotionBudget(final.Budget,report.Incumbent,report.Challenger) || run.Pairs.Length<MinimumFinalPairs) return false;
         var summary=Matches.Summarize(run.Pairs);
-        return summary.PairRewardLow>.50 &&
+        return AcceptanceLow(report.Challenger,summary)>.50 &&
             report.Players.All(count=>run.Pairs.Count(pair=>pair.Plan.Players==count)>=MinimumFinalPairs/report.Players.Length);
     }
 

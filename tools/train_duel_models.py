@@ -26,6 +26,7 @@ def train(directory, output, name, hidden, epochs, seed, baseline_dir, initializ
     validation = np.isin(groups, seeds[:len(seeds) // 5])
     train_rows = np.flatnonzero(~validation)
     policy = name == "policy"
+    win_value = not policy and target.shape[1] == 2
     torch.manual_seed(seed)
     model = nn.Sequential(nn.Linear(features.shape[1], hidden), nn.ReLU(), nn.Linear(hidden, target.shape[1]))
     baseline = None
@@ -39,7 +40,12 @@ def train(directory, output, name, hidden, epochs, seed, baseline_dir, initializ
             "2.bias": torch.tensor(data["lastBias"]),
         })
     if initialize:
-        model.load_state_dict(baseline.state_dict())
+        if baseline[-1].out_features == target.shape[1]:
+            model.load_state_dict(baseline.state_dict())
+        elif win_value and baseline[-1].out_features == 1:
+            model[0].load_state_dict(baseline[0].state_dict())
+        else:
+            raise ValueError("The initialization model has incompatible outputs")
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.0004 if initialize else 0.002, weight_decay=0.003)
 
     def metrics(prediction):
@@ -48,6 +54,28 @@ def train(directory, output, name, hidden, epochs, seed, baseline_dir, initializ
             order = prediction.masked_fill(labels < 0, -1e4).argsort(dim=1, descending=True)
             correct = order == labels.argmax(dim=1)[:, None]
             return " ".join(f"recall@{k}={correct[:, :k].any(dim=1).float().mean():.3f}" for k in (1, 2, 3, 5, 8))
+        if win_value:
+            probability = prediction[:, 0].sigmoid() if prediction.shape[1] == 2 else (prediction[:, 0].clamp(-1, 1) + 1) / 2
+            correct = (probability >= 0.5) == labels[:, 0].bool()
+            brier = (probability - labels[:, 0]).square().mean()
+            hands = (13 + features[validation, 1] * 6).round().int()
+            by_hand = []
+            for hand in sorted(hands.unique().tolist()):
+                selected = hands == hand
+                by_hand.append(f"hand{hand}={correct[selected].float().mean():.3f}/{int(selected.sum())}")
+            sibling_order = []
+            seat_zero = np.flatnonzero(validation) % 2 == 0
+            validation_groups = groups[validation]
+            for hand in (13, 14):
+                for group in np.unique(validation_groups):
+                    siblings = np.flatnonzero(seat_zero & (hands.numpy() == hand) & (validation_groups == group))
+                    if len(siblings) == 2:
+                        first, second = siblings
+                        outcome = labels[first, 0] - labels[second, 0]
+                        if outcome != 0:
+                            sibling_order.append(bool((probability[first] - probability[second]) * outcome > 0))
+            sibling_metric = f" sibling_order={np.mean(sibling_order):.3f}/{len(sibling_order)}" if sibling_order else ""
+            return f"win_accuracy={correct.float().mean():.3f} brier={brier:.3f} " + " ".join(by_hand) + sibling_metric
         prediction = prediction.clamp(-1, 1)
         return f"mae={(prediction - labels).abs().mean():.3f} sign={(prediction.sign() == labels.sign()).float().mean():.3f}"
 
@@ -55,6 +83,10 @@ def train(directory, output, name, hidden, epochs, seed, baseline_dir, initializ
         if policy:
             masked = prediction.masked_fill(labels < 0, -1e4)
             return -(masked.log_softmax(dim=-1) * labels.clamp_min(0)).sum(dim=-1).mean()
+        if win_value:
+            win = nn.functional.binary_cross_entropy_with_logits(prediction[:, 0], labels[:, 0])
+            margin = nn.functional.smooth_l1_loss(prediction[:, 1].tanh(), labels[:, 1], beta=0.25)
+            return win + 0.2 * margin
         return nn.functional.smooth_l1_loss(prediction, labels, beta=0.25)
 
     with torch.no_grad():
@@ -77,7 +109,7 @@ def train(directory, output, name, hidden, epochs, seed, baseline_dir, initializ
     model.load_state_dict(best)
     with torch.no_grad():
         metric = metrics(model(features[validation]))
-        if not policy:
+        if not policy and not win_value:
             siblings, current_score = [], []
             selected = validation & (features[:, 2].numpy() > 0)
             seat_sign = 1 - 2 * (np.flatnonzero(selected) % 2)
@@ -102,7 +134,7 @@ def train(directory, output, name, hidden, epochs, seed, baseline_dir, initializ
     def weights(name):
         return [round(value, 7) for value in best[name].flatten().tolist()]
 
-    artifact = dict(version=1, inputs=features.shape[1], hidden=hidden, outputs=target.shape[1],
+    artifact = dict(version=2 if win_value else 1, inputs=features.shape[1], hidden=hidden, outputs=target.shape[1],
                     firstWeights=weights("0.weight"), firstBias=weights("0.bias"),
                     lastWeights=weights("2.weight"), lastBias=weights("2.bias"))
     path = output / ("duel-" + name + ".json")
@@ -118,12 +150,14 @@ def main():
     parser.add_argument("--seed", type=int, default=27651)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--initialize", action="store_true", help="Fine-tune from --baseline weights")
+    parser.add_argument("--value-only", action="store_true")
     args = parser.parse_args()
     if args.initialize and args.baseline is None:
         parser.error("--initialize requires --baseline")
     torch.set_num_threads(2)
     args.out.mkdir(parents=True, exist_ok=True)
-    train(args.data, args.out, "policy", 64, 100, args.seed, args.baseline, args.initialize)
+    if not args.value_only:
+        train(args.data, args.out, "policy", 64, 100, args.seed, args.baseline, args.initialize)
     train(args.data, args.out, "value", 160, 180, args.seed, args.baseline, args.initialize)
 
 

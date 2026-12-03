@@ -10,7 +10,7 @@ static class DuelEvaluation
     sealed record ReportRow(Sample Sample,int Distance,int Actions,int BestAction,double BestValue,double SettlementGain,
         double?[] Values,Prediction[] Orders,DuelRun[] Runs);
     sealed record DuelRun(string Preset,int Budget,double Milliseconds,string Algorithm,int Nodes,int Depth,
-        DuelSearchStats Stats,int Action,double? ReferenceLoss,double? FirstReferenceLoss);
+        DuelSearchStats Stats,int Action,double? ReferenceLoss,double? FirstReferenceLoss,bool UnlimitedDuel);
 
     static readonly int[] Hands={1,4,6,7,10,12,13,15};
     static readonly double[] Missing=Enumerable.Repeat(double.NaN,CastleMove.PlacementActionCount).ToArray();
@@ -26,12 +26,25 @@ static class DuelEvaluation
             throw new ArgumentException($"--milliseconds 1–{AiPreset.MaxDuelSearchMilliseconds}");
         var variants=args.Many("preset");
         string input=args.Text("positions"), output=args.Text("output");
+        string valueModel=args.Text("value-model");
+        bool unlimited=args.Flag("unlimited-duel");
+        if (unlimited && budgets.Length>0) throw new ArgumentException("Choose --unlimited-duel or --milliseconds.");
+        if (unlimited) budgets=new[]{0};
+        if (valueModel!=null && budgets.Length==0) throw new ArgumentException("--value-model requires a search budget.");
         args.Done();
         var preset=Program.Current("strong-2p");
         if (preset.DuelPolicy==null) throw new ArgumentException("The current strong duel preset must include a policy model.");
         if (variants.Length==0 && budgets.Length>0) variants=new[]{"current"};
         var presets=variants.Select(name=>Matches.Resolve(name,2,"strong")).ToArray();
+        if (valueModel!=null)
+        {
+            var model=Program.Read<CastleDuelModel>(valueModel);
+            foreach (var variant in presets) variant.LoadDuelModels(variant.DuelPolicy,model);
+        }
         var positions=input==null ? Collect(preset,seeds,seed,jobs) : Program.Read<Sample[]>(input);
+        if (positions.Any(sample=>sample.Position==null || sample.Position.players.Length!=2 ||
+            !CastleDuelTurn.AtPlacement(sample.Position) || CastleDuelTurn.Hand(sample.Position)!=sample.Hand))
+            throw new ArgumentException("Duel evaluation positions must be two-player boards before the stated placement.");
         if (input==null) Program.Save(positions,"duel-evaluation","positions");
         var results=new ReportRow[positions.Length];
         var timed=Enumerable.Range(0,positions.Length).GroupBy(i=>positions[i].Hand).SelectMany(group=>group.Take(handsPerRun))
@@ -78,7 +91,8 @@ static class DuelEvaluation
                 var engine=new CastleSearch(presets[v],2);
                 long start=Stopwatch.GetTimestamp();
                 engine.Capture(state);
-                engine.PlanTurn(unchecked(sample.Seed*397+sample.Hand*7919),plan,Program.Stop.Token,milliseconds:budget);
+                engine.PlanTurn(unchecked(sample.Seed*397+sample.Hand*7919),plan,Program.Stop.Token,
+                    milliseconds:unlimited ? null : budget,unlimitedDuel:unlimited);
                 double elapsed=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 var replay=new Rules(state.Copy());
                 int action=-1;
@@ -88,8 +102,9 @@ static class DuelEvaluation
                         action=new CastleMove(replay.Choices().Single(choice=>choice.id==move.Id)).ActionIndex;
                     replay.Apply(move.Id);
                 }
-                runs.Add(new DuelRun(variants[v],budget,elapsed,engine.EndgameAlgorithm,engine.EndgameNodes,
-                    engine.EndgameDepth,engine.DuelStats,action,Loss(action),Loss(engine.DuelStats?.FirstAction ?? -1)));
+                string name=valueModel==null ? variants[v] : variants[v]+" ("+Path.GetFileName(valueModel)+")";
+                runs.Add(new DuelRun(name,budget,elapsed,engine.EndgameAlgorithm,engine.EndgameNodes,
+                    engine.EndgameDepth,engine.DuelStats,action,Loss(action),Loss(engine.DuelStats?.FirstAction ?? -1),unlimited));
 
                 double? Loss(int index) => solved && index>=0 && double.IsFinite(values[index]) ? bestValue-values[index] : null;
             }
@@ -114,6 +129,7 @@ static class DuelEvaluation
         baseline.duelOrdering=null;
         baseline.duelHeuristicLeaves=false;
         baseline.duelSelfishPrior=false;
+        baseline.duelFullSearch=false;
         var samples=new Sample[count][];
         Parallel.For(0,count,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },index=>
         {

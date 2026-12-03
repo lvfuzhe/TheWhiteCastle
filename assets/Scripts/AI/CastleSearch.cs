@@ -154,7 +154,7 @@ namespace WhiteCastle
         }
 
         public void PlanTurn(int seed, List<CastleMove> plan, CancellationToken cancellation = default,
-            int? iterations = null, int? milliseconds = null)
+            int? iterations = null, int? milliseconds = null, bool unlimitedDuel = false)
         {
             cancellation.ThrowIfCancellationRequested();
             var state = snapshot.State;
@@ -166,12 +166,23 @@ namespace WhiteCastle
             DuelStats = null;
             CompletedIterations = 0;
             plan.Clear();
-            if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation)) return;
-
-            if (UsesDuelSearch(milliseconds))
+            if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation))
             {
-                PlanDuel(seed,plan,visits,Math.Min(milliseconds ?? preset.duelSearchMilliseconds,
-                    preset.duelSearchMilliseconds),cancellation);
+                if (preset.duelFullSearch && state.round == 2 && duelSearch.BoundaryValue.SupportsLaterHands &&
+                    (unlimitedDuel || milliseconds != 0))
+                    RefineDuel(plan,14,DuelDeadline(DuelTime(milliseconds,unlimitedDuel)),cancellation);
+                return;
+            }
+
+            if (preset.duelFullSearch && (unlimitedDuel || milliseconds != 0))
+            {
+                PlanFullDuel(seed,plan,visits,DuelTime(milliseconds,unlimitedDuel),milliseconds == null,cancellation);
+                return;
+            }
+
+            if (UsesDuelSearch(unlimitedDuel ? null : milliseconds))
+            {
+                PlanDuel(seed,plan,visits,DuelTime(milliseconds,unlimitedDuel),cancellation);
                 return;
             }
 
@@ -187,6 +198,48 @@ namespace WhiteCastle
                 EndgameNodes = endgame.Nodes;
                 EndgameDepth = endgame.CompletedDepth;
             }
+        }
+
+        int DuelTime(int? milliseconds, bool unlimited) => unlimited ? 0 :
+            Math.Min(milliseconds ?? preset.duelSearchMilliseconds,preset.duelSearchMilliseconds);
+
+        static long DuelDeadline(int time) => time == 0 ? long.MaxValue :
+            Stopwatch.GetTimestamp()+(long)(Stopwatch.Frequency*(time/1000.0));
+
+        void PlanFullDuel(int seed,List<CastleMove> plan,int visits,int time,bool live,CancellationToken cancellation)
+        {
+            var state=snapshot.State;
+            int hand=CastleDuelTurn.Hand(state);
+            long deadline=live ? long.MaxValue : DuelDeadline(time);
+            int preview=time==0 || live && hand==16 ? 3000 : live ? time : Math.Max(1,time/2);
+            if (UsesDuelSearch(null)) PlanDuel(seed,plan,visits,preview,cancellation);
+            else PlanMctsTurn(seed,plan,cancellation,visits,Math.Min(preview,preset.MillisecondsFor(state.round)));
+
+            if (hand==16)
+            {
+                if (endgame.TryProveFourthHand(state,plan,live ? long.MaxValue : deadline,cancellation,winOnly:true))
+                {
+                    EndgameAlgorithm="duel-win-proof";
+                    EndgameDepth=endgame.CompletedDepth;
+                }
+                EndgameNodes+=endgame.Nodes;
+                return;
+            }
+
+            int boundary=state.round==3 ? 19 :
+                state.round==2 && duelSearch.BoundaryValue.SupportsLaterHands ? 14 : 13;
+            RefineDuel(plan,boundary,live ? DuelDeadline(time) : deadline,cancellation);
+        }
+
+        void RefineDuel(List<CastleMove> plan,int boundary,long deadline,CancellationToken cancellation)
+        {
+            var value=boundary==19 ? null : duelSearch.BoundaryValue;
+            if (endgame.TryPlanFullDuel(snapshot.State,plan,boundary,value,deadline,cancellation))
+            {
+                EndgameAlgorithm=boundary==19 ? "duel-win-proof" : "duel-full-boundary";
+                EndgameDepth=endgame.CompletedDepth;
+            }
+            EndgameNodes+=endgame.Nodes;
         }
 
         bool UsesDuelSearch(int? milliseconds)
@@ -207,11 +260,11 @@ namespace WhiteCastle
             int width=state.round==1 ? 3 : 5;
             int rootWidth=state.round==1 ? 6 : 8;
             long start=Stopwatch.GetTimestamp();
-            long deadline=start+(long)(Stopwatch.Frequency*(time/1000.0));
-            long softStop=preset.duelWidenMilliseconds==0 ? deadline :
+            long deadline=time==0 ? long.MaxValue : start+(long)(Stopwatch.Frequency*(time/1000.0));
+            long softStop=time==0 || preset.duelWidenMilliseconds==0 ? deadline :
                 start+(long)(Stopwatch.Frequency*(Math.Min(time,preset.duelWidenMilliseconds)/1000.0));
             int fallbackBudget=Math.Min(3000,Math.Max(1,time/8));
-            long firstStop=deadline-(long)(Stopwatch.Frequency*(fallbackBudget/1000.0));
+            long firstStop=time==0 ? deadline : deadline-(long)(Stopwatch.Frequency*(fallbackBudget/1000.0));
             List<CastleDuelTurn.Placement> prior=null;
             double priorMilliseconds=0;
             int priorNodes=0, priorScoredRoots=0;

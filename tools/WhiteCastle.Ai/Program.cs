@@ -137,7 +137,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
             nameof(AiPreset.duelWidenMilliseconds) or nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or
-            nameof(AiPreset.duelSelfishPrior));
+            nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelFullSearch));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.
@@ -197,7 +197,8 @@ sealed class Arguments
 {
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
-    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","wide-policy","hard-value" };
+    static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","wide-policy","hard-value",
+        "win-value","unlimited-duel" };
     public string Command { get; }
     public Arguments(string[] args)
     {

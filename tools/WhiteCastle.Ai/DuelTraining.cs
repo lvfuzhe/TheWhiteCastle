@@ -14,6 +14,8 @@ static class DuelTraining
         int jobs=args.Int("jobs",4,1,64);
         int seed=args.Int("seed",27651,1,int.MaxValue);
         bool widePolicy=args.Flag("wide-policy"), hardValue=args.Flag("hard-value");
+        bool winValue=args.Flag("win-value");
+        int proofMilliseconds=args.Int("proof-ms",1000,0,600_000);
         var directory=Path.GetFullPath(args.Text("out",Path.Combine(Program.Root,"Logs","duel-training")));
         args.Done();
         var preset=Program.Current("strong-2p");
@@ -24,7 +26,7 @@ static class DuelTraining
         var clock=Stopwatch.StartNew();
         int done=0;
         Parallel.For(0,pairs,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },
-            () => new Collector(preset,widePolicy,hardValue), (index,_,collector) =>
+            () => new Collector(preset,widePolicy,hardValue,winValue,proofMilliseconds), (index,_,collector) =>
             {
                 collector.Collect(index,seeds[index],policy[index]=new(),value[index]=new());
                 int complete=Interlocked.Increment(ref done);
@@ -33,7 +35,11 @@ static class DuelTraining
             }, _ => {});
         Directory.CreateDirectory(directory);
         Write("policy",policy.SelectMany(group=>group),Actions);
-        Write("value",value.SelectMany(group=>group),1);
+        Write("value",value.SelectMany(group=>group),winValue ? 2 : 1);
+        if (winValue)
+            foreach (var hand in value.SelectMany(group=>group).GroupBy(row=>13+(int)Math.Round(row.Features[1]*6))
+                .OrderBy(group=>group.Key))
+                Console.WriteLine($"hand {hand.Key}: {hand.Count()/2} proven positions");
 
         void Write(string name,IEnumerable<Row> rows,int outputs)
         {
@@ -58,6 +64,9 @@ static class DuelTraining
         readonly CastleDuelTurn turns;
         readonly CastleDuelSearch teacher;
         readonly CastleDuelSearch policyTeacher;
+        readonly CastleEndgameSearch proof, exactTail;
+        readonly CastleDuelModel policyModel;
+        readonly int proofMilliseconds;
         readonly bool hardValue;
         readonly CastleSimulation first, second, probe;
         readonly List<CastleDuelTurn.Placement> placements=new(Actions);
@@ -67,12 +76,19 @@ static class DuelTraining
         readonly double[] teacherValues=new double[Actions], greedyValues=new double[Actions];
         static CancellationToken Stop => Program.Stop.Token;
 
-        internal Collector(AiPreset preset,bool widePolicy,bool hardValue)
+        internal Collector(AiPreset preset,bool widePolicy,bool hardValue,bool winValue,int proofMilliseconds)
         {
             turns=new(preset);
             teacher=new(preset);
             if (widePolicy) policyTeacher=new(preset,preset.DuelPolicy,null,DuelOrdering.Diverse);
             this.hardValue=hardValue;
+            if (winValue)
+            {
+                proof = new(preset);
+                exactTail = new(preset);
+                policyModel = preset.DuelPolicy;
+                this.proofMilliseconds = proofMilliseconds;
+            }
             first=new(2,preset);
             second=new(2,preset);
             probe=new(2,preset);
@@ -89,8 +105,9 @@ static class DuelTraining
             }
             first.State.CopyFrom(game.State);
             State fork=null;
+            CastleMove forkPlacement=default;
             Play(first,second,keepPolicy:true);
-            if ((hardValue || group%3==0) && fork!=null)
+            if ((proof!=null || hardValue || group%3==0) && fork!=null)
             {
                 first.State.CopyFrom(fork);
                 Play(first,second,keepPolicy:false);
@@ -98,11 +115,18 @@ static class DuelTraining
 
             void Play(CastleSimulation current,CastleSimulation next,bool keepPolicy)
             {
-                while (CastleDuelTurn.Hand(current.State)<=15)
+                while (current.State.phase!=Phase.Finished &&
+                    CastleDuelTurn.Hand(current.State)<=(proof==null ? 15 : 18))
                 {
                     Stop.ThrowIfCancellationRequested();
                     var state=current.State;
-                    if (CastleDuelTurn.AtValueBoundary(state))
+                    if (proof!=null && CastleDuelTurn.AtPlacement(state) &&
+                        CastleDuelTurn.Hand(state) is 13 or 14 or 16 or 17 or 18)
+                    {
+                        LabelWin(group,current,value);
+                        if (!keepPolicy && CastleDuelTurn.Hand(state)==14) return;
+                    }
+                    else if (proof==null && CastleDuelTurn.AtValueBoundary(state))
                     {
                         Label(group,current,value);
                         if (!keepPolicy) return;
@@ -110,15 +134,25 @@ static class DuelTraining
                     CastleDuelTurn.Placement move=default;
                     if (CastleDuelTurn.AtPlacement(state))
                     {
-                        turns.Rank(state,null,placements);
-                        if (keepPolicy && CastleDuelTurn.Hand(state)==(hardValue ? 12 : 11)) fork=state.Copy();
+                        turns.Rank(state,policyModel,placements,proof==null ? DuelOrdering.Mixed : DuelOrdering.Diverse);
+                        if (keepPolicy && CastleDuelTurn.Hand(state)==(proof!=null || hardValue ? 12 : 11)) fork=state.Copy();
                         if (keepPolicy) policy.Add(new Row(group,Features(current,state.active),PolicyTarget(state)));
                         move=placements[random.Next(Math.Min(placements.Count,random.Next(4)==0 ? 6 : 3))];
+                        if (proof!=null && CastleDuelTurn.Hand(state)==12)
+                        {
+                            if (keepPolicy) forkPlacement=move.Move;
+                            else if (move.Move.Equals(forkPlacement))
+                            {
+                                int index=placements.FindIndex(candidate=>!candidate.Move.Equals(forkPlacement));
+                                if (index>=0) move=placements[index];
+                            }
+                        }
                     }
                     turns.Settle(state,move,next,random.Next(5)==0,null,Stop);
                     (current,next)=(next,current);
                 }
             }
+
         }
 
         float[] PolicyTarget(State state)
@@ -181,6 +215,52 @@ static class DuelTraining
             }
             for (int seat=0; seat<2; seat++)
                 value.Add(new Row(group,Features(anchor,seat),new[] { (float)(seat==state.active ? result : -result) }));
+        }
+
+        void LabelWin(int group,CastleSimulation position,List<Row> rows)
+        {
+            var state=position.State;
+            int actor=state.active;
+            int hand=CastleDuelTurn.Hand(state);
+            var game=new Rules(state.Copy());
+            long deadline=proofMilliseconds==0 ? long.MaxValue : Deadline(proofMilliseconds);
+            int winner;
+            plan.Clear();
+            if (hand==16)
+            {
+                turns.Rank(state,policyModel,placements,DuelOrdering.Diverse);
+                turns.Settle(state,placements[0],probe,false,plan,Stop,detectAlternative:false);
+                if (!proof.TryProveFourthHand(state,plan,deadline,Stop,winOnly:true)) return;
+                winner=proof.FourthHandResult>0 ? actor : 1-actor;
+            }
+            else if (hand<16)
+            {
+                if (!proof.TryPlanFullDuel(state,plan,19,null,deadline,Stop)) return;
+                winner=proof.Value>0 ? actor : 1-actor;
+            }
+            else winner=-1;
+
+            while (game.State.phase!=Phase.Finished)
+            {
+                if (plan.Count==0)
+                {
+                    if (CastleDuelTurn.Hand(game.State)>=17)
+                        exactTail.PlanByPlacement(game.State,plan,Stop);
+                    else
+                    {
+                        turns.Rank(game.State,policyModel,placements,DuelOrdering.Diverse);
+                        turns.Settle(game.State,placements[0],probe,false,plan,Stop,detectAlternative:false);
+                    }
+                }
+                foreach (var move in plan) game.ApplySimulation(move.Id,stopAtChance:false);
+                plan.Clear();
+            }
+            var scores=game.Scores();
+            if (winner<0) winner=scores[0].player;
+            int margin=scores.Single(result=>result.player==actor).total-scores.Single(result=>result.player!=actor).total;
+            float scaled=(float)CastleHeuristics.WinUtility(margin);
+            for (int seat=0; seat<2; seat++)
+                rows.Add(new Row(group,Features(position,seat),new[]{seat==winner ? 1f : 0f,seat==actor ? scaled : -scaled}));
         }
 
         static long Deadline(int milliseconds) => Stopwatch.GetTimestamp()+(long)(Stopwatch.Frequency*(milliseconds/1000.0));
