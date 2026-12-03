@@ -9,7 +9,7 @@ namespace WhiteCastle
     {
         public double FirstMilliseconds, FallbackMilliseconds, PriorMilliseconds;
         public int FirstAction, Passes, RootWidth, ReplyWidth, Changes, CacheHits, Leaves, Settlements, PriorNodes, PriorCandidates;
-        public int PriorScoredRoots, Attempts, WideReplyDepth;
+        public int PriorScoredRoots;
     }
 
     internal sealed class CastleDuelSearch
@@ -37,8 +37,8 @@ namespace WhiteCastle
         readonly List<CastleMove> candidate=new List<CastleMove>(), passPlan=new List<CastleMove>();
         readonly Score score=new Score();
         readonly double[] utilities=new double[2];
-        int seat, width, wideReplyDepth, alternativeDepth;
-        int firstAction, attempts, passes, lastRootWidth, lastReplyWidth, lastWideReplyDepth, changes, cacheHits, leaves, settlements, referenceHand;
+        int seat, width, alternativeDepth;
+        int firstAction, passes, lastRootWidth, lastReplyWidth, changes, cacheHits, leaves, settlements, referenceHand;
         double firstMilliseconds;
         double[] referenceValues, referenceGreedy;
         IReadOnlyList<CastleDuelTurn.Placement> rootPrior;
@@ -72,7 +72,7 @@ namespace WhiteCastle
             cancellation=token;
             deadline=Math.Min(stop,firstStop);
             Nodes=CompletedDepth=0;
-            attempts=passes=lastRootWidth=lastReplyWidth=lastWideReplyDepth=changes=cacheHits=leaves=settlements=0;
+            passes=lastRootWidth=lastReplyWidth=changes=cacheHits=leaves=settlements=0;
             firstAction=-1;
             firstMilliseconds=0;
             referenceHand=referenceDepth==0 ? 0 : CastleDuelTurn.Hand(state)+referenceDepth;
@@ -85,10 +85,8 @@ namespace WhiteCastle
             root.Position.State.CopyFrom(state);
             int depth=referenceDepth>0 ? referenceDepth : (anchor ? 13 : 19)-CastleDuelTurn.Hand(state);
             // Obtain a complete line at the required horizon before widening deep replies.
-            bool stagedPrior=actionValues==null && prior!=null && preset.duelPriorBudgetPercent>0;
-            bool startNarrow=stagedPrior || actionValues==null && rootWidth>width && depth>=9;
+            bool startNarrow=actionValues==null && rootWidth>width && depth>=9;
             this.width=startNarrow ? 2 : width;
-            wideReplyDepth=int.MaxValue;
             alternativeDepth=startNarrow ? 3 : int.MaxValue;
             try
             {
@@ -103,30 +101,18 @@ namespace WhiteCastle
                     Solve(rootWidth,plan.Find(move=>move.Is("place")));
                 if (startNarrow)
                 {
-                    if ((stagedPrior || preset.duelProgressiveWiden) && depth>3)
-                    {
-                        ExpandReplies(2);
-                        if (depth>5) ExpandReplies(4);
-                    }
-                    ExpandReplies(int.MaxValue);
+                    cache.Clear();
+                    this.width=width;
+                    alternativeDepth=int.MaxValue;
+                    Solve(rootWidth,plan.Find(move=>move.Is("place")));
                 }
                 return true;
             }
             catch (SearchLimit) { return passes!=0; }
             finally { cache.Clear(); boundaryValues.Clear(); referenceValues=referenceGreedy=null; rootPrior=null; }
 
-            void ExpandReplies(int layers)
-            {
-                cache.Clear();
-                this.width=width;
-                wideReplyDepth=layers;
-                alternativeDepth=layers==int.MaxValue ? int.MaxValue : 3;
-                Solve(rootWidth,plan.Find(move=>move.Is("place")));
-            }
-
             void Solve(int limit,CastleMove preferred)
             {
-                attempts++;
                 passPlan.Clear();
                 double result=Search(0,double.NegativeInfinity,double.PositiveInfinity,limit,preferred);
                 if (passPlan.Count==0) throw new InvalidOperationException("No settled White Castle move.");
@@ -139,7 +125,6 @@ namespace WhiteCastle
                 passes++;
                 lastRootWidth=limit;
                 lastReplyWidth=this.width;
-                lastWideReplyDepth=wideReplyDepth;
                 plan.Clear();
                 plan.AddRange(passPlan);
                 Value=result;
@@ -160,8 +145,7 @@ namespace WhiteCastle
         {
             FirstMilliseconds=firstMilliseconds, FallbackMilliseconds=fallback,
             FirstAction=firstAction, Passes=passes, RootWidth=lastRootWidth, ReplyWidth=lastReplyWidth, Changes=changes,
-            CacheHits=cacheHits, Leaves=leaves, Settlements=settlements, Attempts=attempts,
-            WideReplyDepth=lastWideReplyDepth==int.MaxValue ? CompletedDepth-1 : lastWideReplyDepth
+            CacheHits=cacheHits, Leaves=leaves, Settlements=settlements
         };
 
         Level At(int index)
@@ -214,7 +198,7 @@ namespace WhiteCastle
                 level.Moves.Clear();
                 level.Moves.Add(default);
             }
-            int count=Math.Min(level.Moves.Count,index==0 ? rootWidth : index<=wideReplyDepth ? width : 2);
+            int count=Math.Min(level.Moves.Count,index==0 ? rootWidth : width);
             bool referenceRoot=index==0 && referenceValues!=null;
             if (preferred.Id!=null)
             {
@@ -273,9 +257,7 @@ namespace WhiteCastle
             }
         }
 
-        double TerminalValue(CastleSimulation simulation) => TerminalValue(simulation,seat,score);
-
-        internal static double TerminalValue(CastleSimulation simulation,int seat,Score score)
+        double TerminalValue(CastleSimulation simulation)
         {
             simulation.Score(seat,score);
             int own=score.total;

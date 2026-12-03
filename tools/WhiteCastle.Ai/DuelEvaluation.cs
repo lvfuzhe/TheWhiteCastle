@@ -114,8 +114,6 @@ static class DuelEvaluation
         baseline.duelOrdering=null;
         baseline.duelHeuristicLeaves=false;
         baseline.duelSelfishPrior=false;
-        baseline.duelProgressiveWiden=false;
-        baseline.duelPriorBudgetPercent=0;
         var samples=new Sample[count][];
         Parallel.For(0,count,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },index=>
         {

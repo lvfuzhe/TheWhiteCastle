@@ -217,10 +217,8 @@ namespace WhiteCastle
             int priorNodes=0, priorScoredRoots=0;
             if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
             {
-                int priorPercent=preset.duelPriorBudgetPercent;
-                long priorStop=priorPercent==0 ? deadline : start+(deadline-start)*priorPercent/100;
-                if (duelPrior.TryRank(state,duelCandidates,plan,priorStop,cancellation,
-                    anchor ? duelSearch.BoundaryValue : null,priorPercent>0 ? preset.DuelPolicy : null))
+                if (duelPrior.TryRank(state,duelCandidates,plan,deadline,cancellation,
+                    anchor ? duelSearch.BoundaryValue : null))
                 {
                     prior=duelCandidates;
                     rootWidth=prior.Count;
