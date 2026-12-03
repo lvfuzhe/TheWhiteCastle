@@ -198,8 +198,7 @@ namespace WhiteCastle.Editor
     {
         void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith("Assets/Resources/Bga/", StringComparison.OrdinalIgnoreCase) &&
-                !assetPath.Equals("Assets/Resources/BoardScenery/Figures.png", StringComparison.OrdinalIgnoreCase)) return;
+            if (!assetPath.StartsWith("Assets/Resources/Bga/", StringComparison.OrdinalIgnoreCase)) return;
             var importer=(TextureImporter)assetImporter;
             importer.textureType=TextureImporterType.Default;importer.mipmapEnabled=false;importer.alphaIsTransparency=true;
             importer.npotScale=TextureImporterNPOTScale.None;importer.maxTextureSize=4096;

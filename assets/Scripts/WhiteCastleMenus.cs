@@ -1824,76 +1824,6 @@ namespace WhiteCastle
             Debug.Log("WHITE_CASTLE_CARD_AND_CONTROL_AA_OK: 4K, 2.5 degrees, blended pixels per element: " + result);
         }
 
-        IEnumerator SmokePaintedFigures(string output)
-        {
-            StartGame(2, 728);
-            draftShown = false;
-            Refresh();
-            // Sample stable gameplay pixels after the native startup fade.
-            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
-            yield return new WaitForSecondsRealtime(.6f);
-            // Read actual player pixels at each type of subject and at a static patch of sky.
-            var locations = new[] { BoardArtworkPoint(1224, 632), BoardArtworkPoint(2170, 372),
-                BoardArtworkPoint(1065, 58), BoardArtworkPoint(392, 75), BoardArtworkPoint(760, 291),
-                BoardArtworkPoint(449, 100), BoardArtworkPoint(1245, 599) };
-            var sheet = new Texture2D(96 * locations.Length, 96, TextureFormat.RGB24, false);
-            // Read window pixels through the capture API. On D3D the system
-            // back buffer may be unavailable for direct ReadPixels after present.
-            var windowFrame = validationTarget == null
-                ? RenderTexture.GetTemporary(Screen.width, Screen.height, 0, RenderTextureFormat.ARGB32) : null;
-            for (int pose = 0; pose < 2; pose++)
-            {
-                board.localRotation = Quaternion.Euler(0, 0, pose * 8);
-                board.localScale *= pose == 0 ? 1 : .92f;
-                Color32[] first = null;
-                var changed = new int[locations.Length];
-                for (int frame = 0; frame < 15; frame++)
-                {
-                    yield return new WaitForSecondsRealtime(.14f);
-                    Canvas.ForceUpdateCanvases();
-                    if (validationCamera != null) validationCamera.Render();
-                    else
-                    {
-                        yield return new WaitForEndOfFrame();
-                        ScreenCapture.CaptureScreenshotIntoRenderTexture(windowFrame);
-                    }
-                    var previous = RenderTexture.active;
-                    RenderTexture.active = windowFrame != null ? windowFrame : validationTarget;
-                    for (int i = 0; i < locations.Length; i++)
-                    {
-                        var center = RectTransformUtility.WorldToScreenPoint(validationCamera, board.TransformPoint(locations[i]));
-                        if (windowFrame != null && SystemInfo.graphicsUVStartsAtTop)
-                            center.y = windowFrame.height - center.y;
-                        sheet.ReadPixels(new Rect(Mathf.Round(center.x)-48, Mathf.Round(center.y)-48, 96, 96), 96*i, 0, false);
-                    }
-                    RenderTexture.active = previous;
-                    var pixels = sheet.GetPixels32();
-                    if (first == null) first = pixels;
-                    for (int i = 0; i < locations.Length; i++)
-                    {
-                        int count = 0;
-                        // Isolate the heron's neck and the attendant's face from
-                        // adjacent moving feathers and sleeves at window resolution.
-                        int radius = i >= 5 ? 2 : 16;
-                        for (int y = 48-radius; y < 48+radius; y++)
-                        for (int x = 48-radius; x < 48+radius; x++)
-                        {
-                            int index = y * sheet.width + i * 96 + x;
-                            if (Mathf.Abs(pixels[index].r - first[index].r) > 8) count++;
-                        }
-                        changed[i] = Mathf.Max(changed[i], count);
-                    }
-                    if (pose == 0) File.WriteAllBytes(Path.Combine(output, "scenery-" + frame + ".png"), sheet.EncodeToPNG());
-                }
-                if (changed.Take(4).Any(n => n < 12) || changed.Skip(4).Any(n => n > 2))
-                    throw new Exception("Smoke: expected moving hand, horse and wings; stationary sky, neck and face: " + string.Join(", ", changed));
-                Debug.Log("WHITE_CASTLE_SCENERY_OK: canvas=" + root.GetComponent<Canvas>().renderMode + ", screen=" + Screen.width + "x" + Screen.height + ", rotation=" + pose*8 + ", moving pixels=" + string.Join(", ", changed));
-            }
-            Destroy(sheet);
-            if (windowFrame != null) RenderTexture.ReleaseTemporary(windowFrame);
-            ShowHome();
-        }
-
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -1927,17 +1857,7 @@ namespace WhiteCastle
                 Application.Quit(0);
                 yield break;
             }
-            if (Environment.GetCommandLineArgs().Contains("-sceneryWindow"))
-            {
-                string windowOutput = Path.Combine(output, "SceneryWindow");
-                Directory.CreateDirectory(windowOutput);
-                yield return SmokePaintedFigures(windowOutput);
-                Application.Quit(0);
-                yield break;
-            }
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
-            yield return SmokePaintedFigures(output);
-            if (Environment.GetCommandLineArgs().Contains("-sceneryOnly")) { Application.Quit(0); yield break; }
             yield return SmokeBoardEdges();
             yield return SmokeCardAndControlEdges();
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
