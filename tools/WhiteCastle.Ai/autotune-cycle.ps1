@@ -10,8 +10,8 @@ param(
     [int]$Pairs = 8,
     [ValidateRange(0, 20000)]
     [int]$Iterations = 320,
-    [ValidateRange(0, 30000)]
-    [int]$Milliseconds = 0,
+    [ValidateRange(0, 100000)]
+    [int]$Milliseconds = 4000,
     [ValidateRange(0, 2147483647)]
     [int]$Seed = 0,
     [string]$Group,
@@ -92,7 +92,8 @@ if ($candidateChanged -or $manualPreset) {
     $arenaReport = Join-Path $repoRoot "Logs/ai-preset-match/arena-$runId.json"
     Invoke-AiTool @('autotune', 'arena', '--preset', 'current', '--preset', $referencePreset,
         '--pairs', $Pairs, '--iterations', $Iterations, '--milliseconds', $Milliseconds,
-        '--seed', $arenaSeed, '--jobs', $Jobs, '--output', $arenaReport)
+        '--seed', $arenaSeed, '--jobs', $Jobs, '--output', $arenaReport,
+        '--checkpoints', (Join-Path $repoRoot "Logs/ai-preset-match/checkpoints-$runId"))
     if (-not (Test-Path -LiteralPath $arenaReport -PathType Leaf)) { throw 'Arena did not produce a report.' }
 
     Write-Host '[autotune-cycle 5/5] Generate the divergence report.'

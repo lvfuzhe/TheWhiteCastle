@@ -41,6 +41,8 @@ namespace WhiteCastle
         public string duelOrdering;
         public bool duelHeuristicLeaves;
         public bool duelSelfishPrior;
+        public bool duelProgressiveWiden;
+        public int duelPriorBudgetPercent;
         public string finalRoundSearch;
         public double exploration, noiseProbability, noiseAmplitude;
         public AiRoundWeights[] rounds;
@@ -93,8 +95,11 @@ namespace WhiteCastle
                 duelSearchMilliseconds < 0 || duelSearchMilliseconds > MaxDuelSearchMilliseconds ||
                 duelSearchMilliseconds != 0 && (id != "strong-2p" || finalRoundSearch != "placement") ||
                 duelWidenMilliseconds < 0 || duelWidenMilliseconds > duelSearchMilliseconds ||
+                duelPriorBudgetPercent < 0 || duelPriorBudgetPercent >= 100 ||
+                duelPriorBudgetPercent > 0 && !duelSelfishPrior ||
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
-                duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelSelfishPrior || !string.IsNullOrEmpty(duelOrdering)) ||
+                duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelSelfishPrior || duelProgressiveWiden ||
+                    !string.IsNullOrEmpty(duelOrdering)) ||
                 (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "placement" && finalRoundSearch != "exact" &&
                     finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
                 (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||

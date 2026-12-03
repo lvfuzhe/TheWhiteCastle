@@ -50,7 +50,10 @@ static class Tuning
             throw new ArgumentException("Choose --group from: "+string.Join(", ",groups.Keys));
 
         string folder=Path.Combine("ai-tuning",key);
-        var coarseBudget=new Budget(8,0);
+        bool stagedDuel=baseline.duelSearchMilliseconds>0;
+        var coarseBudget=stagedDuel ? new Budget(null,1000) : new Budget(8,0);
+        var rerankBudget=stagedDuel ? new Budget(null,2000) : new Budget(24,0);
+        var screenBudget=stagedDuel ? new Budget(null,4000) : new Budget(64,0);
         string group=requestedGroup ?? LeastTestedGroup(groups.Keys,baseline,other,counts,trials,coarsePairs,coarseBudget,
             Path.Combine(Program.Root,"Logs",folder));
         var random=new Random(seed);
@@ -60,9 +63,9 @@ static class Tuning
         var tested=TestCandidates(baseline,other,group+"-",groups[group],trials,random,coarseBudget,plans,jobs);
 
         var coarse=new Stage("coarse",coarseSeed,coarseBudget,tested);
-        var rerank=RunStage("rerank",counts,rerankPairs,random,new Budget(24,0),
+        var rerank=RunStage("rerank",counts,rerankPairs,random,rerankBudget,
             Rank(coarse.Results).Take(8),baseline,other,jobs,used);
-        var screen=RunStage("screen",counts,screenPairs,random,new Budget(64,0),
+        var screen=RunStage("screen",counts,screenPairs,random,screenBudget,
             Rank(rerank.Results).Take(2),baseline,other,jobs,used);
         var finalist=Rank(screen.Results).FirstOrDefault(run=>run.Summary.PairRewardLow>.5);
         var stages=new List<Stage> { coarse,rerank,screen };
@@ -249,7 +252,9 @@ static class Tuning
     static bool LiveBudget(Budget budget,AiPreset incumbent,AiPreset challenger) =>
         new[]{incumbent,challenger}.All(preset => Enumerable.Range(1,State.RoundCount).All(round =>
             (budget.Iterations ?? preset.IterationsFor(round)) == preset.IterationsFor(round) &&
-            (budget.Milliseconds ?? preset.MillisecondsFor(round)) == preset.MillisecondsFor(round)));
+            (budget.Milliseconds ?? preset.MillisecondsFor(round)) == preset.MillisecondsFor(round) &&
+            (preset.duelSearchMilliseconds==0 || budget.Milliseconds==null ||
+                budget.Milliseconds>=preset.duelSearchMilliseconds)));
 
     internal static bool Eligible(TuningReport report)
     {

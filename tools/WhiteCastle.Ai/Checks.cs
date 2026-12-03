@@ -158,6 +158,9 @@ static class Checks
     {
         var preset=Program.Current("strong-2p");
         if (preset.duelSearchMilliseconds==0) return;
+        preset.duelPriorBudgetPercent=0;
+        preset.duelProgressiveWiden=false;
+        preset.duelWidenMilliseconds=0;
         var round=new CastleDuelTurn(preset);
         var state=Rules.NewGame(2,71039);
         while (state.State.phase==Phase.Draft)
@@ -263,6 +266,22 @@ static class Checks
             Require(CastleDuelTurn.Hand(replay.State)==17,"The provisional plan did not settle the current hand.");
             Require(!prior.TryRank(state.State,placements,priorPlan,0,default) && placements.Count==0 && priorPlan.Count==0,
                 "An expired selfish search reused candidates from another call.");
+            var boundedPreset=preset.Copy();
+            boundedPreset.duelPriorBudgetPercent=35;
+            var boundedPrior=new CastleDuelPrior(boundedPreset);
+            var boundedPlan=new List<CastleMove>();
+            Require(boundedPrior.TryRank(state.State,placements,boundedPlan,0,default,shortlistPolicy:preset.DuelPolicy) &&
+                boundedPrior.ScoredRoots==0 && boundedPlan.Count==0 && placements.Count==5 &&
+                placements.Select(move=>move.Move.ActionIndex).Distinct().Count()==5,
+                "A bounded shortlist could not fill its unscored slots with distinct ordered placements.");
+            var stagedSearch=new CastleDuelSearch(boundedPreset,preset.DuelPolicy,preset.DuelValue);
+            Require(stagedSearch.TryPlan(state.State,boundedPlan,long.MaxValue,default,false,5,5,softStop:0,prior:placements) &&
+                stagedSearch.Stats().Passes==1 && stagedSearch.Stats().Attempts==2 && stagedSearch.Stats().ReplyWidth==2 &&
+                stagedSearch.Stats().RootWidth==5 && boundedPlan[^1].Is("confirm"),
+                "The staged shortlist did not retain a completed narrow alpha-beta pass at the widening deadline.");
+            replay=new Rules(state.State.Copy());
+            foreach (var move in boundedPlan) replay.Apply(move.Id);
+            Require(CastleDuelTurn.Hand(replay.State)==17,"The narrow shortlist plan could not be replayed.");
             engine.Capture(state.State);
             engine.PlanTurn(75,moves,iterations:32,milliseconds:12000);
             Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3 &&
@@ -1308,11 +1327,13 @@ static class Checks
         var root = rules.State.Copy();
         var preset = Program.Current("strong-2p");
         preset.duelSelfishPrior = false;
+        preset.duelPriorBudgetPercent = 0;
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
         minimax.duelWidenMilliseconds = 0;
         minimax.duelOrdering = null;
         minimax.duelHeuristicLeaves = false;
+        minimax.duelProgressiveWiden = false;
         minimax.finalRoundSearch = "minimax";
         minimax.finalRoundMilliseconds = 15000;
         minimax.finalRoundIterations = 12000;

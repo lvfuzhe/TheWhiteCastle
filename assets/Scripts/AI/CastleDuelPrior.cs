@@ -41,7 +41,8 @@ namespace WhiteCastle
         internal int ScoredRoots => ranking.Count;
 
         internal bool TryRank(State state,List<CastleDuelTurn.Placement> candidates,List<CastleMove> bestPlan,
-            long stop,CancellationToken token,CastleDuelValue valueAtBoundary=null)
+            long stop,CancellationToken token,CastleDuelValue valueAtBoundary=null,
+            CastleDuelModel shortlistPolicy=null)
         {
             candidates.Clear();
             bestPlan.Clear();
@@ -71,12 +72,29 @@ namespace WhiteCastle
                     }
                     ranking.Add(result);
                 }
-                ranking.Sort(Compare);
-                for (int i=0; i<Math.Min(CandidateCount,ranking.Count); i++) candidates.Add(ranking[i].Move);
-                return candidates.Count>0;
             }
-            catch (SearchLimit) { return false; }
+            catch (SearchLimit)
+            {
+                if (shortlistPolicy==null) return false;
+            }
             finally { cache.Clear(); boundaryValue=null; }
+
+            ranking.Sort(Compare);
+            int scoredSlots=shortlistPolicy==null ? CandidateCount : CandidateCount-1;
+            for (int i=0; i<Math.Min(scoredSlots,ranking.Count); i++) candidates.Add(ranking[i].Move);
+            if (shortlistPolicy!=null && candidates.Count<CandidateCount)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var ordered=At(0).Moves;
+                turns.Rank(state,shortlistPolicy,ordered,DuelOrdering.Diverse);
+                foreach (var move in ordered)
+                {
+                    if (candidates.Exists(candidate=>candidate.Move.Equals(move.Move))) continue;
+                    candidates.Add(move);
+                    if (candidates.Count==CandidateCount) break;
+                }
+            }
+            return candidates.Count>0;
         }
 
         static int Compare((CastleDuelTurn.Placement Move,double Value) left,(CastleDuelTurn.Placement Move,double Value) right)
@@ -95,6 +113,7 @@ namespace WhiteCastle
             var state=level.Position.State;
             if (state.phase==Phase.Finished)
             {
+                if (preset.duelPriorBudgetPercent>0) return CastleDuelSearch.TerminalValue(level.Position,seat,score);
                 level.Position.Score(seat,score);
                 return score.total;
             }

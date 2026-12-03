@@ -7,8 +7,13 @@ namespace WhiteCastle.AiTools;
 sealed record Budget(int? Iterations,int? Milliseconds);
 sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
 sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false,
-    string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0,DuelSearchStats Duel=null);
+    string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0,DuelSearchStats Duel=null,string Stage=null);
 sealed record GameResult(int[] Scores,int[] Order,int[] Ranking,Turn[] Turns);
+sealed record GameCheckpoint(string NameA,string NameB,AiPreset A,AiPreset B,AiPreset Other,Budget Budget,
+    MatchPlan Plan,bool Swapped,GameResult Game);
+sealed record SearchTiming(string Stage,int Plans,int Fallbacks,double P50Milliseconds,double P95Milliseconds,
+    Dictionary<string,int> Algorithms);
+sealed record DuelTimings(SearchTiming[] A,SearchTiming[] B);
 sealed record PairResult(MatchPlan Plan,GameResult Original,GameResult Swapped)
 {
     public double Margin { get; init; } =
@@ -19,7 +24,7 @@ sealed record MatchSummary(int Pairs,int WinsA,int WinsB,int Draws,double WinRat
     double? PairWinRateLow,double? PairWinRateHigh,double PairedReward,double? PairRewardLow,double? PairRewardHigh,double MeanDifference,double? CiLow,double? CiHigh,double MsPerMoveA,double MsPerMoveB,
     double MeanIterationsA,double MeanIterationsB,double[] FirstPlaceShare);
 sealed record Comparison(string NameA,string NameB,AiPreset A,AiPreset B,AiPreset Other,
-    Budget Budget,PairResult[] Pairs,MatchSummary Summary);
+    Budget Budget,PairResult[] Pairs,MatchSummary Summary,DuelTimings Timings=null);
 sealed record MatchReport(int Version,int Seed,Comparison[] Comparisons);
 
 static class Matches
@@ -41,9 +46,10 @@ static class Matches
     }
 
     public static Comparison Compare(string nameA,string nameB,AiPreset a,AiPreset b,AiPreset other,
-        Budget budget,MatchPlan[] plans,int jobs,bool progress=false)
+        Budget budget,MatchPlan[] plans,int jobs,bool progress=false,string checkpoints=null)
     {
-        var pairs=new PairResult[plans.Length];
+        var results=new GameResult[2*plans.Length];
+        var gamesPerPair=new int[plans.Length];
         int completed=0;
         int games=0;
         long nextUpdate=30_000;
@@ -60,24 +66,36 @@ static class Matches
         }
 
         Action reportProgress=progress ? ReportProgress : null;
-        Parallel.For(0,plans.Length,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },i=>
+        Parallel.For(0,results.Length,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },i=>
         {
-            var plan=plans[i];
+            int pairIndex=i/2;
+            bool swapped=i%2!=0;
+            var plan=plans[pairIndex];
             var presets=new AiPreset[plan.Players];
             Array.Fill(presets,other);
-            presets[plan.FirstSeat]=a; presets[plan.SecondSeat]=b;
-            var first=Play(plan,presets,budget,reportProgress);
-            if (progress) Interlocked.Increment(ref games);
-            presets[plan.FirstSeat]=b; presets[plan.SecondSeat]=a;
-            pairs[i]=new PairResult(plan,first,Play(plan,presets,budget,reportProgress));
+            presets[plan.FirstSeat]=swapped ? b : a;
+            presets[plan.SecondSeat]=swapped ? a : b;
+            var game=Play(plan,presets,budget,reportProgress);
+            if (checkpoints!=null)
+            {
+                VerifyGame(plan,game);
+                string path=Path.Combine(checkpoints,$"{plan.Seed}-{(swapped ? 2 : 1)}.json");
+                Program.AtomicWrite(path,new GameCheckpoint(nameA,nameB,a,b,other,budget,plan,swapped,game));
+            }
+            results[i]=game;
             if (progress)
             {
                 Interlocked.Increment(ref games);
-                int done=Interlocked.Increment(ref completed);
-                Console.WriteLine($"Completed pair {done}/{plans.Length} (seed {plan.Seed}), elapsed {elapsed.Elapsed:hh\\:mm\\:ss}.");
+                if (Interlocked.Increment(ref gamesPerPair[pairIndex])==2)
+                {
+                    int done=Interlocked.Increment(ref completed);
+                    Console.WriteLine($"Completed pair {done}/{plans.Length} (seed {plan.Seed}), elapsed {elapsed.Elapsed:hh\\:mm\\:ss}.");
+                }
             }
         });
-        return new Comparison(nameA,nameB,a,b,other,budget,pairs,Summarize(pairs));
+        var pairs=plans.Select((plan,i)=>new PairResult(plan,results[2*i],results[2*i+1])).ToArray();
+        var timings=plans[0].Players==2 ? new DuelTimings(SummarizeTimings(pairs,true),SummarizeTimings(pairs,false)) : null;
+        return new Comparison(nameA,nameB,a,b,other,budget,pairs,Summarize(pairs),timings);
     }
 
     internal static GameResult Play(MatchPlan plan,AiPreset[] presets,Budget budget,Action reportProgress)
@@ -101,13 +119,19 @@ static class Matches
                 throw new InvalidOperationException("No action at a match decision.");
             double elapsed=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             int iterations=search.CompletedIterations;
+            string stage=plan.Players==2 ? game.State.phase switch
+            {
+                Phase.Draft => "draft",
+                Phase.RoundEnd => $"round-{game.State.round}-settlement",
+                _ => $"hand-{CastleDuelTurn.Hand(game.State):D2}"
+            } : null;
             for (int i=0;i<moves.Count;i++)
             {
                 Program.Stop.Token.ThrowIfCancellationRequested();
                 if (seat!=game.State.active) throw new InvalidOperationException("Plan crossed into another seat's turn.");
                 turns.Add(new Turn(seat,moves[i].Id,elapsed,iterations,i>0,
                     i==0 ? search.EndgameAlgorithm : null,i==0 ? search.EndgameNodes : 0,i==0 ? search.EndgameDepth : 0,
-                    i==0 ? search.DuelStats : null));
+                    i==0 ? search.DuelStats : null,i==0 ? stage : null));
                 game.Apply(moves[i].Id);
                 elapsed=0;
                 iterations=0;
@@ -117,6 +141,27 @@ static class Matches
         var scores=game.Scores();
         return new GameResult(scores.OrderBy(score=>score.player).Select(score=>score.total).ToArray(),
             game.State.order.ToArray(),scores.Select(score=>score.player).ToArray(),turns.ToArray());
+    }
+
+    static SearchTiming[] SummarizeTimings(PairResult[] pairs,bool first)
+    {
+        var turns=pairs.SelectMany(pair=>
+        {
+            int original=first ? pair.Plan.FirstSeat : pair.Plan.SecondSeat;
+            int swapped=first ? pair.Plan.SecondSeat : pair.Plan.FirstSeat;
+            return pair.Original.Turns.Where(turn=>turn.Seat==original)
+                .Concat(pair.Swapped.Turns.Where(turn=>turn.Seat==swapped));
+        });
+        return turns.Where(turn=>turn.Stage!=null).GroupBy(turn=>turn.Stage).OrderBy(stage=>stage.Key)
+            .Select(group=>
+            {
+                var durations=group.Select(turn=>turn.Milliseconds).Order().ToArray();
+                double Percentile(double fraction) => durations[(int)Math.Ceiling(fraction*durations.Length)-1];
+                int fallbacks=group.Count(turn=>turn.EndgameAlgorithm is "duel-prior" or "duel-mcts");
+                var algorithms=group.GroupBy(turn=>turn.EndgameAlgorithm ?? "mcts")
+                    .ToDictionary(algorithm=>algorithm.Key,algorithm=>algorithm.Count());
+                return new SearchTiming(group.Key,durations.Length,fallbacks,Percentile(.50),Percentile(.95),algorithms);
+            }).ToArray();
     }
 
     internal static MatchSummary Summarize(PairResult[] pairs)
@@ -205,16 +250,23 @@ static class Matches
         var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms);
         var refs=args.Many("preset");
         string mode=args.Text("mode","strong"), otherRef=args.Text("others","weak");
-        string output=args.Text("output"), replay=args.Text("replay");
+        string output=args.Text("output"), replay=args.Text("replay"), checkpoints=args.Text("checkpoints");
         bool promotion=args.Flag("promotion-report");
         args.Done();
+        if (promotion && checkpoints!=null) throw new ArgumentException("--checkpoints is for ordinary matches.");
+        if (checkpoints!=null)
+        {
+            checkpoints=Path.Combine(Path.GetFullPath(checkpoints),"match-"+Guid.NewGuid().ToString("N")[..8]);
+            Console.WriteLine("Checkpoints: "+checkpoints);
+        }
+        int comparisonIndex=0;
         if (replay != null)
         {
             var prior=Program.Read<MatchReport>(replay);
             if (prior.Version < 1 || prior.Version > ReportVersion)
                 throw new ArgumentException("Unsupported match report version.");
-            var rerun=prior.Comparisons.Select(run=>Compare(run.NameA,run.NameB,run.A,run.B,run.Other,
-                run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray(),jobs,progress)).ToArray();
+            var rerun=prior.Comparisons.Select(run=>Evaluate(run.NameA,run.NameB,run.A,run.B,run.Other,
+                run.Budget,run.Pairs.Select(pair=>pair.Plan).ToArray())).ToArray();
             Finish(new MatchReport(ReportVersion,prior.Seed,rerun),output);
             return;
         }
@@ -236,13 +288,24 @@ static class Matches
             var plans=Plans(new[]{count},pairs,random);
             AiPreset other=count>2 ? Resolve(otherRef,count,"weak") : null;
             if (args.Command=="match")
-                comparisons.Add(Compare("strong","weak",Resolve("strong",count,mode),Resolve("weak",count,mode),other,budget,plans,jobs,progress));
+                comparisons.Add(Evaluate("strong","weak",Resolve("strong",count,mode),Resolve("weak",count,mode),other,budget,plans));
             else
                 for (int a=0;a<refs.Length;a++)
                 for (int b=a+1;b<refs.Length;b++)
-                    comparisons.Add(Compare(refs[a],refs[b],Resolve(refs[a],count,mode),Resolve(refs[b],count,mode),other,budget,plans,jobs,progress));
+                    comparisons.Add(Evaluate(refs[a],refs[b],Resolve(refs[a],count,mode),Resolve(refs[b],count,mode),other,budget,plans));
         }
         Finish(new MatchReport(ReportVersion,seed,comparisons.ToArray()),output);
+
+        Comparison Evaluate(string nameA,string nameB,AiPreset a,AiPreset b,AiPreset other,Budget time,MatchPlan[] plans)
+        {
+            string destination=null;
+            if (checkpoints!=null)
+            {
+                destination=Path.Combine(checkpoints,(++comparisonIndex).ToString("D2"));
+                Directory.CreateDirectory(destination);
+            }
+            return Compare(nameA,nameB,a,b,other,time,plans,jobs,progress,destination);
+        }
     }
     internal static AiPreset Resolve(string reference,int count,string mode)
     {

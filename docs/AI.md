@@ -22,6 +22,22 @@
 
 第 12 手和第 17–18 手都直接精确求解，持续到完成或取消。第 12 手的精确 αβ 覆盖合法兑换、放骰、子动作和轮末园丁收益，按实际行动席位做极大或极小选择，到第 13 手放骰前结束。第 17–18 手用终局计分专用求解器。
 
+### 分步扩宽实验
+
+[实验预设](../tools/WhiteCastle.Ai/Presets/strong-2p-progressive.json) 保留 100 秒候选搜索硬上限，30 秒后停止继续扩宽已完成的搜索。首轮先增加靠近根节点的两层、再增加四层应手，最后尝试完整扩宽。第 7–11、13–16 手最多用 35% 的硬预算筛选落点。到时用已算完的落点和策略排序补齐名单，至少给策略排序留一个名额。αβ 先完成两分支应手的搜索，再扩宽。第 13–16 手的筛选按终局胜负与分差计值。
+
+用相同盘面比较首次完成耗时、完成的扩宽遍数和最终落点，再用独立种子交换参评席位。下面的命令使用两套预设的实战预算，保存逐局回放记录和汇总。
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --players 2 --pairs 2 --jobs 4 --budget live --seed 183928307 --preset tools/WhiteCastle.Ai/Presets/strong-2p-progressive.json --preset current --checkpoints Logs/duel-progressive/checkpoints --output Logs/duel-progressive/paired-live.json
+```
+
+6 个固定盘面的实战预算对照中，3 个首轮盘面从 100 秒降至 30 秒，完成遍数从 2 增至 4。实验档在第 1 手和第 13 手各改选一次，两次落点的参考效用均下降。
+
+种子 `183928307` 的 2 对实战预算试跑中，实验档赢 1 局、输 3 局，终局均分为 51.25 对 60.00。本批每席每局搜索耗时从 251.0 秒降至 128.4 秒，两边均完成了实际进入的候选 αβ。正式档继续使用现行预设。固定盘面和整局报告保存在 `Logs/duel-progressive/`。
+
+### 策略与价值模型
+
 策略和价值分别用一个本地 CPU 网络。策略输出对应 66 个放骰索引，并与即时落点估值合成排序。正式预设在前两个候选中给启发式首选保留一个名额。落点可通过最少量的合法印章兑换解锁。价值网络只在第三轮起始盘面调用。训练工具随机走合法的前两轮，并从第二轮后段分叉，为第三轮价值标签使用带候选筛选的终局搜索。训练与验证按种子分组。以下命令生成训练数据和资源权重，Python 训练需要 NumPy 和 PyTorch。
 
 ```powershell
@@ -159,6 +175,8 @@ dotnet run --project tools/WhiteCastle.Ai -c Release -- match --players 2 --pair
 
 match 使用相同 seed 交换参评席位，报告保存座次、排名、分数、动作、耗时、迭代数、平均分差和全桌第一名份额。preset-match 支持两个到四个预设两两比较，`match --replay` 可按报告内嵌的现役预设和种子复跑。历史实验的动作记录可用 `autotune trace` 查看。
 
+普通 `match` 和 `preset-match` 可用 `--checkpoints 路径` 在每局结束并通过规则回放校验后，立即保存成绩、动作和预设。双人报告的 `Timings` 按预设汇总开局选牌、各手和轮末结算的 P50、P95、搜索方式及回退次数。
+
 ### 第三轮搜索对照
 
 正式强双人档末两手按手间盘面和规则分搜索。以下实验预设前两轮每手限时 5 秒，第三轮每手使用 15 秒、12000 次 MCTS 迭代或 384000 个对抗搜索节点的上限。擂台记录实际耗时、对抗搜索节点和采用的算法。
@@ -182,7 +200,7 @@ $aiProject = 'tools/WhiteCastle.Ai/WhiteCastle.Ai.csproj'
 $cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 ```
 
-调优报告位于 `Logs/ai-tuning/strong-2p/`。粗筛、排序和预筛分别用 8、24、64 次迭代，终测使用预设实战预算。应用要求至少 48 对，配对混合回报区间下界超过 50%。
+调优报告位于 `Logs/ai-tuning/strong-2p/`。启用分阶段搜索的双人强档粗筛、排序和预筛分别用每手 1、2、4 秒，其他档位分别用 8、24、64 次迭代。终测使用预设实战预算。应用要求至少 48 对，配对混合回报区间下界超过 50%。
 
 ### 五步合并调优
 
@@ -197,7 +215,7 @@ $cycle = '.\tools\WhiteCastle.Ai\autotune-cycle.ps1'
 & $cycle -Mode strong -Players 2 -Jobs 4 -Pairs 96 -Iterations 3200 -Milliseconds 5000 -ApplyEligible
 ```
 
-默认擂台为 8 对、每手最多 320 次固定迭代。每对包含原座和换座两局，`-Pairs 96` 共运行 192 局，`-Milliseconds 5000` 是单次搜索预算。擂台约每 30 秒报告已完成的局数，并在每对结束时报告配对进度；全部结束后写入结果 JSON。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`Group`、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。候选列表也显示选中的组。
+默认擂台为 8 对，单次搜索预算为 4 秒，MCTS 最多 320 次迭代。每对包含原座和换座两局，`-Pairs 96` 共运行 192 局，`-Milliseconds 5000` 可把单次搜索预算改为 5 秒。擂台约每 30 秒报告已完成的局数，每局结束后保存动作和比分，全部结束后写入结果 JSON。每次运行一个固定种子周期，下一轮由使用者显式启动。运行清单位于 `Logs/ai-diagnostics/autotune-cycle-*.json`，记录基线快照、调优报告、`Group`、`TuningSeed`、`ArenaSeed`、候选名单、人工候选路径、擂台报告、分歧报告和应用结果。候选列表也显示选中的组。
 
 需要集中验证一组时，从[调优组表](#调优组)选择组名，用脚本的 `-Group` 或 CLI 的 `--group` 开启新周期。CLI 的 `--game-round 1|2|3` 将可选组限制在指定轮次，`search` 在按轮筛选时不可选。从已有报告继续步骤 4 和 5 时，组别由报告确定。
 
