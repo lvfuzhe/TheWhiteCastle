@@ -31,6 +31,7 @@ namespace WhiteCastle
     public sealed class AiPreset
     {
         public const int CurrentVersion = 2;
+        internal const int MaxDuelSearchMilliseconds = 100_000;
         public int version;
         public string id;
         public int iterations, milliseconds, treeDepth, rolloutSteps;
@@ -89,7 +90,7 @@ namespace WhiteCastle
                 (id != "weak-2p" && id != "weak-multi" && id != "strong-2p" && id != "strong-multi") ||
                 iterations < 0 || iterations > 20000 || milliseconds < 1 || milliseconds > 30000 ||
                 finalRoundIterations < 0 || finalRoundIterations > 20000 || finalRoundMilliseconds < 0 || finalRoundMilliseconds > 30000 ||
-                duelSearchMilliseconds < 0 || duelSearchMilliseconds > 60000 ||
+                duelSearchMilliseconds < 0 || duelSearchMilliseconds > MaxDuelSearchMilliseconds ||
                 duelSearchMilliseconds != 0 && (id != "strong-2p" || finalRoundSearch != "placement") ||
                 duelWidenMilliseconds < 0 || duelWidenMilliseconds > duelSearchMilliseconds ||
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||

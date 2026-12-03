@@ -3,7 +3,7 @@
   "id": "strong-2p",
   "iterations": 3200,
   "milliseconds": 30000,
-  "duelSearchMilliseconds": 60000,
+  "duelSearchMilliseconds": 100000,
   "duelOrdering": "diverse",
   "duelSelfishPrior": true,
   "finalRoundSearch": "placement",

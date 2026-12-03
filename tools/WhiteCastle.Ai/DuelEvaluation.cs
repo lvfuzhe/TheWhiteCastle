@@ -22,7 +22,8 @@ static class DuelEvaluation
         int referenceMs=args.Int("reference-ms",10000,10,60000);
         int handsPerRun=args.Int("timed-count",int.MaxValue,1,int.MaxValue);
         int[] budgets=args.Many("milliseconds").Select(value=>int.Parse(value)).ToArray();
-        if (budgets.Any(value=>value<1 || value>60000)) throw new ArgumentException("--milliseconds 1–60000");
+        if (budgets.Any(value=>value<1 || value>AiPreset.MaxDuelSearchMilliseconds))
+            throw new ArgumentException($"--milliseconds 1–{AiPreset.MaxDuelSearchMilliseconds}");
         var variants=args.Many("preset");
         string input=args.Text("positions"), output=args.Text("output");
         args.Done();

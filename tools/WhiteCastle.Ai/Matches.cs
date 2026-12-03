@@ -199,7 +199,8 @@ static class Matches
             _=>throw new ArgumentException("--players 2|3|4|multi|all") };
         int pairs=args.Int("pairs",4,1,10000), seed=args.Int("seed",46271,1,int.MaxValue);
         int jobs=args.Int("jobs",1,1,64);
-        int iterations=args.Int("iterations",-1,0,20000), ms=args.Int("milliseconds",-1,0,60000);
+        int iterations=args.Int("iterations",-1,0,20000);
+        int ms=args.Int("milliseconds",-1,0,AiPreset.MaxDuelSearchMilliseconds);
         bool live=args.Text("budget","fixed") switch { "live"=>true, "fixed"=>false, _=>throw new ArgumentException("--budget fixed|live") };
         var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms);
         var refs=args.Many("preset");
