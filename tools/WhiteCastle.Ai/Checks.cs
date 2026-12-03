@@ -22,6 +22,7 @@ static class Checks
     public static void Run()
     {
         CheckCore();
+        CheckPublicDuelSearch();
         CheckHybridReward();
         CheckStatistics();
         CheckMixedRewardTuning();
@@ -58,7 +59,10 @@ static class Checks
             int[] openingSchedule=live.State.upcomingDice.ToArray();
             uint openingRandom=live.State.random;
             Require(openingSchedule.Length==dicePerRound*2,"Both future rounds must be fixed at setup.");
-            var sample=new CastleSimulation(count,weak);
+            var deterministicReplay=weak.Copy();
+            deterministicReplay.publicDuelSearch=false;
+            deterministicReplay.publicDuelValue=null;
+            var sample=new CastleSimulation(count,deterministicReplay);
             var full=new CastleSimulation(count,strong);
             var moves=new CastleMove[512];
             var chooser=new Random(173+count);
@@ -86,6 +90,14 @@ static class Checks
                 }
                 full.Apply(chosen);
                 EqualPosition(live.State,full.State);
+                if (count==2)
+                {
+                    var publicState=live.State.Copy();
+                    Rules.ReconstructDuelCardPools(publicState);
+                    Require(publicState.stewardDeck.SequenceEqual(live.State.stewardDeck.Order()) &&
+                        publicState.diplomatDeck.SequenceEqual(live.State.diplomatDeck.Order()),
+                        "The public record could not reconstruct the unrevealed card pool.");
+                }
                 sample.Apply(chosen);
                 if(sample.IsChance)
                 {
@@ -357,6 +369,66 @@ static class Checks
             }
             return reply.Scores()[0].player;
         }
+    }
+
+    static void CheckPublicDuelSearch()
+    {
+        var preset=Program.Current("weak-2p");
+        var game=Rules.NewGame(2,6157);
+        while (game.State.phase==Phase.Draft) game.Apply(game.Choices()[0].id);
+        var changed=game.State.Copy();
+        changed.stewardDeck.Clear();
+        changed.diplomatDeck.Clear();
+        changed.upcomingDice.Clear();
+        changed.random=8675309;
+        var engine=new CastleSearch(preset,2);
+        var plan=new List<CastleMove>();
+        var unchangedPlan=new List<CastleMove>();
+        engine.Capture(game.State);
+        engine.PlanTurn(907,unchangedPlan,iterations:64,milliseconds:0);
+        engine.Capture(changed);
+        engine.PlanTurn(907,plan,iterations:64,milliseconds:0);
+        Require(plan.Count>0 && plan.SequenceEqual(unchangedPlan),"Hidden dice, cards or RNG changed the public plan.");
+
+        var last=Rules.ForSimulation(2);
+        last.State.CopyFrom(game.State,includeHidden:false);
+        var state=last.State;
+        state.round=3; state.turn=5; state.active=0; state.placed=true;
+        state.tasks.Clear();
+        state.tasks.Add(new Effect("refill-room",1,0));
+        state.tasks.Add(new Effect("tile-light"));
+        Array.Clear(state.rooms);
+        foreach (var player in state.players) Array.Clear(player.resources);
+        state.players[0].resources[(int)Resource.Influence]=1;
+        state.players[1].resources[(int)Resource.Point]=1;
+        // 107 offers no scoring light reward here. 112 offers a point,
+        // which lets seat zero win the tie on influence.
+        state.stewardDeck.AddRange(new[]{107,112});
+        var exact=new CastlePublicEndgame(preset);
+        Require(exact.TryValue(state,long.MaxValue,200,default,out double chance) && chance==.5,
+            "The final-hand solver did not weight both refill outcomes equally.");
+        state.tasks.Insert(0,new Effect("tile-light"));
+        Require(exact.TryPlan(state,plan,long.MaxValue,200,default,out chance) && chance==.5 &&
+            plan.Count==1 && plan[0].Is("skip"),"A solved plan crossed a card reveal.");
+        Require(!exact.TryPlan(state,plan,0,200,default,out _) && plan.Count==1 && plan[0].Is("skip"),
+            "An incomplete public solve changed its incumbent.");
+        state.stewardDeck.RemoveAt(0);
+        Require(exact.TryPlan(state,plan,long.MaxValue,200,default,out chance) && chance==1 &&
+            plan.Count==1 && plan[0].Is("skip"),"The known draw did not use the same win and reveal rules.");
+
+        state.tasks.Clear();
+        state.phase=Phase.RoundEnd; state.round=2; state.placed=false;
+        last.RollPublicRound(new Random(321));
+        Require(state.round==3 && state.turn==0 && !last.PendingChance && state.upcomingDice.Count==0 &&
+            state.bridge.GroupBy(die=>die.color).All(bridge=>bridge.Select(die=>die.value)
+                .SequenceEqual(bridge.Select(die=>die.value).Order())),
+            "A sampled round did not reveal a canonical public bridge layout.");
+
+        var coin=new MctsSearch<CoinTree,int>(()=>new CoinTree(),2,2,treeDepth:8,rolloutSteps:3,
+            chanceKey:position=>position.Coin);
+        Require(coin.TryFindMove(new CoinTree(),256,517,out int action) && action==1 && coin.ChanceOutcomes==2,
+            "The MCTS tree did not learn separate continuations after the chance outcome.");
+        Console.WriteLine("PASS public duel search (hidden-state invariance, weighted refill, reveal-safe plan, and chance tree).");
     }
 
     static void CheckDuelBoundaryPrior(AiPreset preset,State state,List<CastleMove> plan,int scoredRoots)
@@ -1961,6 +2033,8 @@ static class Checks
     static void CheckMixedRewardTuning()
     {
         var baseline=Program.Current("weak-2p");
+        baseline.publicDuelSearch=false;
+        baseline.publicDuelValue=null;
         var candidate=baseline.Copy();
         candidate.ForRound(1).immediate+=.1;
         var budget=new Budget(null,null);
@@ -2000,7 +2074,15 @@ static class Checks
         Require(Tuning.Rank(new[]{marginResult,winResult}).First()==winResult &&
             Tuning.Eligible(StrongReport(winResult)) && !Tuning.Eligible(StrongReport(marginResult)),
             "Strong duel promotion must prioritize paired wins over mixed reward.");
-        Console.WriteLine("PASS tuning rewards: strong duel uses paired wins and weak duel retains mixed reward.");
+        var publicCandidate=candidate.Copy();
+        publicCandidate.publicDuelSearch=true;
+        var publicWins=winner with { A=publicCandidate };
+        var publicMargins=margin with { A=publicCandidate };
+        Require(Tuning.Rank(new[]{publicMargins,publicWins}).First()==publicWins &&
+            Tuning.Eligible(Report(publicWins) with { Challenger=publicCandidate }) &&
+            !Tuning.Eligible(Report(publicMargins) with { Challenger=publicCandidate }),
+            "Public duel promotion must prioritize paired wins over mixed reward.");
+        Console.WriteLine("PASS tuning rewards: public and strong duel use paired wins.");
     }
 
     static void CheckHybridReward()
@@ -2034,8 +2116,9 @@ static class Checks
                     if (control==SeatControl.Weak && game.State.round==State.RoundCount && game.State.phase==Phase.Playing &&
                         game.State.turn>=3*count-2 && !game.State.placed && game.State.tasks.Count==0)
                     {
-                        Require(search.CompletedIterations>0 && search.EndgameAlgorithm==null && search.EndgameNodes==0,
-                            "Weak AI did not use MCTS for the final placement.");
+                        Require(count==2 ? search.EndgameAlgorithm is "public-mcts" or "public-expectiminimax" :
+                            search.CompletedIterations>0 && search.EndgameAlgorithm==null && search.EndgameNodes==0,
+                            "Weak AI did not use its public search for the final placement.");
                         weakFinalSearches++;
                     }
                     simulation.State.CopyFrom(game.State);
@@ -2096,5 +2179,27 @@ static class Checks
             utility[PlayerToMove]=IsTerminal?-1:0;
             utility[1-PlayerToMove]=IsTerminal?1:0;
         }
+    }
+
+    sealed class CoinTree : IMctsState<CoinTree,int>
+    {
+        int stage;
+        bool won;
+        public int Coin { get; private set; }
+        public int PlayerToMove=>0;
+        public bool IsChance=>stage==1;
+        public bool IsTerminal=>stage==3;
+        public void CopyFrom(CoinTree source) { stage=source.stage; Coin=source.Coin; won=source.won; }
+        public void SampleHidden(Random random) { }
+        public void ResolveChance(Random random) { Coin=random.Next(2); stage=2; }
+        public int WriteMoves(int[] moves) { moves[0]=0; moves[1]=1; return 2; }
+        public void Apply(int move)
+        {
+            if (stage==0 && move==1) { stage=1; return; }
+            won=stage==2 && move==Coin;
+            stage=3;
+        }
+        public double MoveValue(int move)=>0;
+        public void Evaluate(double[] utilities) { utilities[0]=won ? 1 : -1; utilities[1]=-utilities[0]; }
     }
 }

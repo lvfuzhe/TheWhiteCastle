@@ -1,9 +1,10 @@
 {
   "version": 2,
   "id": "weak-2p",
-  "iterations": 64,
+  "iterations": 12000,
   "milliseconds": 160,
-  "treeDepth": 12,
+  "publicDuelSearch": true,
+  "treeDepth": 36,
   "rolloutSteps": 16,
   "exploration": 0.78,
   "noiseProbability": 0.14,

@@ -171,6 +171,13 @@ namespace WhiteCastle
             return true;
         }
 
+        internal bool TryPlanDeterministicWin(State state, List<CastleMove> plan, int limit, long stop, CancellationToken token)
+        {
+            winOnly = true;
+            try { return TryPlan(state,plan,true,limit,stop,token); }
+            finally { winOnly = false; }
+        }
+
         double Search(int index, int depth, double alpha, double beta)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -201,7 +208,8 @@ namespace WhiteCastle
                 return estimate;
             }
 
-            if (winOnly && index > 0 && CastleDuelTurn.Hand(state) == 17 && CastleDuelTurn.AtPlacement(state))
+            if (winOnly && lastTwoRefutations != null && index > 0 &&
+                CastleDuelTurn.Hand(state) == 17 && CastleDuelTurn.AtPlacement(state))
             {
                 lastTwo.At(0).Load(state);
                 // The specialized reply proof reports the previous player's result.

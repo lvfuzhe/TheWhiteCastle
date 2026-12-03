@@ -183,10 +183,12 @@ static class Tuning
             .ThenByDescending(run=>run.A.Duel ? run.Summary.MeanDifference : 0);
 
     static double RankingScore(Comparison run) =>
-        run.A.id=="strong-2p" ? run.Summary.PairedWinRate : run.Summary.PairedReward;
+        UsesWinRate(run.A) ? run.Summary.PairedWinRate : run.Summary.PairedReward;
 
     static double? AcceptanceLow(AiPreset preset,MatchSummary summary) =>
-        preset.id=="strong-2p" ? summary.PairWinRateLow : summary.PairRewardLow;
+        UsesWinRate(preset) ? summary.PairWinRateLow : summary.PairRewardLow;
+
+    static bool UsesWinRate(AiPreset preset) => preset.id=="strong-2p" || preset.publicDuelSearch;
 
     static Stage RunStage(string name,int[] counts,int pairs,Random random,Budget budget,
         IEnumerable<Comparison> incoming,AiPreset baseline,AiPreset other,int jobs,HashSet<int> used)
@@ -259,7 +261,8 @@ static class Tuning
     static bool PromotionBudget(Budget budget,AiPreset incumbent,AiPreset challenger) => budget.UnlimitedDuel ?
         budget.Iterations==null && budget.Milliseconds==null && incumbent.id=="strong-2p" &&
             challenger.id=="strong-2p" && incumbent.duelSearchMilliseconds>0 && challenger.duelSearchMilliseconds>0 :
-        new[]{incumbent,challenger}.All(preset => Enumerable.Range(1,State.RoundCount).All(round =>
+        new[]{incumbent,challenger}.All(preset => (!preset.publicDuelSearch || budget.Milliseconds==null) &&
+            Enumerable.Range(1,State.RoundCount).All(round =>
             (budget.Iterations ?? preset.IterationsFor(round)) == preset.IterationsFor(round) &&
             (budget.Milliseconds ?? preset.MillisecondsFor(round)) == preset.MillisecondsFor(round) &&
             (preset.duelSearchMilliseconds==0 || budget.Milliseconds==null ||

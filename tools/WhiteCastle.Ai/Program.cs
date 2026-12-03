@@ -40,13 +40,16 @@ static class Program
                 case "duel-eval":
                     DuelEvaluation.Run(args);
                     break;
+                case "public-duel-train":
+                    PublicDuelTraining.Run(args);
+                    break;
                 case "apply":
                     string path = args.RequiredPosition("report path");
                     args.Done();
                     Tuning.Apply(path);
                     break;
                 default:
-                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | duel-data | duel-eval | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
+                    Console.WriteLine("WhiteCastle.Ai: check | match | preset-match | duel-data | duel-eval | public-duel-train | autotune run|collect|diverge|trace|arena|ablate | apply REPORT");
                     return argv.Length == 0 || args.Command is "help" or "--help" ? 0 : 2;
             }
             return 0;
@@ -137,7 +140,8 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
             nameof(AiPreset.duelWidenMilliseconds) or nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or
-            nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelFullSearch));
+            nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelFullSearch) or nameof(AiPreset.publicDuelSearch) or
+            nameof(AiPreset.publicDuelValue));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.

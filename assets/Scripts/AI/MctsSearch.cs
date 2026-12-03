@@ -43,6 +43,10 @@ namespace PortableBoardAi
         private readonly Func<TState, bool, bool> canRefine;
         private readonly Func<TState, TMove, double> refineMove;
         private readonly Func<TState, TMove, double> refineRootMove;
+        private readonly Func<TState, object> chanceKey;
+        private readonly Func<TState, double[], long, CancellationToken, bool> solveLeaf;
+        private readonly Func<TState, TMove[], int> rolloutMoves;
+        private readonly Dictionary<(int Parent, object Position), int> chanceChildren = new();
         private readonly Dictionary<(int Scope, int Depth, object Position), int> transpositions =
             new Dictionary<(int Scope, int Depth, object Position), int>();
         private readonly double[] utilities;
@@ -55,6 +59,7 @@ namespace PortableBoardAi
         public int CompletedIterations { get; private set; }
         internal int TranspositionHits { get; private set; }
         internal int MaximumDepth { get; private set; }
+        internal int ChanceOutcomes => chanceChildren.Count;
 
         public MctsSearch(Func<TState> createBuffer, int playerCount, int maxMoves,
             int treeDepth = 16, int rolloutSteps = 22, double exploration = 0.75,
@@ -62,7 +67,9 @@ namespace PortableBoardAi
             Func<TState, object> positionKey = null, Func<TMove, bool> endsTurn = null,
             Func<TState, TMove, TMove, bool> preferWhenClose = null,
             Func<TState, bool, bool> canRefine = null, Func<TState, TMove, double> refineMove = null,
-            Func<TState, TMove, double> refineRootMove = null)
+            Func<TState, TMove, double> refineRootMove = null, Func<TState, object> chanceKey = null,
+            Func<TState, double[], long, CancellationToken, bool> solveLeaf = null,
+            Func<TState, TMove[], int> rolloutMoves = null)
         {
             if (createBuffer == null) throw new ArgumentNullException(nameof(createBuffer));
             if (playerCount < 2) throw new ArgumentOutOfRangeException(nameof(playerCount));
@@ -89,6 +96,9 @@ namespace PortableBoardAi
             this.canRefine = canRefine;
             this.refineMove = refineMove;
             this.refineRootMove = refineRootMove;
+            this.chanceKey = chanceKey;
+            this.solveLeaf = solveLeaf;
+            this.rolloutMoves = rolloutMoves;
             moves = new TMove[maxMoves];
             path = new int[checked(treeDepth + 1)];
             utilities = new double[playerCount];
@@ -105,6 +115,7 @@ namespace PortableBoardAi
             CompletedIterations = 0;
             TranspositionHits = MaximumDepth = nodeCount = edgeCount = 0;
             transpositions.Clear();
+            chanceChildren.Clear();
             move = default;
             if (snapshot.IsTerminal || snapshot.IsChance) return false;
 
@@ -137,10 +148,27 @@ namespace PortableBoardAi
 
                 var node = 0;
                 var depth = 0;
-                while (depth < treeDepth && !simulation.IsTerminal && !simulation.IsChance)
+                while (depth < treeDepth && !simulation.IsTerminal)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     if (Stopwatch.GetTimestamp() >= deadline) break;
+                    if (simulation.IsChance)
+                    {
+                        if (chanceKey == null) break;
+                        simulation.ResolveChance(random);
+                        var outcome = (node, chanceKey(simulation));
+                        bool expanded = !chanceChildren.TryGetValue(outcome, out int child);
+                        if (expanded)
+                        {
+                            child = nodeCount++;
+                            nodes[child] = new Node { Scope = child };
+                            chanceChildren.Add(outcome, child);
+                        }
+                        path[depth++] = ~child;
+                        node = child;
+                        if (expanded) break;
+                        continue;
+                    }
                     var wideningLimit = 3 + (int)(1.6 * Math.Sqrt(nodes[node].Visits));
                     var edge = nodes[node].EdgeCount < wideningLimit ? Expand(node, depth + 1) : 0;
                     if (edge != 0)
@@ -154,21 +182,27 @@ namespace PortableBoardAi
                     node = edges[edge].Target;
                 }
 
-                for (var step = 0; step < rolloutSteps && !simulation.IsTerminal; step++)
+                bool solved = solveLeaf != null && solveLeaf(simulation, utilities, deadline, cancellation);
+                for (var step = 0; !solved && step < rolloutSteps && !simulation.IsTerminal; step++)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     if (Stopwatch.GetTimestamp() >= deadline) break;
                     if (simulation.IsChance) simulation.ResolveChance(random);
-                    else simulation.Apply(BestHeuristicMove(ReadMoves(), random, true));
+                    else simulation.Apply(BestHeuristicMove(ReadMoves(rollout:true), random, true));
                 }
                 if (Stopwatch.GetTimestamp() >= deadline) break;
-                simulation.Evaluate(utilities);
+                if (!solved) simulation.Evaluate(utilities);
                 CompletedIterations++;
                 MaximumDepth = Math.Max(MaximumDepth, depth);
                 nodes[0].Visits++;
                 for (var index = 0; index < depth; index++)
                 {
                     var visited = path[index];
+                    if (visited < 0)
+                    {
+                        nodes[~visited].Visits++;
+                        continue;
+                    }
                     edges[visited].Visits++;
                     nodes[edges[visited].Target].Visits++;
                     for (var seat = 0; seat < playerCount; seat++)
@@ -236,9 +270,9 @@ namespace PortableBoardAi
             return best;
         }
 
-        private int ReadMoves()
+        private int ReadMoves(bool rollout = false)
         {
-            var count = simulation.WriteMoves(moves);
+            var count = rollout && rolloutMoves != null ? rolloutMoves(simulation,moves) : simulation.WriteMoves(moves);
             if (count < 1 || count > moves.Length)
                 throw new InvalidOperationException("A decision state must write one or more legal moves within the buffer.");
             return count;

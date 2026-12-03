@@ -30,6 +30,8 @@ namespace WhiteCastle
 
         internal CastlePosition Read(State state, bool includeHidden) => Read(state,includeHidden,-1);
 
+        internal CastlePosition ReadPublicDuel(State state) => Read(state,false,-1,includeCardPools:true);
+
         internal CastlePosition ReadFinalReplyBoard(State state, int responder) => ReadReplyBoard(state,responder,replay:false);
 
         internal CastlePosition ReadFifthHandReplyBoard(State state) => ReadReplyBoard(state,state.active,replay:true);
@@ -79,7 +81,7 @@ namespace WhiteCastle
 
         internal CastlePosition ReadLastHand(State state) => Read(state,includeHidden:true,state.active);
 
-        CastlePosition Read(State state, bool includeHidden, int lastActor)
+        CastlePosition Read(State state, bool includeHidden, int lastActor, bool includeCardPools=false)
         {
             fields.Clear();
             fields.Add(state.version);
@@ -138,11 +140,12 @@ namespace WhiteCastle
             {
                 fields.Add(unchecked((int)state.random));
                 Add(state.upcomingDice);
+            }
+            if (includeHidden || includeCardPools)
+            {
                 Add(state.stewardDeck);
                 Add(state.diplomatDeck);
             }
-            // Weak search stops tree traversal before a reveal. All samples
-            // in that tree therefore share the original unseen card multiset.
             return new CastlePosition(fields);
         }
 

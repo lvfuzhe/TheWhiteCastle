@@ -126,12 +126,12 @@ namespace WhiteCastle
             return buffer;
         }
 
-        public void CopyFrom(State source)
+        public void CopyFrom(State source, bool includeHidden = true)
         {
             if (ReferenceEquals(this, source)) return;
             if (dicePool == null) dicePool = new List<Die>(15);
             if (effectPool == null) effectPool = new List<Effect>(48);
-            version=source.version; random=source.random; phase=source.phase; round=source.round;
+            version=source.version; random=includeHidden ? source.random : 1; phase=source.phase; round=source.round;
             turn=source.turn; active=source.active; draftIndex=source.draftIndex; stamp=source.stamp;
             nextDie=source.nextDie; domainBonusMask=source.domainBonusMask; placed=source.placed;
             rightBridgeMask=source.rightBridgeMask; daimyo=source.daimyo; last=source.last;
@@ -147,8 +147,9 @@ namespace WhiteCastle
             else for (int i=0; i<3; i++) favorPieces[i]=-1;
             Array.Copy(source.draftResources,draftResources,draftResources.Length);
             Array.Copy(source.draftActions,draftActions,draftActions.Length);
-            CopyList(stewardDeck,source.stewardDeck); CopyList(diplomatDeck,source.diplomatDeck);
-            CopyList(upcomingDice,source.upcomingDice);
+            CopyList(stewardDeck,includeHidden ? source.stewardDeck : null);
+            CopyList(diplomatDeck,includeHidden ? source.diplomatDeck : null);
+            CopyList(upcomingDice,includeHidden ? source.upcomingDice : null);
             CopyList(daimyoArrivals,source.daimyoArrivals); CopyList(roundGardeners,source.roundGardeners);
             CopyDice(bridge,source.bridge);
             CopyEffects(tasks,source.tasks);

@@ -42,6 +42,8 @@ namespace WhiteCastle
         public bool duelHeuristicLeaves;
         public bool duelSelfishPrior;
         public bool duelFullSearch;
+        public bool publicDuelSearch;
+        public double[] publicDuelValue;
         public string finalRoundSearch;
         public double exploration, noiseProbability, noiseAmplitude;
         public AiRoundWeights[] rounds;
@@ -68,6 +70,7 @@ namespace WhiteCastle
         {
             var copy = (AiPreset)MemberwiseClone();
             copy.rounds = Array.ConvertAll(rounds, round => round.Copy());
+            if (publicDuelValue != null) copy.publicDuelValue = (double[])publicDuelValue.Clone();
             return copy;
         }
 
@@ -96,6 +99,10 @@ namespace WhiteCastle
                 duelWidenMilliseconds < 0 || duelWidenMilliseconds > duelSearchMilliseconds ||
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
                 duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelSelfishPrior || duelFullSearch || !string.IsNullOrEmpty(duelOrdering)) ||
+                publicDuelSearch && id != "weak-2p" ||
+                publicDuelValue != null && publicDuelValue.Length != 0 && (!publicDuelSearch ||
+                    publicDuelValue.Length != State.RoundCount*CastleSimulation.PublicValueInputs ||
+                    Array.Exists(publicDuelValue,weight=>!Between(weight,-16,16))) ||
                 (!string.IsNullOrEmpty(finalRoundSearch) && finalRoundSearch != "placement" && finalRoundSearch != "exact" &&
                     finalRoundSearch != "hybrid" && finalRoundSearch != "minimax") ||
                 (id != "strong-2p" && (finalRoundIterations != 0 || finalRoundMilliseconds != 0 || !string.IsNullOrEmpty(finalRoundSearch))) ||

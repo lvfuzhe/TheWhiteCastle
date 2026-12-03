@@ -14,6 +14,7 @@ namespace WhiteCastle
         public const int LastInfluenceSpace = 20;
         internal const int SealLimit = 5;
         static readonly Resource[] WellTileResources = { Resource.Coin, Resource.Any, Resource.Food, Resource.Pearl, Resource.Iron };
+        static readonly int[] DuelExcludedCards = { 101,103,106,108,111,114,201,209,212 };
         List<(int player, Resource resource, int amount)> resourceChanges;
 
         public Rules(State state, bool resume = false)
@@ -51,9 +52,8 @@ namespace WhiteCastle
             s.order = shuffledOrder.ToArray();
             for(int i=0;i<count;i++) s.players[s.order[i]].influenceStamp=count-i;
             s.stamp=count;
-            var excluded=count==2?new[]{101,103,106,108,111,114,201,209,212}:new int[0];
-            s.stewardDeck = Enumerable.Range(101,15).Except(excluded).ToList(); Shuffle(s,s.stewardDeck);
-            s.diplomatDeck = Enumerable.Range(201,12).Except(excluded).ToList(); Shuffle(s,s.diplomatDeck);
+            FillCourtierDecks(s);
+            Shuffle(s,s.stewardDeck); Shuffle(s,s.diplomatDeck);
             for(int retry=0;retry<100;retry++)
             {
                 for(int i=0;i<5;i++) s.rooms[i]=Draw(i<3?s.stewardDeck:s.diplomatDeck);
@@ -90,6 +90,34 @@ namespace WhiteCastle
         static void Shuffle<T>(State s,List<T> list)
         { for(int i=list.Count-1;i>0;i--) { int j=Next(s,i+1);var t=list[i];list[i]=list[j];list[j]=t; } }
         static int Draw(List<int> deck) { if(deck.Count==0) return 0;int x=deck[0];deck.RemoveAt(0);return x; }
+
+        static void FillCourtierDecks(State state)
+        {
+            state.stewardDeck.Clear();
+            state.diplomatDeck.Clear();
+            bool duel = state.players.Length == 2;
+            for (int id = 101; id <= 115; id++)
+                if (!duel || Array.IndexOf(DuelExcludedCards,id) < 0) state.stewardDeck.Add(id);
+            for (int id = 201; id <= 212; id++)
+                if (!duel || Array.IndexOf(DuelExcludedCards,id) < 0) state.diplomatDeck.Add(id);
+        }
+
+        internal static void ReconstructDuelCardPools(State state)
+        {
+            FillCourtierDecks(state);
+            foreach (int card in state.rooms) RemoveSeen(card);
+            foreach (var player in state.players)
+            {
+                RemoveSeen(player.actionCard);
+                foreach (int card in player.lanternCards) RemoveSeen(card);
+            }
+
+            void RemoveSeen(int card)
+            {
+                if (card >= 201) state.diplomatDeck.Remove(card);
+                else if (card >= 101) state.stewardDeck.Remove(card);
+            }
+        }
         static void SetupDieTiles(State s)
         {
             // Fifteen physical tiles: five resource backs for each die color.
@@ -413,6 +441,37 @@ namespace WhiteCastle
 
         internal bool PendingChance => State.tasks.Count > 0 ? State.tasks[0].kind == "refill-room" :
             State.phase == Phase.RoundEnd && !State.placed && State.roundGardeners.Count == 0;
+
+        internal List<int> PendingRefillPool => State.tasks.Count > 0 && State.tasks[0].kind == "refill-room" ?
+            (State.tasks[0].arg < 3 ? State.stewardDeck : State.diplomatDeck) : null;
+
+        internal void ResolvePublicRefill(int index)
+        {
+            var pool = PendingRefillPool;
+            if (pool == null) throw new InvalidOperationException("No pending room refill.");
+            State.rooms[State.tasks[0].arg] = pool[index];
+            pool.RemoveAt(index);
+            State.tasks.RemoveAt(0);
+            Pump(true);
+        }
+
+        internal void RollPublicRound(Random random)
+        {
+            if (!PendingChance || State.tasks.Count != 0)
+                throw new InvalidOperationException("No pending public roll.");
+            int perColor = State.players.Length+1;
+            State.upcomingDice.Clear();
+            for (int color = 0; color < 3; color++)
+            {
+                int first = State.upcomingDice.Count;
+                for (int i = 0; i < perColor; i++) State.upcomingDice.Add(random.Next(1,7));
+                // Die IDs only break ties between equal faces. Assign canonical
+                // IDs so all permutations of each bridge share one public state.
+                State.upcomingDice.Sort(first,perColor,Comparer<int>.Default);
+            }
+            NextGardener();
+            Pump(true);
+        }
 
         internal void ResolveSimulationChance()
         {

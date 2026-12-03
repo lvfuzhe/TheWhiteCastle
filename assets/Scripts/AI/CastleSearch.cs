@@ -66,6 +66,7 @@ namespace WhiteCastle
         readonly CastleEndgameSearch endgame;
         readonly CastleDuelSearch duelSearch;
         readonly CastleDuelPrior duelPrior;
+        readonly CastlePublicEndgame publicEndgame;
         readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(CastleDuelPrior.CandidateCount);
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
@@ -80,6 +81,7 @@ namespace WhiteCastle
             snapshot = new CastleSimulation(players, this.preset);
             planningRoot = new CastleSimulation(players, this.preset);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
+            if (preset.publicDuelSearch) publicEndgame = new CastlePublicEndgame(this.preset);
             if (!string.IsNullOrEmpty(this.preset.finalRoundSearch))
                 endgame = new CastleEndgameSearch(this.preset);
             if (preset.duelSearchMilliseconds>0)
@@ -97,26 +99,32 @@ namespace WhiteCastle
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
                 preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude,
-                mergePositions ? simulation => positionKeys.Read(simulation.State, this.preset.Omniscient) : null,
+                mergePositions ? simulation => this.preset.publicDuelSearch ? positionKeys.ReadPublicDuel(simulation.State) :
+                    positionKeys.Read(simulation.State, this.preset.Omniscient) : null,
                 EndsTurn, (simulation, choice, alternative) => choice.Is("confirm") && alternative.Is("trade") &&
                     turnPlan.CanDeferAtConfirmation(simulation, alternative, choice),
                 (simulation, rollout) => simulation.HasContinuation(rollout),
                 (simulation, move) => simulation.ContinuationAdjustment(move, thorough:false),
-                (simulation, move) => simulation.ContinuationAdjustment(move));
+                (simulation, move) => simulation.ContinuationAdjustment(move),
+                chanceKey: publicEndgame == null ? null : simulation => positionKeys.ReadPublicDuel(simulation.State),
+                solveLeaf: publicEndgame == null ? null : SolvePublicLeaf,
+                rolloutMoves: publicEndgame == null ? null : (simulation,moves) =>
+                    simulation.WriteMoves(moves,rollout:true));
         }
 
         // Call on the owner thread. Search only touches its private copy thereafter.
         public void Capture(State live)
         {
-            snapshot.State.CopyFrom(live);
-            if (!preset.Omniscient) snapshot.ForgetHiddenOrder();
+            snapshot.State.CopyFrom(live,includeHidden:!preset.publicDuelSearch);
+            if (preset.publicDuelSearch) Rules.ReconstructDuelCardPools(snapshot.State);
+            else if (!preset.Omniscient) snapshot.ForgetHiddenOrder();
         }
 
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null)
         {
             int round = snapshot.State.round;
-            if (UsesDuelSearch(milliseconds) || UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
+            if (publicEndgame != null || UsesDuelSearch(milliseconds) || UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
                 milliseconds ?? preset.MillisecondsFor(round)))
             {
                 var plan = new List<CastleMove>();
@@ -137,6 +145,7 @@ namespace WhiteCastle
         internal DuelSearchStats DuelStats { get; private set; }
         internal int TranspositionHits => search.TranspositionHits;
         internal int MaximumDepth => search.MaximumDepth;
+        internal double? PublicWinProbability { get; private set; }
 
         // Call on the owner thread after Capture, outside a running search.
         public void WriteActionMask(Span<bool> mask)
@@ -164,8 +173,14 @@ namespace WhiteCastle
             EndgameNodes = 0;
             EndgameDepth = 0;
             DuelStats = null;
+            PublicWinProbability = null;
             CompletedIterations = 0;
             plan.Clear();
+            if (publicEndgame != null)
+            {
+                PlanPublicDuel(seed,plan,visits,milliseconds,unlimitedDuel,cancellation);
+                return;
+            }
             if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation))
             {
                 if (preset.duelFullSearch && state.round == 2 && duelSearch.BoundaryValue.SupportsLaterHands &&
@@ -198,6 +213,45 @@ namespace WhiteCastle
                 EndgameNodes = endgame.Nodes;
                 EndgameDepth = endgame.CompletedDepth;
             }
+        }
+
+        void PlanPublicDuel(int seed,List<CastleMove> plan,int visits,int? milliseconds,bool unlimited,CancellationToken token)
+        {
+            var state = snapshot.State;
+            if (snapshot.IsChance || snapshot.IsTerminal) return;
+            publicEndgame.Clear();
+            int time = unlimited ? 0 : milliseconds ?? 0;
+            long deadline = DuelDeadline(time);
+            bool endgame = state.round == State.RoundCount && state.phase == Phase.Playing && state.turn >= 3;
+            if (endgame && visits > 0)
+            {
+                int limit = unlimited || !milliseconds.HasValue ? int.MaxValue :
+                    (int)Math.Min(4_000_000L,visits*64L);
+                long stop = time > 1 ? DuelDeadline(time-time/4) : deadline;
+                if (publicEndgame.TryPlan(state,plan,stop,limit,token,out double probability))
+                {
+                    EndgameAlgorithm = "public-expectiminimax";
+                    EndgameNodes = publicEndgame.Nodes;
+                    EndgameDepth = 19-CastleDuelTurn.Hand(state);
+                    PublicWinProbability = probability;
+                    return;
+                }
+                EndgameNodes = publicEndgame.Nodes;
+                if (time > 0) time = Math.Max(1,(int)((deadline-Stopwatch.GetTimestamp())*
+                    (1000.0/Stopwatch.Frequency)));
+            }
+            PlanMctsTurn(seed,plan,token,visits,time);
+            EndgameAlgorithm = "public-mcts";
+        }
+
+        bool SolvePublicLeaf(CastleSimulation simulation,double[] utilities,long deadline,CancellationToken token)
+        {
+            var state = simulation.State;
+            if (state.phase != Phase.Playing || state.round != State.RoundCount || state.turn < 4 ||
+                !publicEndgame.TryValue(state,deadline,96,token,out double value)) return false;
+            utilities[0] = 2*value-1;
+            utilities[1] = -utilities[0];
+            return true;
         }
 
         int DuelTime(int? milliseconds, bool unlimited) => unlimited ? 0 :
@@ -321,7 +375,7 @@ namespace WhiteCastle
                 if (planningRoot.WriteMoves(forcedMoves) != 1)
                 {
                     if (search.TryFindMove(planningRoot, visits, seed, out var first,
-                        !preset.Omniscient, time - reviewTime, cancellation))
+                        !preset.Omniscient && !preset.publicDuelSearch, time - reviewTime, cancellation))
                     {
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
@@ -483,16 +537,29 @@ namespace WhiteCastle
                 int top = deck[i]; deck[i] = deck[j]; deck[j] = top;
             }
         }
-        public void ResolveChance(Random random) => rules.ResolveSimulationChance();
+        public void ResolveChance(Random random)
+        {
+            if (!preset.publicDuelSearch) rules.ResolveSimulationChance();
+            else
+            {
+                var pool = rules.PendingRefillPool;
+                if (pool == null) rules.RollPublicRound(random);
+                else rules.ResolvePublicRefill(random.Next(pool.Count));
+                estimates.ResetOpponentChoices();
+            }
+        }
         public int WriteMoves(CastleMove[] destination)
             => WriteMoves(destination, pruneRewards:true);
 
-        internal int WriteMoves(CastleMove[] destination, bool pruneRewards)
+        internal int WriteMoves(CastleMove[] destination, bool pruneRewards = true, bool rollout = false)
         {
             estimates.ResetOpponentChoices();
             rules.FillChoices(choices);
-            deploymentChoices.Filter(choices);
-            if (pruneRewards) estimates.PruneRewardChoices(choices);
+            if (!preset.publicDuelSearch || rollout)
+            {
+                deploymentChoices.Filter(choices);
+                if (pruneRewards) estimates.PruneRewardChoices(choices);
+            }
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
             for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);
             return choices.Count;
@@ -533,6 +600,54 @@ namespace WhiteCastle
             estimates.ContinuationAdjustment(move, thorough);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
         internal double PlacementValue(CastleMove move) => estimates.MoveValue(move,out _,out _,assessOpponent:false);
-        public void Evaluate(double[] utilities) => estimates.Evaluate(utilities);
+        internal const int PublicValueInputs = 4;
+        readonly double[] publicValueFeatures = new double[PublicValueInputs];
+
+        internal void WritePublicValueFeatures(double[] features)
+        {
+            estimates.Evaluate(features);
+            double utility = Math.Min(.999999,Math.Max(-.999999,features[0]));
+            features[0] = .5*Math.Log((1+utility)/(1-utility));
+            Score(0,terminalScore);
+            int score = terminalScore.total;
+            Score(1,terminalScore);
+            features[1] = (score-terminalScore.total)/12.0;
+            features[2] = 0;
+            if (State.phase == Phase.Playing)
+                for (int turn = State.turn+(State.placed ? 1 : 0); turn < 6; turn++)
+                    features[2] += State.order[turn%2] == 0 ? 1 : -1;
+            features[3] = 0;
+            for (int seat = 0; seat < 2; seat++)
+                foreach (int garden in State.players[seat].gardeners)
+                    if (garden >= 0) features[3] += seat == 0 ? 1 : -1;
+        }
+
+        public void Evaluate(double[] utilities)
+        {
+            bool calibrated = preset.publicDuelValue != null && preset.publicDuelValue.Length > 0;
+            if (!preset.publicDuelSearch || (!IsTerminal && !calibrated))
+            {
+                estimates.Evaluate(utilities);
+                return;
+            }
+            if (!IsTerminal)
+            {
+                WritePublicValueFeatures(publicValueFeatures);
+                int offset = (State.round-1)*PublicValueInputs;
+                double logit = 0;
+                for (int i = 0; i < PublicValueInputs; i++) logit += publicValueFeatures[i]*preset.publicDuelValue[offset+i];
+                utilities[0] = Math.Tanh(logit*.5);
+                utilities[1] = -utilities[0];
+                return;
+            }
+            Score(0,terminalScore);
+            int first = terminalScore.total;
+            Score(1,terminalScore);
+            utilities[0] = first == terminalScore.total ? State.order[0] == 0 ? 1 : -1 :
+                Math.Sign(first-terminalScore.total);
+            utilities[1] = -utilities[0];
+        }
+
+        readonly Score terminalScore = new();
     }
 }

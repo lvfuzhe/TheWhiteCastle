@@ -7,7 +7,8 @@ namespace WhiteCastle.AiTools;
 sealed record Budget(int? Iterations,int? Milliseconds,bool UnlimitedDuel=false);
 sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
 sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false,
-    string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0,DuelSearchStats Duel=null,string Stage=null);
+    string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0,DuelSearchStats Duel=null,string Stage=null,
+    double? PublicWinProbability=null);
 sealed record GameResult(int[] Scores,int[] Order,int[] Ranking,Turn[] Turns);
 sealed record GameCheckpoint(string NameA,string NameB,AiPreset A,AiPreset B,AiPreset Other,Budget Budget,
     MatchPlan Plan,bool Swapped,GameResult Game);
@@ -112,7 +113,8 @@ static class Matches
             var search=engines[seat];
             long start=Stopwatch.GetTimestamp();
             search.Capture(game.State);
-            int decisionSeed=unchecked(plan.Seed*397 + turns.Count*7919 + seat);
+            int decisionSeed=unchecked(presets[seat].publicDuelSearch ?
+                turns.Count*1640531527 + seat*7919 : plan.Seed*397 + turns.Count*7919 + seat);
             search.PlanTurn(decisionSeed,moves,Program.Stop.Token,
                 budget.Iterations,budget.Milliseconds,budget.UnlimitedDuel);
             if (moves.Count==0)
@@ -131,7 +133,7 @@ static class Matches
                 if (seat!=game.State.active) throw new InvalidOperationException("Plan crossed into another seat's turn.");
                 turns.Add(new Turn(seat,moves[i].Id,elapsed,iterations,i>0,
                     i==0 ? search.EndgameAlgorithm : null,i==0 ? search.EndgameNodes : 0,i==0 ? search.EndgameDepth : 0,
-                    i==0 ? search.DuelStats : null,i==0 ? stage : null));
+                    i==0 ? search.DuelStats : null,i==0 ? stage : null,i==0 ? search.PublicWinProbability : null));
                 game.Apply(moves[i].Id);
                 elapsed=0;
                 iterations=0;
