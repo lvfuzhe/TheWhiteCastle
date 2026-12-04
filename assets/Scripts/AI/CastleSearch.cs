@@ -57,7 +57,6 @@ namespace WhiteCastle
     public sealed class CastleSearch
     {
         const int MaxPlanMoves = 128;
-        const int FourthHandMctsMilliseconds = 2500;
         const int DuelPriorMilliseconds = 1500;
         readonly AiPreset preset;
         readonly MctsSearch<CastleSimulation, CastleMove> search;
@@ -128,8 +127,7 @@ namespace WhiteCastle
             int? iterations = null, int? milliseconds = null)
         {
             int round = snapshot.State.round;
-            if (publicEndgame != null || UsesDuelSearch(milliseconds) || UsesEndgameSearch() || UsesFourthHandReview(iterations ?? preset.IterationsFor(round),
-                milliseconds ?? preset.MillisecondsFor(round)))
+            if (publicEndgame != null || UsesDuelSearch(milliseconds) || UsesEndgameSearch())
             {
                 var plan = new List<CastleMove>();
                 PlanTurn(seed,plan,cancellation,iterations,milliseconds);
@@ -185,22 +183,10 @@ namespace WhiteCastle
                 PlanPublicDuel(seed,plan,visits,milliseconds,unlimitedDuel,cancellation);
                 return;
             }
-            bool stagedSearch=unlimitedDuel || milliseconds != 0;
-            bool stagedEndgame=stagedSearch && (UsesMidgameSearch(state) ||
+            bool stagedEndgame=(unlimitedDuel || milliseconds != 0) && (UsesMidgameSearch(state) ||
                 UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state));
             if (!stagedEndgame && UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation))
-            {
-                if (preset.duelFullSearch && state.round == 2 && duelSearch.BoundaryValue.SupportsLaterHands &&
-                    stagedSearch)
-                    RefineDuel(plan,14,DuelDeadline(DuelTime(milliseconds,unlimitedDuel)),cancellation);
                 return;
-            }
-
-            if (preset.duelFullSearch && stagedSearch)
-            {
-                PlanFullDuel(seed,plan,visits,DuelTime(milliseconds,unlimitedDuel),milliseconds == null,cancellation);
-                return;
-            }
 
             if (UsesDuelSearch(unlimitedDuel ? null : milliseconds))
             {
@@ -208,18 +194,7 @@ namespace WhiteCastle
                 return;
             }
 
-            bool proveFourth = UsesFourthHandReview(visits,time);
-            if (proveFourth) time=Math.Min(time,30000);
-            long fourthDeadline = proveFourth ? Stopwatch.GetTimestamp() + (long)(time*(Stopwatch.Frequency/1000.0)) : 0;
-            int mctsTime = proveFourth ? Math.Min(FourthHandMctsMilliseconds,time/2) : time;
-            PlanMctsTurn(seed,plan,cancellation,visits,mctsTime);
-            if (proveFourth && plan.Count > 0 && EndsTurn(plan[^1]))
-            {
-                bool proved = endgame.TryProveFourthHand(state,plan,fourthDeadline,cancellation);
-                EndgameAlgorithm = proved ? "fourth-hand-exact" : "fourth-hand-mcts";
-                EndgameNodes = endgame.Nodes;
-                EndgameDepth = endgame.CompletedDepth;
-            }
+            PlanMctsTurn(seed,plan,cancellation,visits,time);
         }
 
         void PlanPublicDuel(int seed,List<CastleMove> plan,int visits,int? milliseconds,bool unlimited,CancellationToken token)
@@ -272,44 +247,6 @@ namespace WhiteCastle
         static long DuelDeadline(int time) => time == 0 ? long.MaxValue :
             Stopwatch.GetTimestamp()+(long)(Stopwatch.Frequency*(time/1000.0));
 
-        void PlanFullDuel(int seed,List<CastleMove> plan,int visits,int time,bool live,CancellationToken cancellation)
-        {
-            var state=snapshot.State;
-            int hand=CastleDuelTurn.Hand(state);
-            bool midgame=UsesMidgameSearch(state);
-            bool separateBudgets=live && !midgame;
-            long deadline=separateBudgets ? long.MaxValue : DuelDeadline(time);
-            int preview=time==0 || live && hand==16 ? 3000 : separateBudgets ? time : Math.Max(1,time/2);
-            if (UsesDuelSearch(null)) PlanDuel(seed,plan,visits,preview,cancellation);
-            else PlanMctsTurn(seed,plan,cancellation,visits,Math.Min(preview,preset.MillisecondsFor(state.round)));
-
-            if (hand==16)
-            {
-                if (endgame.TryProveFourthHand(state,plan,live ? long.MaxValue : deadline,cancellation,winOnly:true))
-                {
-                    EndgameAlgorithm="duel-win-proof";
-                    EndgameDepth=endgame.CompletedDepth;
-                }
-                EndgameNodes+=endgame.Nodes;
-                return;
-            }
-
-            int boundary=state.round==3 || midgame && hand>=11 ? 19 :
-                !midgame && state.round==2 && duelSearch.BoundaryValue.SupportsLaterHands ? 14 : 13;
-            RefineDuel(plan,boundary,separateBudgets ? DuelDeadline(time) : deadline,cancellation);
-        }
-
-        void RefineDuel(List<CastleMove> plan,int boundary,long deadline,CancellationToken cancellation)
-        {
-            var value=boundary==19 ? null : duelSearch.BoundaryValue;
-            if (endgame.TryPlanFullDuel(snapshot.State,plan,boundary,value,deadline,cancellation))
-            {
-                EndgameAlgorithm=boundary==19 ? "duel-win-proof" : "duel-full-boundary";
-                EndgameDepth=endgame.CompletedDepth;
-            }
-            EndgameNodes+=endgame.Nodes;
-        }
-
         bool UsesDuelSearch(int? milliseconds)
         {
             var state=snapshot.State;
@@ -328,8 +265,9 @@ namespace WhiteCastle
         void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
         {
             var state=snapshot.State;
+            int hand=CastleDuelTurn.Hand(state);
             bool midgame=UsesMidgameSearch(state);
-            bool anchor=state.round<State.RoundCount && !midgame;
+            bool anchor=state.round<State.RoundCount && (!midgame || hand==10);
             int width=state.round==1 ? 3 : 5;
             int rootWidth=state.round==1 ? 6 : 8;
             long start=Stopwatch.GetTimestamp();
@@ -343,7 +281,6 @@ namespace WhiteCastle
             int priorNodes=0, priorScoredRoots=0;
             if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
             {
-                int hand=CastleDuelTurn.Hand(state);
                 bool priorUsesValue=hand<=9 || midgame && hand==10;
                 long priorStop=deadline;
                 if (time>0 && hand<=15)
@@ -434,13 +371,6 @@ namespace WhiteCastle
                 if (EndsTurn(move) || plan.Count >= MaxPlanMoves) return;
                 planningRoot.Apply(move);
             }
-        }
-
-        bool UsesFourthHandReview(int visits, int milliseconds)
-        {
-            var state = snapshot.State;
-            return preset.finalRoundSearch == "placement" && visits > 0 && milliseconds > 1 &&
-                state.round == State.RoundCount && state.phase == Phase.Playing && state.turn == 3 && !snapshot.IsChance;
         }
 
         bool UsesEndgameSearch()

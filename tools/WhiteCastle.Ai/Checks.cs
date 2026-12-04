@@ -172,7 +172,6 @@ static class Checks
     {
         var preset=Program.Current("strong-2p");
         if (preset.duelSearchMilliseconds==0) return;
-        preset.duelFullSearch=false;
         var round=new CastleDuelTurn(preset);
         var state=Rules.NewGame(2,71039);
         while (state.State.phase==Phase.Draft)
@@ -216,7 +215,7 @@ static class Checks
             }
             if (target==7 || target==10 || target==11 || target==12 && preset.duelSelfishPrior)
             {
-                bool terminal=preset.duelMidgameMilliseconds>0 && target>=10;
+                bool terminal=preset.duelMidgameMilliseconds>0 && target>=11;
                 engine.Capture(state.State);
                 engine.PlanTurn(75,moves,milliseconds:terminal && target<12 ? 2000 : 12000);
                 var stats=engine.DuelStats;
@@ -244,13 +243,13 @@ static class Checks
             if (target==12)
             {
                 var fullPreset=Program.Current("strong-2p");
-                if (fullPreset.duelFullSearch && fullPreset.duelSelfishPrior)
+                if (fullPreset.duelSelfishPrior)
                 {
                     var fullEngine=new CastleSearch(fullPreset,2);
                     fullEngine.Capture(state.State);
                     fullEngine.PlanTurn(75,moves,milliseconds:1);
                     Require(fullEngine.DuelStats?.PriorCandidates>0 && moves[^1].Is("confirm"),
-                        "The full-search twelfth hand did not prepare a legal shortlist before review.");
+                        "The twelfth hand did not prepare a legal shortlist for candidate search.");
                 }
                 round.Rank(state.State,preset.DuelPolicy,placements);
                 round.Settle(state.State,placements[0],simulation,false,moves,default);
@@ -319,7 +318,6 @@ static class Checks
     {
         const int seed=220618279;
         var preset=Program.Current("strong-2p");
-        Require(preset.duelFullSearch,"The strong preset must verify legal duel continuations.");
         var game=Rules.NewGame(2,seed);
         var random=new Random(seed);
         while (game.State.phase==Phase.Draft)
@@ -343,24 +341,17 @@ static class Checks
             turns.Settle(current.State,placement,next,random.Next(5)==0,null,default);
             (current,next)=(next,current);
         }
-        var legacy=preset.Copy();
-        legacy.duelFullSearch=false;
-        var narrow=new CastleSearch(legacy,2);
         var engine=new CastleSearch(preset,2);
         var state=current.State;
         var plan=new List<CastleMove>();
-        narrow.Capture(state);
-        narrow.PlanTurn(seed,plan,milliseconds:15000);
-        Require(ExactWinner(plan)!=state.active,"The regression must start with a losing shortlist plan.");
-
         engine.Capture(state);
-        engine.PlanTurn(seed,plan,unlimitedDuel:true);
-        Require(engine.EndgameAlgorithm=="duel-win-proof" && engine.EndgameDepth==3 && ExactWinner(plan)==state.active,
-            "The 16th-hand proof failed to force a win after the shortlist plan lost.");
+        engine.PlanTurn(seed,plan,milliseconds:15000);
+        Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3 && ExactWinner(plan)!=state.active,
+            "The 16th hand did not return the candidate plan directly.");
 
         var proof=new CastleEndgameSearch(preset);
-        var winningPlan=plan.ToArray();
-        Require(!proof.TryPlanFullDuel(state,plan,19,null,0,default) && plan.SequenceEqual(winningPlan),
+        var candidatePlan=plan.ToArray();
+        Require(!proof.TryPlanFullDuel(state,plan,19,null,0,default) && plan.SequenceEqual(candidatePlan),
             "An incomplete full proof changed the incumbent.");
         Require(proof.TryPlanFullDuel(state,plan,19,null,long.MaxValue,default) &&
             proof.Value==1 && ExactWinner(plan)==state.active,
@@ -1520,7 +1511,6 @@ static class Checks
         var root = rules.State.Copy();
         var preset = Program.Current("strong-2p");
         preset.duelSelfishPrior = false;
-        preset.duelFullSearch = false;
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
         minimax.duelMidgameMilliseconds = 0;
@@ -1558,12 +1548,15 @@ static class Checks
         }
         normal.Capture(fourth);
         normal.PlanTurn(42,plan,iterations:16,milliseconds:5000);
-        var fourthResult = new Rules(fourth);
-        foreach (var move in plan) fourthResult.Apply(move.Id);
-        Require(normal.EndgameAlgorithm == "fourth-hand-exact" && normal.EndgameDepth == 3 && fourthResult.State.turn == 4,
-            "The timed fourth hand did not prove and settle a complete legal plan.");
-        var beforeTimeout = plan.ToArray();
+        Require(normal.EndgameAlgorithm == null && plan[^1].Is("confirm"),
+            "The timed MCTS fourth hand did not return its plan directly.");
         var proof = new CastleEndgameSearch(preset);
+        Require(proof.TryProveFourthHand(fourth,plan,long.MaxValue,default) && proof.CompletedDepth==3,
+            "The fourth-hand solver did not complete the proof.");
+        var fourthResult = new Rules(fourth.Copy());
+        foreach (var move in plan) fourthResult.Apply(move.Id);
+        Require(fourthResult.State.turn==4,"The fourth-hand proof did not settle the current turn.");
+        var beforeTimeout = plan.ToArray();
         Require(ExactScores(new Rules(fourth),proof) == ExactScores(fourthResult,proof),
             "The fourth-hand plan disagreed with the full action-level Minimax search.");
         Require(!proof.TryProveFourthHand(fourth,plan,0,default) && plan.SequenceEqual(beforeTimeout),
@@ -2127,7 +2120,7 @@ static class Checks
             "Mixed-reward promotion still requires 48 pairs.");
         var strong=Program.Current("strong-2p");
         var strongCandidate=strong.Copy();
-        strongCandidate.duelFullSearch=false;
+        strongCandidate.duelSelfishPrior=false;
         var winResult=winner with { A=strongCandidate,B=strong };
         var marginResult=margin with { A=strongCandidate,B=strong };
         TuningReport StrongReport(Comparison result) => Report(result) with

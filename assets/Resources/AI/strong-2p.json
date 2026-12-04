@@ -7,7 +7,6 @@
   "duelMidgameMilliseconds": 300000,
   "duelOrdering": "diverse",
   "duelSelfishPrior": true,
-  "duelFullSearch": true,
   "finalRoundSearch": "placement",
   "treeDepth": 26,
   "rolloutSteps": 32,
