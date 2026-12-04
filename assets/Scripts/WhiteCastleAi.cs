@@ -21,6 +21,7 @@ namespace WhiteCastle
         int aiFrame, aiSeat;
         Phase aiPhase;
         bool aiPaused;
+        int? aiSmokeIterations;
 
         void AddSeatControls(int seat,float center)
         {
@@ -97,6 +98,8 @@ namespace WhiteCastle
                 preset.Validate(key);
                 if (preset.duelSearchMilliseconds>0)
                     preset.LoadDuelModels(ReadDuelModel("policy"),ReadDuelModel("value"));
+                else if (preset.publicDuelPolicy)
+                    preset.LoadDuelPolicy(ReadDuelModel("policy"));
                 search=new CastleSearch(preset,state.players.Length);
                 aiSearches.Add(engineKey,search);
             }
@@ -105,10 +108,11 @@ namespace WhiteCastle
             int seed=unchecked(aiFrame*1640531527 + aiSeat*7919);
             aiCancellation=new CancellationTokenSource();
             var token=aiCancellation.Token;
+            var iterations=aiSmokeIterations;
             aiTask=Task.Run(() =>
             {
                 var plan = new List<CastleMove>();
-                search.PlanTurn(seed,plan,token);
+                search.PlanTurn(seed,plan,token,iterations:iterations);
                 return plan;
             },token);
         }
@@ -149,6 +153,22 @@ namespace WhiteCastle
             var saved=History.Autosave();
             if (saved.frames[0].state.players[1].control != SeatControl.Weak)
                 throw new Exception("AI control did not survive save/load.");
+
+            seatControls[0]=SeatControl.Weak;
+            seatControls[1]=SeatControl.Human;
+            aiSmokeIterations=128;
+            seed=1;
+            while (Rules.NewGame(2,seed).State.order[0] != 0) seed++;
+            StartGame(2,seed);
+            timeout=Time.realtimeSinceStartup+40;
+            while (Game.State.turn == 0 && Time.realtimeSinceStartup < timeout)
+            {
+                if (Game.State.phase == Phase.Draft && Game.Current.control == SeatControl.Human && !motion.IsBusy)
+                    Choose(Game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+                yield return null;
+            }
+            if (Game.State.phase != Phase.Playing || Game.State.turn != 1 || Game.Current.control != SeatControl.Human)
+                throw new Exception("The two-player weak AI did not finish its first placement.");
             Debug.Log("WHITE_CASTLE_AI_SEATS_OK");
             Application.Quit(0);
         }

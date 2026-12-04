@@ -61,6 +61,7 @@ static class Checks
             Require(openingSchedule.Length==dicePerRound*2,"Both future rounds must be fixed at setup.");
             var deterministicReplay=weak.Copy();
             deterministicReplay.publicDuelSearch=false;
+            deterministicReplay.publicDuelPolicy=false;
             deterministicReplay.publicDuelValue=null;
             var sample=new CastleSimulation(count,deterministicReplay);
             var full=new CastleSimulation(count,strong);
@@ -390,6 +391,40 @@ static class Checks
         engine.PlanTurn(907,plan,iterations:64,milliseconds:0);
         Require(plan.Count>0 && plan.SequenceEqual(unchangedPlan),"Hidden dice, cards or RNG changed the public plan.");
 
+        Require(preset.publicDuelPolicy && preset.DuelPolicy != null,"The public preset did not load its policy head.");
+        var observation = new CastleSimulation(2,preset);
+        var features = new float[CastleDuelFeatures.Count];
+        var changedFeatures = new float[CastleDuelFeatures.Count];
+        var score = new Score();
+        observation.State.CopyFrom(game.State);
+        observation.WriteDuelFeatures(game.State.active,features,score,includeHidden:false);
+        observation.State.CopyFrom(changed);
+        observation.WriteDuelFeatures(changed.active,changedFeatures,score,includeHidden:false);
+        Require(features.SequenceEqual(changedFeatures),"The policy inputs include unseen dice or cards.");
+
+        int outputs = CastleMove.PlacementActionCount;
+        var policy = new CastleDuelModel
+        {
+            version=1, inputs=CastleDuelFeatures.Count, hidden=1, outputs=outputs,
+            firstWeights=new float[CastleDuelFeatures.Count], firstBias=new float[1],
+            lastWeights=new float[outputs], lastBias=new float[outputs]
+        };
+        var legalPlacements = game.Choices().Where(choice=>choice.bridgeEndpoint>=0)
+            .Select(choice=>new CastleMove(choice)).ToArray();
+        int illegal = Enumerable.Range(0,outputs).First(index=>legalPlacements.All(move=>move.ActionIndex!=index));
+        policy.lastBias[illegal] = 1000;
+        var candidate = preset.Copy();
+        candidate.LoadDuelPolicy(policy);
+        var guided = new CastleSearch(candidate,2);
+        foreach (var preferred in legalPlacements.Take(2))
+        {
+            policy.lastBias[preferred.ActionIndex] = 100;
+            guided.Capture(game.State);
+            guided.PlanTurn(907,plan,iterations:1,milliseconds:0);
+            Require(plan.Count>0 && plan[0].Equals(preferred),"The policy did not order legal placement expansion.");
+            policy.lastBias[preferred.ActionIndex] = 0;
+        }
+
         var last=Rules.ForSimulation(2);
         last.State.CopyFrom(game.State,includeHidden:false);
         var state=last.State;
@@ -428,7 +463,7 @@ static class Checks
             chanceKey:position=>position.Coin);
         Require(coin.TryFindMove(new CoinTree(),256,517,out int action) && action==1 && coin.ChanceOutcomes==2,
             "The MCTS tree did not learn separate continuations after the chance outcome.");
-        Console.WriteLine("PASS public duel search (hidden-state invariance, weighted refill, reveal-safe plan, and chance tree).");
+        Console.WriteLine("PASS public duel search (public policy, hidden-state invariance, weighted refill, reveal-safe plan, and chance tree).");
     }
 
     static void CheckDuelBoundaryPrior(AiPreset preset,State state,List<CastleMove> plan,int scoredRoots)
@@ -2034,6 +2069,7 @@ static class Checks
     {
         var baseline=Program.Current("weak-2p");
         baseline.publicDuelSearch=false;
+        baseline.publicDuelPolicy=false;
         baseline.publicDuelValue=null;
         var candidate=baseline.Copy();
         candidate.ForRound(1).immediate+=.1;

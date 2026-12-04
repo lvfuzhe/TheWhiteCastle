@@ -77,6 +77,8 @@ namespace WhiteCastle
         internal CastleSearch(AiPreset preset, int players, bool mergePositions)
         {
             preset.Validate(AiPreset.Key(preset.Omniscient ? SeatControl.Strong : SeatControl.Weak, players));
+            if (preset.publicDuelPolicy && preset.DuelPolicy == null)
+                throw new ArgumentException("Public duel search requires a trained policy model.", nameof(preset));
             this.preset = preset.Copy();
             snapshot = new CastleSimulation(players, this.preset);
             planningRoot = new CastleSimulation(players, this.preset);
@@ -109,7 +111,8 @@ namespace WhiteCastle
                 chanceKey: publicEndgame == null ? null : simulation => positionKeys.ReadPublicDuel(simulation.State),
                 solveLeaf: publicEndgame == null ? null : SolvePublicLeaf,
                 rolloutMoves: publicEndgame == null ? null : (simulation,moves) =>
-                    simulation.WriteMoves(moves,rollout:true));
+                    simulation.WriteMoves(moves,rollout:true),
+                expansionPrior: preset.publicDuelPolicy ? (simulation, move) => simulation.PlacementPrior(move) : null);
         }
 
         // Call on the owner thread. Search only touches its private copy thereafter.
@@ -495,6 +498,9 @@ namespace WhiteCastle
         readonly CastleHeuristics estimates;
         readonly CastleDeploymentChoices deploymentChoices;
         readonly List<Choice> choices = new List<Choice>(128);
+        CastleDuelPolicy placementPolicy;
+        double placementPolicyMean;
+        bool placementPolicyReady;
         internal State State => rules.State;
         public int PlayerToMove => State.active;
         public bool IsTerminal => State.phase == Phase.Finished;
@@ -554,6 +560,7 @@ namespace WhiteCastle
         internal int WriteMoves(CastleMove[] destination, bool pruneRewards = true, bool rollout = false)
         {
             estimates.ResetOpponentChoices();
+            placementPolicyReady = false;
             rules.FillChoices(choices);
             if (!preset.publicDuelSearch || rollout)
             {
@@ -584,8 +591,8 @@ namespace WhiteCastle
             return false;
         }
         internal void Score(int seat, Score score) => rules.ScorePlayer(seat, score);
-        internal void WriteDuelFeatures(int seat,float[] features,Score score) =>
-            CastleDuelFeatures.Write(rules,seat,features,score);
+        internal void WriteDuelFeatures(int seat,float[] features,Score score,bool includeHidden=true) =>
+            CastleDuelFeatures.Write(rules,seat,features,score,includeHidden);
         internal double EvaluateDuelValue(CastleDuelValue value,int seat) => value.Evaluate(rules,estimates,seat);
         internal int PlacementDifference(CastleMove move)
         {
@@ -600,6 +607,30 @@ namespace WhiteCastle
             estimates.ContinuationAdjustment(move, thorough);
         public double MoveValue(CastleMove move) => estimates.MoveValue(move);
         internal double PlacementValue(CastleMove move) => estimates.MoveValue(move,out _,out _,assessOpponent:false);
+
+        // Called for the legal moves written by WriteMoves at this decision.
+        internal double PlacementPrior(CastleMove move)
+        {
+            if (!move.Is("place")) return 0;
+            if (!placementPolicyReady)
+            {
+                placementPolicy ??= new CastleDuelPolicy();
+                placementPolicy.Predict(this, preset.DuelPolicy, includeHidden: false);
+                double sum = 0;
+                int placements = 0;
+                foreach (var choice in choices)
+                {
+                    if (choice.bridgeEndpoint < 0) continue;
+                    sum += placementPolicy[new CastleMove(choice).ActionIndex];
+                    placements++;
+                }
+                // Center over legal placements so a common shift does not bias exchanges.
+                placementPolicyMean = sum / placements;
+                placementPolicyReady = true;
+            }
+            return (placementPolicy[move.ActionIndex] - placementPolicyMean) / CastleDuelTurn.PlacementHeuristicWeight;
+        }
+
         internal const int PublicValueInputs = 4;
         readonly double[] publicValueFeatures = new double[PublicValueInputs];
 

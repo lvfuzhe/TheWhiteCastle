@@ -57,7 +57,8 @@ namespace WhiteCastle
                     double cost = weights.chainPaymentPenalty * (state.phase == Phase.RoundEnd ? .25 : 1);
                     double settled = 0;
                     bool blocked = false;
-                    bool completed = thorough && scoring.preset.Duel && scoring.preset.Omniscient &&
+                    bool completed = thorough && scoring.preset.Duel &&
+                        (scoring.preset.Omniscient || scoring.preset.publicDuelSearch) &&
                         TrySettleBranches(move, weights, cost, out settled, out blocked);
                     double penalty = completed ? (blocked ? -cost : 0) :
                         ProjectPayment(state, move, weights, weights, out settled);
@@ -171,9 +172,11 @@ namespace WhiteCastle
             {
                 int seat = probe.State.active;
                 int players = probe.State.players.Length;
-                probe.ApplySimulation(move.Id, stopAtChance:false);
+                bool stopAtChance = !scoring.preset.Omniscient;
+                probe.ApplySimulation(move.Id, stopAtChance);
                 value = 0;
                 blocked = false;
+                if (stopAtChance && probe.PendingChance) return false;
                 if (probe.State.active != seat || probe.State.tasks.Count == 0)
                 {
                     value = Material(seat,weights);
@@ -214,7 +217,8 @@ namespace WhiteCastle
                             bool lostPayment = ResolveChoice(choice,out string exchange);
                             bool routeBlocked = route.Blocked || lostPayment;
                             if (exchange != null) choice = new CastleMove(exchange);
-                            probe.ApplySimulation(choice.Id, stopAtChance:false);
+                            probe.ApplySimulation(choice.Id, stopAtChance);
+                            if (stopAtChance && probe.PendingChance) continue;
                             double settled = Material(seat,weights);
                             double rank = settled - (routeBlocked ? penaltyInMaterial : 0);
                             if (probe.State.active != seat || probe.State.tasks.Count == 0)

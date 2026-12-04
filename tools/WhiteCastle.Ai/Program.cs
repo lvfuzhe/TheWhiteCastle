@@ -13,8 +13,8 @@ static class Program
     };
     internal static readonly string Root = FindRoot();
     internal static readonly CancellationTokenSource Stop = new();
-    static readonly Lazy<(CastleDuelModel Policy,CastleDuelModel Value)> DuelModels = new(() =>
-        (ReadDuelModel("policy"),ReadDuelModel("value")));
+    static readonly Lazy<CastleDuelModel> DuelPolicy = new(() => ReadDuelModel("policy"));
+    static readonly Lazy<CastleDuelModel> DuelValue = new(() => ReadDuelModel("value"));
 
     static int Main(string[] argv)
     {
@@ -82,9 +82,8 @@ static class Program
     }
     internal static void ConfigureDuelModels(AiPreset preset)
     {
-        if (preset.duelSearchMilliseconds==0) return;
-        var models=DuelModels.Value;
-        preset.LoadDuelModels(models.Policy,models.Value);
+        if (preset.duelSearchMilliseconds>0) preset.LoadDuelModels(DuelPolicy.Value,DuelValue.Value);
+        else if (preset.publicDuelPolicy) preset.LoadDuelPolicy(DuelPolicy.Value);
     }
     static CastleDuelModel ReadDuelModel(string name) =>
         Read<CastleDuelModel>(Path.Combine(Root,"assets","Resources","AI","duel-"+name+".json"));
@@ -141,7 +140,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
             nameof(AiPreset.duelWidenMilliseconds) or nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or
             nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelFullSearch) or nameof(AiPreset.publicDuelSearch) or
-            nameof(AiPreset.publicDuelValue));
+            nameof(AiPreset.publicDuelPolicy) or nameof(AiPreset.publicDuelValue));
         if (preset.version == 1)
         {
             // Keep the shared legacy fields and supply the new round weights.

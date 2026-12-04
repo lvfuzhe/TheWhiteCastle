@@ -43,6 +43,7 @@ namespace WhiteCastle
         public bool duelSelfishPrior;
         public bool duelFullSearch;
         public bool publicDuelSearch;
+        public bool publicDuelPolicy;
         public double[] publicDuelValue;
         public string finalRoundSearch;
         public double exploration, noiseProbability, noiseAmplitude;
@@ -52,11 +53,17 @@ namespace WhiteCastle
 
         internal void LoadDuelModels(CastleDuelModel policy,CastleDuelModel value)
         {
-            if (policy==null || value==null) throw new ArgumentException("Missing White Castle duel model.");
-            policy.Validate(CastleMove.PlacementActionCount);
+            if (value==null) throw new ArgumentException("Missing White Castle duel value model.");
             value.Validate(1);
-            DuelPolicy=policy;
+            LoadDuelPolicy(policy);
             DuelValue=value;
+        }
+
+        internal void LoadDuelPolicy(CastleDuelModel policy)
+        {
+            if (policy==null) throw new ArgumentException("Missing White Castle duel policy model.");
+            policy.Validate(CastleMove.PlacementActionCount);
+            DuelPolicy=policy;
         }
 
         public bool Omniscient => id == "strong-2p" || id == "strong-multi";
@@ -100,6 +107,7 @@ namespace WhiteCastle
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
                 duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelSelfishPrior || duelFullSearch || !string.IsNullOrEmpty(duelOrdering)) ||
                 publicDuelSearch && id != "weak-2p" ||
+                publicDuelPolicy && !publicDuelSearch ||
                 publicDuelValue != null && publicDuelValue.Length != 0 && (!publicDuelSearch ||
                     publicDuelValue.Length != State.RoundCount*CastleSimulation.PublicValueInputs ||
                     Array.Exists(publicDuelValue,weight=>!Between(weight,-16,16))) ||

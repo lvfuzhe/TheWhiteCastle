@@ -8,6 +8,8 @@ namespace WhiteCastle
 
     internal sealed class CastleDuelTurn
     {
+        internal const double PlacementHeuristicWeight = .4;
+
         internal readonly struct Placement
         {
             internal readonly CastleMove Move;
@@ -20,9 +22,7 @@ namespace WhiteCastle
 
         readonly CastleSimulation scratch;
         readonly CastleMove[] moves=new CastleMove[512];
-        readonly float[] features=new float[CastleDuelFeatures.Count], activations=new float[256];
-        readonly float[] logits=new float[CastleMove.PlacementActionCount];
-        readonly Score score=new Score();
+        readonly CastleDuelPolicy placementPolicy = new CastleDuelPolicy();
         static readonly CastleMove CoinTrade=new CastleMove("trade:3");
         static readonly Comparison<Placement> ByRank=(a,b) =>
             b.Rank!=a.Rank ? b.Rank.CompareTo(a.Rank) : a.Move.ActionIndex.CompareTo(b.Move.ActionIndex);
@@ -41,10 +41,7 @@ namespace WhiteCastle
             if (policy!=null || ordering==DuelOrdering.Heuristic)
             {
                 if (ordering!=DuelOrdering.Heuristic)
-                {
-                    scratch.WriteDuelFeatures(state.active,features,score);
-                    policy.Predict(features,activations,logits);
-                }
+                    placementPolicy.Predict(scratch,policy,includeHidden:true);
                 int currentCoins=state.players[state.active].Get(Resource.Coin);
                 int availableSeals=state.players[state.active].Get(Resource.Seal);
                 var stock=scratch.State.players[state.active].resources;
@@ -59,8 +56,8 @@ namespace WhiteCastle
                     int coins=Math.Max(0,-scratch.PlacementDifference(move)-currentCoins);
                     stock[(int)Resource.Coin]=currentCoins+coins;
                     stock[(int)Resource.Seal]=availableSeals-coins;
-                    double heuristic=.4*scratch.PlacementValue(move)-.5*coins;
-                    double rank=ordering==DuelOrdering.Heuristic ? heuristic : logits[move.ActionIndex]+heuristic;
+                    double heuristic=PlacementHeuristicWeight*scratch.PlacementValue(move)-.5*coins;
+                    double rank=ordering==DuelOrdering.Heuristic ? heuristic : placementPolicy[move.ActionIndex]+heuristic;
                     if (heuristic>bestHeuristic || heuristic==bestHeuristic && move.ActionIndex<heuristicIndex)
                     {
                         bestHeuristic=heuristic;

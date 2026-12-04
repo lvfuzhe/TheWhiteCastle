@@ -46,6 +46,7 @@ namespace PortableBoardAi
         private readonly Func<TState, object> chanceKey;
         private readonly Func<TState, double[], long, CancellationToken, bool> solveLeaf;
         private readonly Func<TState, TMove[], int> rolloutMoves;
+        private readonly Func<TState, TMove, double> expansionPrior;
         private readonly Dictionary<(int Parent, object Position), int> chanceChildren = new();
         private readonly Dictionary<(int Scope, int Depth, object Position), int> transpositions =
             new Dictionary<(int Scope, int Depth, object Position), int>();
@@ -69,7 +70,8 @@ namespace PortableBoardAi
             Func<TState, bool, bool> canRefine = null, Func<TState, TMove, double> refineMove = null,
             Func<TState, TMove, double> refineRootMove = null, Func<TState, object> chanceKey = null,
             Func<TState, double[], long, CancellationToken, bool> solveLeaf = null,
-            Func<TState, TMove[], int> rolloutMoves = null)
+            Func<TState, TMove[], int> rolloutMoves = null,
+            Func<TState, TMove, double> expansionPrior = null)
         {
             if (createBuffer == null) throw new ArgumentNullException(nameof(createBuffer));
             if (playerCount < 2) throw new ArgumentOutOfRangeException(nameof(playerCount));
@@ -99,6 +101,7 @@ namespace PortableBoardAi
             this.chanceKey = chanceKey;
             this.solveLeaf = solveLeaf;
             this.rolloutMoves = rolloutMoves;
+            this.expansionPrior = expansionPrior;
             moves = new TMove[maxMoves];
             path = new int[checked(treeDepth + 1)];
             utilities = new double[playerCount];
@@ -297,6 +300,7 @@ namespace PortableBoardAi
                 var move = moves[index];
                 if (parent >= 0 && FindEdge(parent, move) != 0) continue;
                 var value = simulation.MoveValue(move);
+                if (parent >= 0 && expansionPrior != null) value += expansionPrior(simulation, move);
                 if (noise != null) value += noiseAmplitude * noise.NextDouble();
                 int slot = Math.Min(shortlisted, limit - 1);
                 if (shortlisted == limit && value <= values[slot]) continue;

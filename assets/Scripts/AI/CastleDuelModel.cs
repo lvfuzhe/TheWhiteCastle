@@ -48,6 +48,21 @@ namespace WhiteCastle
         }
     }
 
+    internal sealed class CastleDuelPolicy
+    {
+        readonly float[] features = new float[CastleDuelFeatures.Count], activations = new float[256];
+        readonly float[] logits = new float[CastleMove.PlacementActionCount];
+        readonly Score score = new Score();
+
+        internal void Predict(CastleSimulation simulation, CastleDuelModel model, bool includeHidden)
+        {
+            simulation.WriteDuelFeatures(simulation.PlayerToMove, features, score, includeHidden);
+            model.Predict(features, activations, logits);
+        }
+
+        internal double this[int index] => logits[index];
+    }
+
     internal sealed class CastleDuelValue
     {
         readonly CastleDuelModel model;
@@ -77,7 +92,7 @@ namespace WhiteCastle
     {
         internal const int Count = 201;
 
-        internal static void Write(Rules rules,int seat,float[] features,Score score)
+        internal static void Write(Rules rules,int seat,float[] features,Score score,bool includeHidden=true)
         {
             var state=rules.State;
             int index=0;
@@ -94,15 +109,15 @@ namespace WhiteCastle
                 while (index<end) features[index++]=0;
             }
             for (int color=0; color<3; color++) features[index++]=state.SingleBridgeDieOnRight(color) ? 1 : 0;
-            for (int i=0; i<18; i++) features[index++]=i<state.upcomingDice.Count ? state.upcomingDice[i]/6f : 0;
+            for (int i=0; i<18; i++) features[index++]=includeHidden && i<state.upcomingDice.Count ? state.upcomingDice[i]/6f : 0;
             foreach (int card in state.rooms) features[index++]=Card(card);
             foreach (int color in state.roomColors) features[index++]=color/3f;
             foreach (int bonus in state.well) features[index++]=bonus/7f;
             foreach (int garden in state.gardens) features[index++]=garden/10f;
             foreach (int yard in state.yards) features[index++]=yard/15f;
             foreach (int owner in state.favorOwners) features[index++]=owner<0 ? 0 : owner==seat ? 1 : -1;
-            for (int i=0; i<15; i++) features[index++]=i<state.stewardDeck.Count ? Card(state.stewardDeck[i]) : 0;
-            for (int i=0; i<12; i++) features[index++]=i<state.diplomatDeck.Count ? Card(state.diplomatDeck[i]) : 0;
+            for (int i=0; i<15; i++) features[index++]=includeHidden && i<state.stewardDeck.Count ? Card(state.stewardDeck[i]) : 0;
+            for (int i=0; i<12; i++) features[index++]=includeHidden && i<state.diplomatDeck.Count ? Card(state.diplomatDeck[i]) : 0;
             for (int i=0; i<14; i++)
             {
                 int spaceIndex=i<8 || seat==0 ? i : i<11 ? i+3 : i-3;
