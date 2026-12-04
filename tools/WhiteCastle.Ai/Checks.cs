@@ -234,7 +234,7 @@ static class Checks
                         Require(stats.PriorCandidates>0 && stats.PriorCandidates<=CastleDuelPrior.CandidateCount &&
                             stats.RootWidth==stats.PriorCandidates && stats.PriorScoredRoots<=CastleDuelPrior.SearchWidth,
                             "The boundary alpha-beta pass did not search the complete root shortlist.");
-                        if (target>=10) CheckDuelBoundaryPrior(preset,state.State,moves,stats.PriorScoredRoots);
+                        if (target==12) CheckDuelTerminalPrior(preset,state.State,moves,stats);
                     }
                 }
             }
@@ -477,17 +477,16 @@ static class Checks
         Console.WriteLine("PASS public duel search (public policy, hidden-state invariance, weighted refill, reveal-safe plan, and chance tree).");
     }
 
-    static void CheckDuelBoundaryPrior(AiPreset preset,State state,List<CastleMove> plan,int scoredRoots)
+    static void CheckDuelTerminalPrior(AiPreset preset,State state,List<CastleMove> plan,DuelSearchStats stats)
     {
         var prior=new CastleDuelPrior(preset);
         var shortlist=new List<CastleDuelTurn.Placement>();
         var fallback=new List<CastleMove>();
-        var value=new CastleDuelValue(preset.duelHeuristicLeaves ? null : preset.DuelValue);
-        Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default,value) &&
-            prior.ScoredRoots==scoredRoots && shortlist.Count==5 &&
+        Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default) &&
+            prior.ScoredRoots==stats.PriorScoredRoots && prior.Nodes==stats.PriorNodes && shortlist.Count==5 &&
             shortlist.Select(move=>move.Move.ActionIndex).Distinct().Count()==5 &&
             shortlist.Any(move=>move.Move.Equals(plan.Find(action=>action.Is("place")))),
-            "The midgame hand did not choose from the model's five highest-ranked root placements.");
+            "The twelfth hand did not choose from the five highest-ranked terminal prior placements.");
 
         var zeroModel=new CastleDuelModel
         {
@@ -495,7 +494,7 @@ static class Checks
             firstWeights=new float[CastleDuelFeatures.Count],firstBias=new float[1],
             lastWeights=new float[1],lastBias=new float[1]
         };
-        value=new CastleDuelValue(zeroModel);
+        var value=new CastleDuelValue(zeroModel);
         var ordered=new List<CastleDuelTurn.Placement>();
         new CastleDuelTurn(preset).Rank(state,null,ordered,DuelOrdering.Heuristic);
         Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default,value) &&

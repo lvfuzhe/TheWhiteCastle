@@ -330,14 +330,22 @@ namespace WhiteCastle
             int priorNodes=0, priorScoredRoots=0;
             if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
             {
+                int hand=CastleDuelTurn.Hand(state);
                 long priorStop=deadline;
-                if (time>0 && CastleDuelTurn.Hand(state)<=15)
+                if (time>0 && hand<=15)
                 {
-                    int allowance=Math.Min(DuelPriorMilliseconds,Math.Max(1,time/2));
+                    int priorLimit=hand switch
+                    {
+                        10 => 25000,
+                        11 => 6000,
+                        12 => 3000,
+                        _ => DuelPriorMilliseconds
+                    };
+                    int allowance=Math.Min(priorLimit,Math.Max(1,time/2));
                     priorStop=Math.Min(deadline,start+Stopwatch.Frequency*allowance/1000);
                 }
                 duelPrior.TryRank(state,duelCandidates,plan,priorStop,cancellation,
-                    anchor ? duelSearch.BoundaryValue : null);
+                    hand<=9 ? duelSearch.BoundaryValue : null);
                 if (duelCandidates.Count>0)
                 {
                     prior=duelCandidates;
