@@ -4,6 +4,7 @@
   "iterations": 3200,
   "milliseconds": 30000,
   "duelSearchMilliseconds": 100000,
+  "duelMidgameMilliseconds": 300000,
   "duelOrdering": "diverse",
   "duelSelfishPrior": true,
   "duelFullSearch": true,

@@ -126,6 +126,7 @@ static class DuelEvaluation
         var seeds=Enumerable.Range(0,count).Select(_=>random.Next(1,int.MaxValue)).ToArray();
         var baseline=preset.Copy();
         baseline.duelSearchMilliseconds=baseline.duelWidenMilliseconds=0;
+        baseline.duelMidgameMilliseconds=0;
         baseline.duelOrdering=null;
         baseline.duelHeuristicLeaves=false;
         baseline.duelSelfishPrior=false;

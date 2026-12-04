@@ -216,10 +216,11 @@ static class Checks
             }
             if (target==7 || target==10 || target==11 || target==12 && preset.duelSelfishPrior)
             {
+                bool terminal=preset.duelMidgameMilliseconds>0 && target>=10;
                 engine.Capture(state.State);
-                engine.PlanTurn(75,moves,milliseconds:12000);
+                engine.PlanTurn(75,moves,milliseconds:terminal && target<12 ? 2000 : 12000);
                 var stats=engine.DuelStats;
-                if (target==7 && preset.duelSelfishPrior && engine.EndgameAlgorithm=="duel-prior")
+                if ((target==7 || terminal) && preset.duelSelfishPrior && engine.EndgameAlgorithm=="duel-prior")
                 {
                     Require(stats.Passes==0 && stats.PriorCandidates>0 &&
                         stats.PriorScoredRoots<=CastleDuelPrior.SearchWidth && moves[^1].Is("confirm"),
@@ -227,16 +228,18 @@ static class Checks
                 }
                 else
                 {
-                    Require(engine.EndgameAlgorithm=="duel-anchor" && engine.EndgameDepth==13-target && stats.ReplyWidth==5,
-                        "The midgame hand did not use the late-search reply width and the third-round value boundary.");
+                    Require(engine.EndgameAlgorithm==(terminal ? "duel-terminal" : "duel-anchor") &&
+                        engine.EndgameDepth==(terminal ? 19 : 13)-target && stats.ReplyWidth==5,
+                        "The midgame hand did not use the requested boundary and reply width.");
                     if (preset.duelSelfishPrior)
                     {
                         Require(stats.PriorCandidates>0 && stats.PriorCandidates<=CastleDuelPrior.CandidateCount &&
                             stats.RootWidth==stats.PriorCandidates && stats.PriorScoredRoots<=CastleDuelPrior.SearchWidth,
                             "The boundary alpha-beta pass did not search the complete root shortlist.");
-                        if (target==12) CheckDuelTerminalPrior(preset,state.State,moves,stats);
                     }
                 }
+                if (target==12 && preset.duelSelfishPrior && stats.PriorScoredRoots==CastleDuelPrior.SearchWidth)
+                    CheckDuelTerminalPrior(preset,state.State,moves,stats);
             }
             if (target==12)
             {
@@ -253,6 +256,14 @@ static class Checks
                 round.Settle(state.State,placements[0],simulation,false,moves,default);
                 var placed=new Rules(state.State.Copy());
                 foreach (var move in moves.TakeWhile(move=>!move.Is("confirm"))) placed.Apply(move.Id);
+                if (fullPreset.duelMidgameMilliseconds>0)
+                {
+                    var savedHand=new CastleSearch(fullPreset,2);
+                    savedHand.Capture(placed.State);
+                    savedHand.PlanTurn(75,moves,milliseconds:1);
+                    Require(savedHand.DuelStats!=null && moves[^1].Is("confirm"),
+                        "A saved twelfth hand did not use staged terminal search.");
+                }
                 CheckDuelBoundaryProof(preset,placed.State);
             }
         }
@@ -541,6 +552,7 @@ static class Checks
         };
         model.firstWeights[food]=1;
         var config=preset.Copy();
+        config.duelMidgameMilliseconds=0;
         config.duelHeuristicLeaves=false;
         config.LoadDuelModels(preset.DuelPolicy,model);
         var engine=new CastleSearch(config,2);
@@ -1511,6 +1523,7 @@ static class Checks
         preset.duelFullSearch = false;
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
+        minimax.duelMidgameMilliseconds = 0;
         minimax.duelWidenMilliseconds = 0;
         minimax.duelOrdering = null;
         minimax.duelHeuristicLeaves = false;

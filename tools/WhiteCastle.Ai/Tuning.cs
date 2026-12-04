@@ -266,7 +266,7 @@ static class Tuning
             (budget.Iterations ?? preset.IterationsFor(round)) == preset.IterationsFor(round) &&
             (budget.Milliseconds ?? preset.MillisecondsFor(round)) == preset.MillisecondsFor(round) &&
             (preset.duelSearchMilliseconds==0 || budget.Milliseconds==null ||
-                budget.Milliseconds>=preset.duelSearchMilliseconds)));
+                budget.Milliseconds>=Math.Max(preset.duelSearchMilliseconds,preset.duelMidgameMilliseconds))));
 
     internal static bool Eligible(TuningReport report)
     {
