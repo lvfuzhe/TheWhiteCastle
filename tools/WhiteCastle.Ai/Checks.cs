@@ -214,15 +214,16 @@ static class Checks
                     runs.Stats().Passes==1 && runs.Stats().RootWidth==1 && runs.Stats().FirstAction>=0,
                     "Soft stop did not retain the first completed duel pass.");
             }
-            if (target==7 || target==10 || target==11)
+            if (target==7 || target==10 || target==11 || target==12 && preset.duelSelfishPrior)
             {
                 engine.Capture(state.State);
                 engine.PlanTurn(75,moves,milliseconds:12000);
                 var stats=engine.DuelStats;
                 if (target==7 && preset.duelSelfishPrior && engine.EndgameAlgorithm=="duel-prior")
                 {
-                    Require(stats.Passes==0 && stats.PriorScoredRoots>0 && moves[^1].Is("confirm"),
-                        "A timed-out midgame shortlist did not retain its highest fully scored plan.");
+                    Require(stats.Passes==0 && stats.PriorCandidates>0 &&
+                        stats.PriorScoredRoots<=CastleDuelPrior.SearchWidth && moves[^1].Is("confirm"),
+                        "A timed-out midgame search did not retain a legal shortlist plan.");
                 }
                 else
                 {
@@ -230,7 +231,8 @@ static class Checks
                         "The midgame hand did not use the late-search reply width and the third-round value boundary.");
                     if (preset.duelSelfishPrior)
                     {
-                        Require(stats.PriorCandidates>0 && stats.PriorCandidates<=5 && stats.RootWidth==stats.PriorCandidates,
+                        Require(stats.PriorCandidates>0 && stats.PriorCandidates<=CastleDuelPrior.CandidateCount &&
+                            stats.RootWidth==stats.PriorCandidates && stats.PriorScoredRoots<=CastleDuelPrior.SearchWidth,
                             "The boundary alpha-beta pass did not search the complete root shortlist.");
                         if (target>=10) CheckDuelBoundaryPrior(preset,state.State,moves,stats.PriorScoredRoots);
                     }
@@ -238,6 +240,15 @@ static class Checks
             }
             if (target==12)
             {
+                var fullPreset=Program.Current("strong-2p");
+                if (fullPreset.duelFullSearch && fullPreset.duelSelfishPrior)
+                {
+                    var fullEngine=new CastleSearch(fullPreset,2);
+                    fullEngine.Capture(state.State);
+                    fullEngine.PlanTurn(75,moves,milliseconds:1);
+                    Require(fullEngine.DuelStats?.PriorCandidates>0 && moves[^1].Is("confirm"),
+                        "The full-search twelfth hand did not prepare a legal shortlist before review.");
+                }
                 round.Rank(state.State,preset.DuelPolicy,placements);
                 round.Settle(state.State,placements[0],simulation,false,moves,default);
                 var placed=new Rules(state.State.Copy());
@@ -488,12 +499,14 @@ static class Checks
         var ordered=new List<CastleDuelTurn.Placement>();
         new CastleDuelTurn(preset).Rank(state,null,ordered,DuelOrdering.Heuristic);
         Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default,value) &&
-            prior.ScoredRoots==ordered.Count &&
+            prior.ScoredRoots==Math.Min(CastleDuelPrior.SearchWidth,ordered.Count) &&
             shortlist.Select(move=>move.Move).SequenceEqual(ordered.Take(5).Select(move=>move.Move)) &&
             fallback.Find(move=>move.Is("place")).Equals(shortlist[0].Move) && fallback[^1].Is("confirm"),
             "Tied boundary leaves did not use the root heuristic order or retain the complete leading plan.");
         Require(!prior.TryRank(state,shortlist,fallback,0,default,value) && prior.ScoredRoots==0 &&
-            shortlist.Count==0 && fallback.Count==0,"An expired boundary prior retained stale roots.");
+            shortlist.Select(move=>move.Move).SequenceEqual(ordered.Take(5).Select(move=>move.Move)) &&
+            fallback.Find(move=>move.Is("place")).Equals(shortlist[0].Move) && fallback[^1].Is("confirm"),
+            "An expired boundary prior did not retain its initial heuristic shortlist and plan.");
     }
 
     static void CheckDuelBoundaryProof(AiPreset preset,State placed)

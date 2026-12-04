@@ -58,6 +58,7 @@ namespace WhiteCastle
     {
         const int MaxPlanMoves = 128;
         const int FourthHandMctsMilliseconds = 2500;
+        const int DuelPriorMilliseconds = 1500;
         readonly AiPreset preset;
         readonly MctsSearch<CastleSimulation, CastleMove> search;
         readonly CastleSimulation snapshot, planningRoot;
@@ -184,7 +185,9 @@ namespace WhiteCastle
                 PlanPublicDuel(seed,plan,visits,milliseconds,unlimitedDuel,cancellation);
                 return;
             }
-            if (UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation))
+            bool rankedPlacement=(unlimitedDuel || milliseconds != 0) && UsesSelfishPriorPhase(state) &&
+                CastleDuelTurn.AtPlacement(state);
+            if (!rankedPlacement && UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation))
             {
                 if (preset.duelFullSearch && state.round == 2 && duelSearch.BoundaryValue.SupportsLaterHands &&
                     (unlimitedDuel || milliseconds != 0))
@@ -307,8 +310,8 @@ namespace WhiteCastle
                     state.phase==Phase.RoundEnd && !snapshot.IsChance || UsesSelfishPriorPhase(state));
         }
 
-        bool UsesSelfishPriorPhase(State state) => duelPrior!=null && state.round>=2 && !CanProveEndgame(state) &&
-            state.phase==Phase.Playing && !snapshot.IsChance;
+        bool UsesSelfishPriorPhase(State state) => duelPrior!=null && state.phase==Phase.Playing &&
+            CastleDuelTurn.Hand(state) is >=7 and <=16 && !snapshot.IsChance;
 
         void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
         {
@@ -327,8 +330,15 @@ namespace WhiteCastle
             int priorNodes=0, priorScoredRoots=0;
             if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
             {
-                if (duelPrior.TryRank(state,duelCandidates,plan,deadline,cancellation,
-                    anchor ? duelSearch.BoundaryValue : null))
+                long priorStop=deadline;
+                if (time>0 && CastleDuelTurn.Hand(state)<=15)
+                {
+                    int allowance=Math.Min(DuelPriorMilliseconds,Math.Max(1,time/2));
+                    priorStop=Math.Min(deadline,start+Stopwatch.Frequency*allowance/1000);
+                }
+                duelPrior.TryRank(state,duelCandidates,plan,priorStop,cancellation,
+                    anchor ? duelSearch.BoundaryValue : null);
+                if (duelCandidates.Count>0)
                 {
                     prior=duelCandidates;
                     rootWidth=prior.Count;

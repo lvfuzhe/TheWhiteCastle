@@ -162,7 +162,7 @@ namespace WhiteCastle
             var level=At(index);
             var simulation=level.Position;
             var state=simulation.State;
-            if (state.phase==Phase.Finished) { leaves++; return TerminalValue(simulation); }
+            if (state.phase==Phase.Finished) { leaves++; return TerminalValue(simulation,seat,score); }
 
             var key=(index==0 ? null : keys.Read(state,includeHidden:true),
                 alternativeDepth==int.MaxValue ? -1 : Math.Max(0,alternativeDepth-index));
@@ -257,7 +257,7 @@ namespace WhiteCastle
             }
         }
 
-        double TerminalValue(CastleSimulation simulation)
+        internal static double TerminalValue(CastleSimulation simulation,int seat,Score score)
         {
             simulation.Score(seat,score);
             int own=score.total;

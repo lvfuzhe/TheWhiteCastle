@@ -8,6 +8,7 @@ namespace WhiteCastle
     internal sealed class CastleDuelPrior
     {
         internal const int CandidateCount=5;
+        internal const int SearchWidth=10;
         const int CacheLimit=32768;
         sealed class SearchLimit : Exception { }
 
@@ -30,6 +31,7 @@ namespace WhiteCastle
         CastleDuelValue boundaryValue;
         long deadline;
         int seat;
+        bool limitPlacements;
 
         internal CastleDuelPrior(AiPreset preset)
         {
@@ -48,22 +50,32 @@ namespace WhiteCastle
             ranking.Clear();
             Nodes=0;
             seat=state.active;
+            limitPlacements=CastleDuelTurn.Hand(state)<=15;
             deadline=stop;
             cancellation=token;
             boundaryValue=valueAtBoundary;
             try
             {
-                CheckBudget();
+                cancellation.ThrowIfCancellationRequested();
+                if (!limitPlacements) CheckBudget();
                 var root=At(0);
                 turns.Rank(state,null,root.Moves,DuelOrdering.Heuristic);
+                int width=limitPlacements ? Math.Min(SearchWidth,root.Moves.Count) : root.Moves.Count;
+                if (width==0) return false;
                 var next=At(1).Position;
+                if (limitPlacements)
+                {
+                    for (int i=0; i<Math.Min(CandidateCount,width); i++) candidates.Add(root.Moves[i]);
+                    turns.Settle(state,candidates[0],next,false,bestPlan,cancellation,detectAlternative:false);
+                }
                 (CastleDuelTurn.Placement Move,double Value) best=default;
-                foreach (var move in root.Moves)
+                for (int i=0; i<width; i++)
                 {
                     CheckBudget();
+                    var move=root.Moves[i];
                     turns.Settle(state,move,next,false,rootPlan,cancellation,detectAlternative:false);
                     var result=(Move:move,Value:Search(1));
-                    if (ranking.Count==0 || Compare(result,best)<0)
+                    if (!limitPlacements && (ranking.Count==0 || Compare(result,best)<0))
                     {
                         best=result;
                         bestPlan.Clear();
@@ -72,8 +84,11 @@ namespace WhiteCastle
                     ranking.Add(result);
                 }
                 ranking.Sort(Compare);
+                candidates.Clear();
                 for (int i=0; i<Math.Min(CandidateCount,ranking.Count); i++) candidates.Add(ranking[i].Move);
-                return candidates.Count>0;
+                if (limitPlacements)
+                    turns.Settle(state,candidates[0],next,false,bestPlan,cancellation,detectAlternative:false);
+                return true;
             }
             catch (SearchLimit) { return false; }
             finally { cache.Clear(); boundaryValue=null; }
@@ -95,6 +110,7 @@ namespace WhiteCastle
             var state=level.Position.State;
             if (state.phase==Phase.Finished)
             {
+                if (limitPlacements) return CastleDuelSearch.TerminalValue(level.Position,seat,score);
                 level.Position.Score(seat,score);
                 return score.total;
             }
@@ -114,7 +130,9 @@ namespace WhiteCastle
                     else
                     {
                         best=double.NegativeInfinity;
-                        foreach (var move in level.Moves) best=Math.Max(best,After(state,move,next,index+1));
+                        int width=limitPlacements ? Math.Min(SearchWidth,level.Moves.Count) : level.Moves.Count;
+                        for (int i=0; i<width; i++)
+                            best=Math.Max(best,After(state,level.Moves[i],next,index+1));
                     }
                 }
             }
