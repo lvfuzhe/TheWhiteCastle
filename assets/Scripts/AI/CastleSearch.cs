@@ -267,7 +267,7 @@ namespace WhiteCastle
             var state=snapshot.State;
             int hand=CastleDuelTurn.Hand(state);
             bool midgame=UsesMidgameSearch(state);
-            bool anchor=state.round<State.RoundCount && (!midgame || hand==10);
+            bool anchor=state.round<State.RoundCount && !midgame;
             int width=state.round==1 ? 3 : 5;
             int rootWidth=state.round==1 ? 6 : 8;
             long start=Stopwatch.GetTimestamp();
@@ -281,13 +281,11 @@ namespace WhiteCastle
             int priorNodes=0, priorScoredRoots=0;
             if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
             {
-                bool priorUsesValue=hand<=9 || midgame && hand==10;
                 long priorStop=deadline;
-                if (time>0 && hand<=15)
+                if (time>0 && hand<=15 && hand!=10)
                 {
                     int priorLimit=hand switch
                     {
-                        10 when !priorUsesValue => 25000,
                         11 => 6000,
                         12 => 3000,
                         _ => DuelPriorMilliseconds
@@ -296,7 +294,7 @@ namespace WhiteCastle
                     priorStop=Math.Min(deadline,start+Stopwatch.Frequency*allowance/1000);
                 }
                 duelPrior.TryRank(state,duelCandidates,plan,priorStop,cancellation,
-                    priorUsesValue ? duelSearch.BoundaryValue : null);
+                    hand<=9 ? duelSearch.BoundaryValue : null);
                 if (duelCandidates.Count>0)
                 {
                     prior=duelCandidates;

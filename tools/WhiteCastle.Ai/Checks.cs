@@ -215,7 +215,7 @@ static class Checks
             }
             if (target==7 || target==10 || target==11 || target==12 && preset.duelSelfishPrior)
             {
-                bool terminal=preset.duelMidgameMilliseconds>0 && target>=11;
+                bool terminal=preset.duelMidgameMilliseconds>0 && target>=10;
                 engine.Capture(state.State);
                 engine.PlanTurn(75,moves,milliseconds:terminal && target<12 ? 2000 : 12000);
                 var stats=engine.DuelStats;
