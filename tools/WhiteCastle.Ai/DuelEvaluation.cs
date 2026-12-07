@@ -127,6 +127,7 @@ static class DuelEvaluation
         var baseline=preset.Copy();
         baseline.duelSearchMilliseconds=baseline.duelWidenMilliseconds=0;
         baseline.duelMidgameMilliseconds=0;
+        baseline.duelRoundEndMilliseconds=0;
         baseline.duelOrdering=null;
         baseline.duelHeuristicLeaves=false;
         baseline.duelSelfishPrior=false;

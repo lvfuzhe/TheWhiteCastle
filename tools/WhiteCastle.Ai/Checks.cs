@@ -180,7 +180,7 @@ static class Checks
         var simulation=new CastleSimulation(2,preset);
         var moves=new List<CastleMove>();
         var engine=new CastleSearch(preset,2);
-        foreach (int target in new[]{6,7,10,11,12,15})
+        for (int target=1; target<=15; target++)
         {
             while (!CastleDuelTurn.AtPlacement(state.State) || CastleDuelTurn.Hand(state.State)<target)
             {
@@ -193,6 +193,20 @@ static class Checks
                 round.Settle(state.State,place,simulation,false,moves,default);
                 foreach (var move in moves) state.Apply(move.Id);
                 EqualPosition(state.State,simulation.State);
+            }
+            engine.Capture(state.State);
+            int evaluationRound=target is >=4 and <=9 ? 2 : state.State.round;
+            Require(engine.DuelTime(null,false)==300_000 && engine.DuelTime(6000,false)==6000 &&
+                engine.DuelTime(null,true)==0 && ReferenceEquals(preset.WeightsFor(state.State),preset.ForRound(evaluationRound)),
+                $"Hand {target} did not use the shared duel budget and the correct evaluation weights.");
+            if (target>=4)
+            {
+                engine.PlanTurn(75,moves,milliseconds:1);
+                var quickStats=engine.DuelStats;
+                Require(quickStats?.PriorCandidates is >0 and <=CastleDuelPrior.CandidateCount && moves[^1].Is("confirm") &&
+                    (engine.EndgameAlgorithm=="duel-prior" || quickStats.ReplyWidth==5 &&
+                        engine.EndgameAlgorithm==(target<=9 ? "duel-anchor" : "duel-terminal")),
+                    $"Hand {target} did not use the five-placement prior and candidate search.");
             }
             bool anchor=target<=12;
             var search=new CastleDuelSearch(preset,preset.DuelPolicy,anchor ? preset.DuelValue : null);
@@ -312,6 +326,7 @@ static class Checks
             Require(!prior.TryRank(state.State,placements,priorPlan,0,default) && placements.Count==0 && priorPlan.Count==0,
                 "An expired selfish search reused candidates from another call.");
             engine.Capture(state.State);
+            Require(engine.DuelTime(null,false)==300_000,"The 16th hand did not use the shared duel budget.");
             engine.PlanTurn(75,moves,iterations:32,milliseconds:12000);
             Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3 &&
                 engine.DuelStats.PriorCandidates==5 && engine.DuelStats.RootWidth==5 && engine.DuelStats.ReplyWidth==5 &&
@@ -330,6 +345,9 @@ static class Checks
     {
         const int seed=220618279;
         var preset=Program.Current("strong-2p");
+        // Reproduce the archived losing shortlist position with its original opening weights.
+        var setupPreset=preset.Copy();
+        setupPreset.duelSelfishPriorStartHand=7;
         var game=Rules.NewGame(2,seed);
         var random=new Random(seed);
         while (game.State.phase==Phase.Draft)
@@ -337,9 +355,9 @@ static class Checks
             var choices=game.Choices().Where(choice=>!choice.id.StartsWith("trade:")).ToArray();
             game.Apply(choices[random.Next(choices.Length)].id);
         }
-        var turns=new CastleDuelTurn(preset);
-        var current=new CastleSimulation(2,preset);
-        var next=new CastleSimulation(2,preset);
+        var turns=new CastleDuelTurn(setupPreset);
+        var current=new CastleSimulation(2,setupPreset);
+        var next=new CastleSimulation(2,setupPreset);
         var placements=new List<CastleDuelTurn.Placement>();
         current.State.CopyFrom(game.State);
         while (CastleDuelTurn.Hand(current.State)<16)
@@ -1532,6 +1550,7 @@ static class Checks
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
         minimax.duelMidgameMilliseconds = 0;
+        minimax.duelRoundEndMilliseconds = 0;
         minimax.duelWidenMilliseconds = 0;
         minimax.duelOrdering = null;
         minimax.duelHeuristicLeaves = false;

@@ -245,11 +245,13 @@ namespace WhiteCastle
             return true;
         }
 
-        int DuelTime(int? milliseconds, bool unlimited)
+        internal int DuelTime(int? milliseconds, bool unlimited)
         {
             if (unlimited) return 0;
-            int limit=UsesMidgameSearch(snapshot.State) ? preset.duelMidgameMilliseconds :
-                preset.duelSearchMilliseconds;
+            var state=snapshot.State;
+            int limit=UsesMidgameSearch(state) ? preset.duelMidgameMilliseconds : preset.duelSearchMilliseconds;
+            if (state.phase==Phase.RoundEnd && preset.duelRoundEndMilliseconds>0)
+                limit=preset.duelRoundEndMilliseconds;
             return Math.Min(milliseconds ?? limit,limit);
         }
 
@@ -269,7 +271,7 @@ namespace WhiteCastle
             state.phase==Phase.Playing && CastleDuelTurn.Hand(state) is >=10 and <=12;
 
         bool UsesSelfishPriorPhase(State state) => duelPrior!=null && state.phase==Phase.Playing &&
-            CastleDuelTurn.Hand(state) is >=7 and <=16 && !snapshot.IsChance;
+            CastleDuelTurn.Hand(state)>=preset.DuelPriorStartHand && CastleDuelTurn.Hand(state)<=16 && !snapshot.IsChance;
 
         void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
         {
@@ -277,8 +279,10 @@ namespace WhiteCastle
             int hand=CastleDuelTurn.Hand(state);
             bool midgame=UsesMidgameSearch(state);
             bool anchor=state.round<State.RoundCount && !midgame;
-            int width=state.round==1 ? 3 : 5;
-            int rootWidth=state.round==1 ? 6 : 8;
+            bool usePrior=UsesSelfishPriorPhase(state);
+            bool narrow=state.round==1 && !usePrior;
+            int width=narrow ? 3 : 5;
+            int rootWidth=narrow ? 6 : 8;
             long start=Stopwatch.GetTimestamp();
             long deadline=time==0 ? long.MaxValue : start+(long)(Stopwatch.Frequency*(time/1000.0));
             long softStop=time==0 || preset.duelWidenMilliseconds==0 ? deadline :
@@ -288,7 +292,7 @@ namespace WhiteCastle
             List<CastleDuelTurn.Placement> prior=null;
             double priorMilliseconds=0;
             int priorNodes=0, priorScoredRoots=0;
-            if (UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state))
+            if (usePrior && CastleDuelTurn.AtPlacement(state))
             {
                 long priorStop=deadline;
                 if (time>0 && hand<=15 && hand!=10)
@@ -354,7 +358,7 @@ namespace WhiteCastle
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)
         {
             var state = snapshot.State;
-            var weights = preset.ForRound(state.round);
+            var weights = preset.WeightsFor(state);
             bool canReview = turnReview != null && preset.PlansResourceUse(weights) && visits > 0 &&
                 state.phase == Phase.Playing && !state.placed && state.tasks.Count == 0;
             bool reviewDevelopment = canReview && CastleTurnReview.CanReviewDevelopment(state);

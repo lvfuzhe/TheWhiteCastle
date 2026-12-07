@@ -38,10 +38,12 @@ namespace WhiteCastle
         public int finalRoundIterations, finalRoundMilliseconds;
         public int duelSearchMilliseconds;
         public int duelMidgameMilliseconds;
+        public int duelRoundEndMilliseconds;
         public int duelWidenMilliseconds;
         public string duelOrdering;
         public bool duelHeuristicLeaves;
         public bool duelSelfishPrior;
+        public int duelSelfishPriorStartHand;
         public bool duelCandidateMcts;
         public bool publicDuelSearch;
         public bool publicDuelPolicy;
@@ -83,6 +85,9 @@ namespace WhiteCastle
         }
 
         internal AiRoundWeights ForRound(int round) => rounds[round-1];
+        internal int DuelPriorStartHand => duelSelfishPriorStartHand==0 ? 7 : duelSelfishPriorStartHand;
+        internal AiRoundWeights WeightsFor(State state) => ForRound(duelSelfishPrior && state.round==1 &&
+            state.phase==Phase.Playing && CastleDuelTurn.Hand(state)>=DuelPriorStartHand ? 2 : state.round);
         internal int IterationsFor(int round) => round == State.RoundCount && finalRoundIterations > 0 ? finalRoundIterations : iterations;
         internal int MillisecondsFor(int round) => round == State.RoundCount && finalRoundMilliseconds > 0 ? finalRoundMilliseconds : milliseconds;
         internal bool PlansResourceUse(AiRoundWeights weights) => Duel && Omniscient &&
@@ -106,6 +111,8 @@ namespace WhiteCastle
                 duelSearchMilliseconds != 0 && (id != "strong-2p" || finalRoundSearch != "placement") ||
                 duelMidgameMilliseconds < 0 || duelMidgameMilliseconds > MaxDuelSearchMilliseconds ||
                 duelMidgameMilliseconds > 0 && duelSearchMilliseconds == 0 ||
+                duelRoundEndMilliseconds < 0 || duelRoundEndMilliseconds > duelSearchMilliseconds ||
+                duelSelfishPriorStartHand < 0 || duelSelfishPriorStartHand > 7 ||
                 duelWidenMilliseconds < 0 || duelWidenMilliseconds > duelSearchMilliseconds ||
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
                 duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelSelfishPrior || duelCandidateMcts || !string.IsNullOrEmpty(duelOrdering)) ||

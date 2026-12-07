@@ -106,7 +106,7 @@ namespace WhiteCastle
                 if (without == null) return null;
             }
 
-            double gardenWeight = preset.ForRound(next.round).gardenIncome;
+            double gardenWeight = preset.WeightsFor(next).gardenIncome;
             var funded = FindTurns(next,1,gardenWeight,deadline,cancellation,pricePreparation:true);
             if (Expired(deadline,cancellation) || funded.Count == 0) return null;
             if (!Deployed(start.players[seat],funded[0].State.players[seat])) return 0;
