@@ -5,7 +5,7 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleHeuristics
     {
-        internal void PruneRewardChoices(List<Choice> choices)
+        internal void PruneRewardChoices(List<Choice> choices, bool greedyLastReward = false)
         {
             if (choices.Count < 2 || S.phase == Phase.Draft) return;
             if (S.tasks.Count == 0)
@@ -20,9 +20,9 @@ namespace WhiteCastle
             var task = S.tasks[0];
             if (task.kind == "gain")
             {
-                if (task.arg == (int)Resource.Any) PruneFlexibleReward(choices,task.amount);
-                else if (task.arg == (int)Resource.Seal && S.tasks.Count == 1)
+                if (greedyLastReward || task.arg == (int)Resource.Seal && S.tasks.Count == 1)
                     KeepBest(choices);
+                else if (task.arg == (int)Resource.Any) PruneFlexibleReward(choices,task.amount);
                 return;
             }
             if (!(task.kind is "card-actions" or "order" or "round-gardens" or "light" or "domain" or "tile-color") &&

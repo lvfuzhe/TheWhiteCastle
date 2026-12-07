@@ -72,18 +72,25 @@ namespace WhiteCastle
         readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(CastleDuelPrior.CandidateCount);
         readonly List<CastleMove> proofPlan=new List<CastleMove>();
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
+        readonly bool gameActions;
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         readonly Score analysisScore = new Score();
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
 
         public CastleSearch(AiPreset preset, int players) : this(preset, players, true) { }
 
-        internal CastleSearch(AiPreset preset, int players, bool mergePositions, bool simplifyActions = false)
+        internal static CastleSearch ForGame(AiPreset preset, int players) =>
+            new CastleSearch(preset,players,mergePositions:true,gameActions:true);
+
+        internal CastleSearch(AiPreset preset, int players, bool mergePositions, bool simplifyActions = false,
+            bool gameActions = false)
         {
             preset.Validate(AiPreset.Key(preset.Omniscient ? SeatControl.Strong : SeatControl.Weak, players));
             if (preset.publicDuelPolicy && preset.DuelPolicy == null)
                 throw new ArgumentException("Public duel search requires a trained policy model.", nameof(preset));
             this.preset = preset.Copy();
+            this.gameActions = gameActions;
+            if (gameActions) this.preset.SimplifyForSeat = seat => seat == snapshot.PlayerToMove;
             snapshot = new CastleSimulation(players, this.preset, simplifyActions);
             planningRoot = new CastleSimulation(players, this.preset, simplifyActions);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
@@ -158,7 +165,7 @@ namespace WhiteCastle
             int? iterations = null, int? milliseconds = null)
         {
             int round = snapshot.State.round;
-            if (publicEndgame != null || UsesDuelSearch(milliseconds) || UsesEndgameSearch())
+            if (gameActions || publicEndgame != null || UsesDuelSearch(milliseconds) || UsesEndgameSearch())
             {
                 var plan = new List<CastleMove>();
                 PlanTurn(seed,plan,cancellation,iterations,milliseconds);
@@ -199,6 +206,13 @@ namespace WhiteCastle
 
         public void PlanTurn(int seed, List<CastleMove> plan, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null, bool unlimitedDuel = false, bool capDuelBoundary = false)
+        {
+            PlanSearchTurn(seed,plan,cancellation,iterations,milliseconds,unlimitedDuel,capDuelBoundary);
+            if (gameActions) turnPlan.ExpandGameActions(snapshot.State,plan,stopAtChance:!preset.Omniscient,cancellation);
+        }
+
+        void PlanSearchTurn(int seed, List<CastleMove> plan, CancellationToken cancellation,
+            int? iterations, int? milliseconds, bool unlimitedDuel, bool capDuelBoundary)
         {
             cancellation.ThrowIfCancellationRequested();
             var state = snapshot.State;
@@ -579,9 +593,11 @@ namespace WhiteCastle
         public bool IsTerminal => State.phase == Phase.Finished;
         public bool IsChance => rules.PendingChance;
 
-        internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false)
+        internal bool SimplifiesActions => rules.SimplifyActions;
+
+        internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true)
         {
-            rules = Rules.ForSimulation(count, simplifyActions);
+            rules = Rules.ForSimulation(count, simplifyActions, useSeatPolicy ? preset.SimplifyForSeat : null);
             this.preset = preset;
             estimates = new CastleHeuristics(rules, preset, count);
             deploymentChoices = new CastleDeploymentChoices(rules);
@@ -633,7 +649,13 @@ namespace WhiteCastle
                 bool keepSimplifiedChoices = rules.SimplifyActions &&
                     (choices.Exists(choice => choice.exchange.Seals > 0) ||
                         State.tasks.Count > 0 && Rules.IsFlexibleGain(State.tasks[0]));
-                if (pruneRewards && !keepSimplifiedChoices) estimates.PruneRewardChoices(choices);
+                // Earlier rounds can settle an isolated reward greedily. Keep the
+                // allocations for search when they can fund another action or score in round three.
+                bool greedyLastReward = keepSimplifiedChoices && !rules.SimplifyAllActions &&
+                    State.phase == Phase.Playing && State.round < State.RoundCount &&
+                    State.tasks.Count == 1 && State.tasks[0].kind == "gain";
+                if (pruneRewards && (!keepSimplifiedChoices || greedyLastReward))
+                    estimates.PruneRewardChoices(choices,greedyLastReward);
             }
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
             for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);

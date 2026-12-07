@@ -30,7 +30,7 @@ namespace WhiteCastle
 
             internal CastleContinuation(AiPreset preset, int count, bool simplifyActions = false)
             {
-                probe = Rules.ForSimulation(count, simplifyActions);
+                probe = Rules.ForSimulation(count,simplifyActions,preset.SimplifyForSeat);
                 scoring = new CastleHeuristics(probe, preset, count);
                 deploymentChoices = new CastleDeploymentChoices(probe);
             }

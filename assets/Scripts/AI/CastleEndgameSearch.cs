@@ -47,13 +47,17 @@ namespace WhiteCastle
 
         sealed class Level
         {
-            internal readonly Rules Rules = Rules.ForSimulation(2);
+            internal readonly Rules Rules;
             internal readonly CastleHeuristics Heuristics;
             internal readonly List<Choice> Choices = new List<Choice>(64);
             internal readonly List<(Choice Choice, double Rank)> Ranked = new List<(Choice, double)>(64);
             internal readonly double[] Utilities = new double[2];
 
-            internal Level(AiPreset preset) => Heuristics = new CastleHeuristics(Rules,preset,2);
+            internal Level(AiPreset preset)
+            {
+                Rules = Rules.ForSimulation(2,simplifyForSeat:preset.SimplifyForSeat);
+                Heuristics = new CastleHeuristics(Rules,preset,2);
+            }
 
             internal void Load(State source)
             {

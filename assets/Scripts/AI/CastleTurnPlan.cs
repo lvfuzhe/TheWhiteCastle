@@ -8,6 +8,9 @@ namespace WhiteCastle
     {
         readonly CastlePositionKeys keys;
         readonly CastleSimulation prefix, exchangeFirst, actionFirst;
+        readonly List<Choice> choices = new List<Choice>();
+        readonly List<CastleMove> expanded = new List<CastleMove>();
+        Rules simple, live;
 
         internal CastleTurnPlan(int players, AiPreset preset, CastlePositionKeys keys)
         {
@@ -15,6 +18,62 @@ namespace WhiteCastle
             prefix = new CastleSimulation(players, preset);
             exchangeFirst = new CastleSimulation(players, preset);
             actionFirst = new CastleSimulation(players, preset);
+        }
+
+        internal void ExpandGameActions(State root, List<CastleMove> plan, bool stopAtChance, CancellationToken cancellation)
+        {
+            if (plan.Count == 0) return;
+            simple ??= Rules.ForSimulation(root.players.Length,simplifyActions:true);
+            live ??= Rules.ForSimulation(root.players.Length);
+            simple.State.CopyFrom(root);
+            live.State.CopyFrom(root);
+            expanded.Clear();
+
+            foreach (var move in plan)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (live.State.phase == Phase.Finished || live.State.active != root.active || live.PendingChance) break;
+                simple.FillChoices(choices);
+                var choice = choices.Find(option => option.id == move.Id);
+                if (choice == null) throw new InvalidOperationException("Invalid AI search action: " + move.Id);
+                var reward = live.State.tasks.Count == 0 ? null : live.State.tasks[0];
+                simple.ApplySimulation(move.Id,stopAtChance);
+
+                if (move.Is("resources"))
+                {
+                    for (int i = 0; i < move.First; i++) Apply("resource:0");
+                    for (int i = 0; i < move.Second; i++) Apply("resource:1");
+                    for (int i = 0; i < move.Third; i++) Apply("resource:2");
+                    if (move.First + move.Second + move.Third < reward.amount) Apply("skip");
+                }
+                else
+                {
+                    var exchange = choice.exchange;
+                    for (int i = 0; i < exchange.Food; i++) Apply("trade:0");
+                    for (int i = 0; i < exchange.Iron; i++) Apply("trade:1");
+                    for (int i = 0; i < exchange.Pearl; i++) Apply("trade:2");
+                    for (int i = 0; i < exchange.Coins; i++) Apply("trade:3");
+                    if (!move.Is("trade-claim")) Apply(move.Id);
+                    // An exchange can make the current reward fit and claim it automatically.
+                    else if (live.State.tasks.Count > 0 && ReferenceEquals(live.State.tasks[0],reward)) Apply("claim-seals");
+                }
+
+                if ((move.Is("resources") || choice.exchange.Seals > 0) &&
+                    !keys.Read(simple.State,includeHidden:true).Equals(keys.Read(live.State,includeHidden:true)))
+                    throw new InvalidOperationException("AI action replay differs from search: " + move.Id);
+            }
+
+            plan.Clear();
+            plan.AddRange(expanded);
+
+            void Apply(string id)
+            {
+                live.FillChoices(choices);
+                var legal = choices.Find(option => option.id == id);
+                if (legal == null) throw new InvalidOperationException("Invalid AI game action: " + id);
+                live.ApplySimulation(id,stopAtChance);
+                expanded.Add(new CastleMove(legal));
+            }
         }
 
         internal void DeferExchanges(CastleSimulation root, List<CastleMove> plan, CancellationToken cancellation)

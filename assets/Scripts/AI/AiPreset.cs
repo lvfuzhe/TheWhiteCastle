@@ -63,6 +63,7 @@ namespace WhiteCastle
         internal CastleDuelModel DuelPolicy { get; private set; }
         internal CastleDuelModel DuelValue { get; private set; }
         internal CastleDuelModel Hand13Policy { get; private set; }
+        internal Func<int,bool> SimplifyForSeat { get; set; }
 
         internal void LoadDuelModels(CastleDuelModel policy,CastleDuelModel value)
         {

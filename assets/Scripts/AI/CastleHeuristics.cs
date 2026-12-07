@@ -264,7 +264,7 @@ namespace WhiteCastle
 
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true)
         {
-            continuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyActions);
+            continuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyAllActions);
             var weights = preset.ForRound(S.round);
             return continuation.Adjustment(this, move, weights, thorough);
         }

@@ -27,7 +27,8 @@ namespace WhiteCastle
         static readonly Comparison<Placement> ByRank=(a,b) =>
             b.Rank!=a.Rank ? b.Rank.CompareTo(a.Rank) : a.Move.ActionIndex.CompareTo(b.Move.ActionIndex);
 
-        internal CastleDuelTurn(AiPreset preset) => scratch=new CastleSimulation(2,preset);
+        // Placement ranking already visits each funded destination once.
+        internal CastleDuelTurn(AiPreset preset) => scratch=new CastleSimulation(2,preset,useSeatPolicy:false);
 
         internal static bool AtPlacement(State state) => state.phase==Phase.Playing && !state.placed && state.tasks.Count==0;
         internal static int Hand(State state) => 6*(state.round-1)+state.turn+1;
@@ -136,7 +137,8 @@ namespace WhiteCastle
             plan?.Clear();
             bool changed=false;
             bool hasAlternative=false;
-            for (int i=0; i<coins; i++) Apply(CoinTrade);
+            if (!destination.SimplifiesActions)
+                for (int i=0; i<coins; i++) Apply(CoinTrade);
             if (first.Id!=null) Apply(first);
             for (int step=0; step<124; step++)
             {
@@ -187,15 +189,25 @@ namespace WhiteCastle
             var player=state.players[state.active];
             if (best.Is("resource") && move.Is("resource"))
                 return Threshold(state,player,best.First) || Threshold(state,player,move.First);
+            if (best.Is("resources") && move.Is("resources"))
+            {
+                ReadOnlySpan<int> first = stackalloc[] { best.First,best.Second,best.Third };
+                ReadOnlySpan<int> second = stackalloc[] { move.First,move.Second,move.Third };
+                for (int resource = 0; resource < first.Length; resource++)
+                    for (int gained = Math.Min(first[resource],second[resource])+1;
+                        gained <= Math.Max(first[resource],second[resource]); gained++)
+                        if (Threshold(state,player,resource,gained)) return true;
+                return false;
+            }
             if (best.Is("confirm") && move.Is("trade")) return Threshold(state,player,move.First);
             return best.Is("garden") && move.Is("garden") && best.First%2!=move.First%2 ||
                 best.Is("climb") && move.Is("climb") && best.Second!=move.Second ||
                 best.Is("yard") && move.Is("yard") && best.First!=move.First;
         }
 
-        static bool Threshold(State state,Player player,int resource)
+        static bool Threshold(State state,Player player,int resource,int gained=1)
         {
-            int after=player.resources[resource]+1;
+            int after=player.resources[resource]+gained;
             switch ((Resource)resource)
             {
                 case Resource.Food:

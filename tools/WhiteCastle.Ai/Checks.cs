@@ -30,6 +30,7 @@ static class Checks
         CheckTurnPlans();
         CheckActionMaskAndTrades();
         CheckAnalysisActions();
+        CheckGameActions();
         CheckFinalDuelExchanges();
         CheckExchangeDeferral();
         CheckSealRetention();
@@ -377,6 +378,57 @@ static class Checks
         Console.WriteLine("PASS analysis actions: single-resource or exact-coin overflow exchanges, exact payment exchanges and equivalent resource allocations.");
     }
 
+    static void CheckGameActions()
+    {
+        var game = Rules.NewGame(2,42);
+        while (game.State.phase == Phase.Draft)
+            game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+        game.Apply(game.Choices().First(choice => choice.id.StartsWith("place:") && choice.target == 7).id);
+        var state = game.State;
+        int actor = state.active;
+        var stock = game.Current.resources;
+        Array.Clear(stock,0,stock.Length);
+        stock[(int)Resource.Seal] = 5;
+        var preset = Program.Current("weak-2p");
+        preset.SimplifyForSeat = seat => seat == actor;
+        var planner = new CastleTurnPlan(2,preset,new CastlePositionKeys());
+        var simulation = new CastleSimulation(2,preset);
+        var buffer = new CastleMove[512];
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Gain(Resource.Seal,2));
+        simulation.State.CopyFrom(state);
+        Require(simulation.WriteMoves(buffer,pruneRewards:false) == 4 && simulation.WriteMoves(buffer) == 1,
+            "The game AI must choose an isolated early seal reward greedily among the four allowed exchanges.");
+        simulation.State.active = 1-actor;
+        simulation.State.players[1-actor].resources[(int)Resource.Seal] = 5;
+        int replies = simulation.WriteMoves(buffer,pruneRewards:false);
+        Require(buffer.Take(replies).Any(move => move.Id == "trade:3") &&
+            buffer.Take(replies).Any(move => move.Id == "claim-seals"),
+            "The simulated opponent must still have the ordinary options.");
+        Check("trade-claim:0:0:0:2","trade:3","trade:3");
+        Check("trade-claim:0:1:0:0","trade:1");
+
+        stock[0] = stock[1] = 7;
+        stock[2] = 6;
+        state.tasks[0] = Catalog.Gain(Resource.Any,2);
+        Check("resources:0:0:1","resource:2","skip");
+
+        stock[(int)Resource.Pearl] = 6;
+        stock[(int)Resource.Iron] = 2;
+        state.tasks[0] = Catalog.Do("warrior");
+        Check("yard:1","trade:1","yard:1");
+        Console.WriteLine("PASS game AI actions: greedy early rewards, unrestricted opponent replies and legal replay of compound actions.");
+
+        void Check(string searchAction, params string[] expected)
+        {
+            var plan = new List<CastleMove> { new CastleMove(searchAction) };
+            planner.ExpandGameActions(state,plan,stopAtChance:true,CancellationToken.None);
+            Require(plan.Select(move => move.Id).SequenceEqual(expected),"Unexpected game AI commands for " + searchAction);
+            var live = new Rules(state);
+            foreach (var move in plan) live.Apply(move.Id);
+        }
+    }
+
     static void CheckFinalDuelExchanges()
     {
         var game = Rules.NewGame(2,42);
@@ -446,7 +498,7 @@ static class Checks
     static void CheckDuelDraftSearch()
     {
         var preset=Program.Current("strong-2p");
-        var engine=new CastleSearch(preset,2);
+        var engine=CastleSearch.ForGame(preset,2);
         var game=Rules.NewGame(2,71039);
         var plan=new List<CastleMove>();
         int firstChooser=game.State.active;
@@ -2753,7 +2805,7 @@ static class Checks
             foreach (var control in new[]{SeatControl.Weak,SeatControl.Strong})
             {
                 var preset=Program.Current(AiPreset.Key(control,count));
-                var search=new CastleSearch(preset,count);
+                var search=CastleSearch.ForGame(preset,count);
                 var simulation=new CastleSimulation(count,preset);
                 var game=Rules.NewGame(count,27651+count);
                 int weakFinalSearches=0;

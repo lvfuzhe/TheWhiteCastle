@@ -9,7 +9,9 @@ namespace WhiteCastle
     {
         public State State { get; private set; }
         public Player Current { get { return State.players[State.active]; } }
-        internal bool SimplifyActions { get; }
+        internal bool SimplifyAllActions { get; }
+        readonly Func<int,bool> simplifyForSeat;
+        internal bool SimplifyActions => SimplifyAllActions || simplifyForSeat?.Invoke(State.active) == true;
         public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
         public const int LastInfluenceSpace = 20;
@@ -22,7 +24,7 @@ namespace WhiteCastle
 
         internal Rules(State state, bool resume, bool simplifyActions)
         {
-            SimplifyActions = simplifyActions;
+            SimplifyAllActions = simplifyActions;
             if (state?.version == WhiteCastle.State.LegacyDiceVersion)
             {
                 state = state.Copy();
@@ -38,11 +40,13 @@ namespace WhiteCastle
             if (resume && State.tasks.Count > 0) Pump();
         }
         // This rules instance belongs to one search or match worker.
-        internal static Rules ForSimulation(int count, bool simplifyActions = false) => new Rules(count, simplifyActions);
-        Rules(int count, bool simplifyActions)
+        internal static Rules ForSimulation(int count, bool simplifyActions = false, Func<int,bool> simplifyForSeat = null) =>
+            new Rules(count, simplifyActions, simplifyForSeat);
+        Rules(int count, bool simplifyActions, Func<int,bool> simplifyForSeat)
         {
             State = WhiteCastle.State.CreateBuffer(count);
-            SimplifyActions = simplifyActions;
+            SimplifyAllActions = simplifyActions;
+            this.simplifyForSeat = simplifyForSeat;
         }
 
         public static Rules NewGame(int count, int seed, string[] names = null, SeatControl[] controls = null)

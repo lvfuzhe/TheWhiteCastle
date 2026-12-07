@@ -107,7 +107,7 @@ namespace WhiteCastle
                 }
                 else if (preset.publicDuelPolicy)
                     preset.LoadDuelPolicy(ReadDuelModel("policy"));
-                search=new CastleSearch(preset,state.players.Length);
+                search=CastleSearch.ForGame(preset,state.players.Length);
                 aiSearches.Add(engineKey,search);
             }
             search.Capture(state);
