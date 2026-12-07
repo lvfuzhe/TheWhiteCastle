@@ -5,7 +5,17 @@ from __future__ import annotations
 import argparse
 import io
 from pathlib import Path, PurePosixPath
+import re
 import tarfile
+
+
+def desktop_sprite_metadata(data: bytes) -> bytes:
+    data = re.sub(
+        rb"(?m)^  - serializedVersion: \d+\r?\n    buildTarget: Android\r?\n(?:    [^\r\n]*\r?\n)*",
+        b"",
+        data,
+    )
+    return re.sub(rb"(?m)^    androidETC2FallbackOverride: [^\r\n]*\r?\n", b"", data)
 
 
 def essential_archive(root: Path, editor: Path | None) -> bytes:
@@ -57,6 +67,13 @@ def install(root: Path, payload: bytes) -> tuple[int, int]:
                 if source is None:
                     continue
                 data = source.read()
+                if suffix == "asset.meta" and relative == "Assets/TextMesh Pro/Sprites/EmojiOne.png":
+                    desktop_data = desktop_sprite_metadata(data)
+                    if output.is_file() and output.read_bytes() == data and data != desktop_data:
+                        output.write_bytes(desktop_data)
+                        written += 1
+                        continue
+                    data = desktop_data
                 if output.is_file():
                     if output.read_bytes() != data:
                         if (relative == "Assets/TextMesh Pro/Resources/TMP Settings.asset"
