@@ -15,6 +15,7 @@ static class Program
     internal static readonly CancellationTokenSource Stop = new();
     static readonly Lazy<CastleDuelModel> DuelPolicy = new(() => ReadDuelModel("policy"));
     static readonly Lazy<CastleDuelModel> DuelValue = new(() => ReadDuelModel("value"));
+    static readonly Lazy<CastleDuelModel> Hand13Policy = new(() => ReadDuelModel("hand13-policy"));
 
     static int Main(string[] argv)
     {
@@ -82,7 +83,11 @@ static class Program
     }
     internal static void ConfigureDuelModels(AiPreset preset)
     {
-        if (preset.duelSearchMilliseconds>0) preset.LoadDuelModels(DuelPolicy.Value,DuelValue.Value);
+        if (preset.duelSearchMilliseconds>0)
+        {
+            preset.LoadDuelModels(DuelPolicy.Value,DuelValue.Value);
+            if (preset.duelHand13Policy) preset.LoadHand13Policy(Hand13Policy.Value);
+        }
         else if (preset.publicDuelPolicy) preset.LoadDuelPolicy(DuelPolicy.Value);
     }
     static CastleDuelModel ReadDuelModel(string name) =>
@@ -142,7 +147,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             nameof(AiPreset.duelMidgameStartHand) or nameof(AiPreset.duelOpeningPriorLastHand) or nameof(AiPreset.duelEarlyPlacementWidth) or
             nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or nameof(AiPreset.duelOpeningPriorOnly) or
             nameof(AiPreset.duelDraftSearch) or
-            nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelSelfishPriorStartHand) or
+            nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelSelfishPriorStartHand) or nameof(AiPreset.duelHand13Policy) or
             nameof(AiPreset.duelCandidateMcts) or nameof(AiPreset.duelNarrowFifthHand) or nameof(AiPreset.duelHand16ProofMilliseconds) or
             nameof(AiPreset.publicDuelSearch) or
             nameof(AiPreset.publicDuelPolicy) or nameof(AiPreset.publicDuelValue));
@@ -207,7 +212,7 @@ sealed class Arguments
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
     static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","wide-policy","hard-value",
-        "win-value","unlimited-duel","cap-duel-boundary" };
+        "win-value","hand13-policy","unlimited-duel","cap-duel-boundary" };
     public string Command { get; }
     public Arguments(string[] args)
     {

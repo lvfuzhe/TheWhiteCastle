@@ -43,6 +43,7 @@ static class Checks
         CheckEndgameSearch();
         CheckDuelDraftSearch();
         CheckDuelSearch();
+        CheckHand13Policy();
         CheckFullDuelWinProof();
         CheckPromotionEndgame();
         CheckResourcePreparation();
@@ -414,6 +415,51 @@ static class Checks
                 "The selfish shortlist leaked into exact endgame search.");
         }
         Console.WriteLine("PASS duel models: legal settlement, value boundary, terminal search and live routing.");
+    }
+
+    static void CheckHand13Policy()
+    {
+        var preset=Program.Current("strong-2p");
+        var game=Rules.NewGame(2,88417);
+        while (!CastleDuelTurn.AtValueBoundary(game.State))
+            game.Apply(game.Choices().First(choice=>!choice.id.StartsWith("trade:")).id);
+        var state=game.State.Copy();
+        var turns=new CastleDuelTurn(preset);
+        var plain=new List<CastleDuelTurn.Placement>();
+        turns.Rank(state,null,plain,DuelOrdering.Heuristic);
+        Require(plain.Count>CastleDuelPrior.SearchWidth,"The hand 13 fixture must permit an excluded placement.");
+        var promoted=plain[^1].Move;
+        var highestHeuristic=plain[0].Move;
+        int inputs=CastleDuelFeatures.Count, outputs=CastleMove.PlacementActionCount;
+        var policy=new CastleDuelModel
+        {
+            version=1, inputs=inputs, hidden=1, outputs=outputs,
+            firstWeights=new float[inputs], firstBias=new float[1],
+            lastWeights=new float[outputs], lastBias=new float[outputs]
+        };
+        policy.lastBias[promoted.ActionIndex]=1000;
+        preset.duelHand13Policy=true;
+        preset.LoadHand13Policy(policy);
+        var prior=new CastleDuelPrior(preset);
+        var candidates=new List<CastleDuelTurn.Placement>();
+        var plan=new List<CastleMove>();
+        var ranked=new List<CastleDuelTurn.Placement>();
+        prior.RankRoots(state,ranked,CastleDuelPrior.SearchWidth);
+        Require(ranked.Take(CastleDuelPrior.CandidateCount).Select(choice=>choice.Move)
+            .SequenceEqual(plain.Take(CastleDuelPrior.CandidateCount).Select(choice=>choice.Move)) &&
+            ranked[CastleDuelPrior.CandidateCount].Move.Equals(promoted) &&
+            ranked[CastleDuelPrior.CandidateCount].Rank==plain[^1].Rank,
+            "The hand 13 policy did not fill the extra root slots independently of the heuristic fallback.");
+        Require(!prior.TryRank(state,candidates,plan,0,default) && prior.RootCandidates==CastleDuelPrior.SearchWidth &&
+            candidates[0].Move.Equals(highestHeuristic) && plan.Find(move=>move.Is("place")).Equals(highestHeuristic),
+            "An expired hand 13 search did not retain the heuristic fallback.");
+        foreach (var move in plan) game.Apply(move.Id);
+        Require(CastleDuelTurn.Hand(game.State)==14,"The hand 13 policy did not produce a legal, complete plan.");
+        turns.Rank(game.State,null,plain,DuelOrdering.Heuristic);
+        Require(!prior.TryRank(game.State,candidates,plan,0,default) &&
+            candidates.Select(candidate=>candidate.Move).SequenceEqual(plain.Take(CastleDuelPrior.CandidateCount).Select(candidate=>candidate.Move)),
+            "The specialized hand 13 policy changed the next hand's root ordering.");
+        Console.WriteLine("PASS hand 13 policy: live root ranking, retained heuristic candidate and hand-specific routing.");
     }
 
     static void CheckFullDuelWinProof()

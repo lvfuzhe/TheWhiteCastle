@@ -15,12 +15,20 @@ static class DuelTraining
         int seed=args.Int("seed",27651,1,int.MaxValue);
         bool widePolicy=args.Flag("wide-policy"), hardValue=args.Flag("hard-value");
         bool winValue=args.Flag("win-value");
+        bool hand13Policy=args.Flag("hand13-policy");
+        int policyDepth=hand13Policy ? args.Int("policy-depth",3,1,6) : 0;
+        int policyMilliseconds=hand13Policy ? args.Int("policy-ms",1800,1,300_000) : 0;
         int proofMilliseconds=args.Int("proof-ms",1000,0,600_000);
         var directory=Path.GetFullPath(args.Text("out",Path.Combine(Program.Root,"Logs","duel-training")));
         args.Done();
         var preset=Program.Current("strong-2p");
         var rng=new Random(seed);
         var seeds=Enumerable.Range(0,pairs).Select(_=>rng.Next(1,int.MaxValue)).ToArray();
+        if (hand13Policy)
+        {
+            CollectHand13Policy(preset,seeds,jobs,policyDepth,policyMilliseconds,directory);
+            return;
+        }
         var policy=new List<Row>[pairs];
         var value=new List<Row>[pairs];
         var clock=Stopwatch.StartNew();
@@ -59,6 +67,28 @@ static class DuelTraining
         }
     }
 
+    static void CollectHand13Policy(AiPreset preset,int[] seeds,int jobs,int depth,int milliseconds,string directory)
+    {
+        var samples=new Hand13Sample[seeds.Length];
+        var clock=Stopwatch.StartNew();
+        int done=0;
+        Parallel.For(0,seeds.Length,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },
+            () => new Collector(preset,true,false,false,0), (index,_,collector) =>
+            {
+                samples[index]=collector.Hand13Policy(seeds[index],depth,milliseconds);
+                int complete=Interlocked.Increment(ref done);
+                if (complete%32==0 || complete==seeds.Length)
+                    Console.WriteLine($"Hand 13 policy: {complete}/{seeds.Length} seeds in {clock.Elapsed:g}");
+                return collector;
+            }, _ => {});
+        var completeSamples=samples.Where(sample=>sample!=null).ToArray();
+        if (completeSamples.Length==0) throw new InvalidOperationException("No complete hand 13 policy labels.");
+        Console.WriteLine($"Hand 13 policy: {completeSamples.Length}/{seeds.Length} complete all-placement labels.");
+        Program.Save(completeSamples,"duel-training","hand13-policy",Path.Combine(directory,"hand13-policy.json"));
+    }
+
+    sealed record Hand13Sample(int Seed,State Position,float[] Features,float[] Heuristic,double?[] Values);
+
     sealed class Collector
     {
         readonly CastleDuelTurn turns;
@@ -94,16 +124,39 @@ static class DuelTraining
             probe=new(2,preset);
         }
 
+        internal Hand13Sample Hand13Policy(int seed,int depth,int milliseconds)
+        {
+            var random=new Random(seed);
+            StartGame(seed,random);
+            var current=first;
+            var next=second;
+            while (!CastleDuelTurn.AtValueBoundary(current.State))
+            {
+                var move=default(CastleDuelTurn.Placement);
+                if (CastleDuelTurn.AtPlacement(current.State))
+                {
+                    turns.Rank(current.State,null,placements,DuelOrdering.Heuristic);
+                    move=placements[random.Next(Math.Min(placements.Count,random.Next(4)==0 ? 6 : 3))];
+                }
+                turns.Settle(current.State,move,next,random.Next(5)==0,null,Stop);
+                (current,next)=(next,current);
+            }
+
+            var state=current.State;
+            Array.Fill(teacherValues,double.NaN);
+            if (!policyTeacher.TryPlan(state,plan,Deadline(milliseconds),Stop,anchor:false,width:5,rootWidth:Actions,
+                referenceDepth:depth,actionValues:teacherValues,greedyValues:greedyValues)) return null;
+            var heuristic=new float[Actions];
+            turns.Rank(state,null,placements,DuelOrdering.Heuristic);
+            foreach (var placement in placements) heuristic[placement.Move.ActionIndex]=(float)placement.Rank;
+            return new Hand13Sample(seed,state.Copy(),Features(current,state.active),heuristic,
+                teacherValues.Select(value=>double.IsFinite(value) ? (double?)value : null).ToArray());
+        }
+
         internal void Collect(int group,int seed,List<Row> policy,List<Row> value)
         {
             var random=new Random(seed);
-            var game=Rules.NewGame(2,seed);
-            while (game.State.phase==Phase.Draft)
-            {
-                var choices=game.Choices().Where(choice=>!choice.id.StartsWith("trade",StringComparison.Ordinal)).ToArray();
-                game.ApplySimulation(choices[random.Next(choices.Length)].id,stopAtChance:false);
-            }
-            first.State.CopyFrom(game.State);
+            StartGame(seed,random);
             State fork=null;
             CastleMove forkPlacement=default;
             Play(first,second,keepPolicy:true);
@@ -153,6 +206,17 @@ static class DuelTraining
                 }
             }
 
+        }
+
+        void StartGame(int seed,Random random)
+        {
+            var game=Rules.NewGame(2,seed);
+            while (game.State.phase==Phase.Draft)
+            {
+                var choices=game.Choices().Where(choice=>!choice.id.StartsWith("trade",StringComparison.Ordinal)).ToArray();
+                game.ApplySimulation(choices[random.Next(choices.Length)].id,stopAtChance:false);
+            }
+            first.State.CopyFrom(game.State);
         }
 
         float[] PolicyTarget(State state)

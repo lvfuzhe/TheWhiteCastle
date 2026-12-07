@@ -27,6 +27,7 @@ static class DuelEvaluation
         var variants=args.Many("preset");
         string input=args.Text("positions"), output=args.Text("output");
         string valueModel=args.Text("value-model");
+        int hand=args.Int("hand",0,1,18);
         bool unlimited=args.Flag("unlimited-duel");
         if (unlimited && budgets.Length>0) throw new ArgumentException("Choose --unlimited-duel or --milliseconds.");
         if (unlimited) budgets=new[]{0};
@@ -42,6 +43,8 @@ static class DuelEvaluation
             foreach (var variant in presets) variant.LoadDuelModels(variant.DuelPolicy,model);
         }
         var positions=input==null ? Collect(preset,seeds,seed,jobs) : Program.Read<Sample[]>(input);
+        if (hand>0) positions=positions.Where(sample=>sample.Hand==hand).ToArray();
+        if (positions.Length==0) throw new ArgumentException("No matching duel evaluation positions.");
         if (positions.Any(sample=>sample.Position==null || sample.Position.players.Length!=2 ||
             !CastleDuelTurn.AtPlacement(sample.Position) || CastleDuelTurn.Hand(sample.Position)!=sample.Hand))
             throw new ArgumentException("Duel evaluation positions must be two-player boards before the stated placement.");
@@ -133,6 +136,7 @@ static class DuelEvaluation
         baseline.duelOpeningPriorOnly=false;
         baseline.duelDraftSearch=false;
         baseline.duelSelfishPrior=false;
+        baseline.duelHand13Policy=false;
         var samples=new Sample[count][];
         Parallel.For(0,count,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },index=>
         {

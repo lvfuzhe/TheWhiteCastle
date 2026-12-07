@@ -28,6 +28,7 @@ namespace WhiteCastle
         readonly List<Level> levels=new List<Level>();
         readonly List<(CastleDuelTurn.Placement Move,double Value)> ranking=new List<(CastleDuelTurn.Placement,double)>(66);
         readonly List<CastleMove> rootPlan=new List<CastleMove>();
+        readonly List<CastleDuelTurn.Placement> policyMoves=new List<CastleDuelTurn.Placement>(CastleMove.PlacementActionCount);
         readonly CastleMove[] draftMoves=new CastleMove[512];
         readonly Score score=new Score();
         CancellationToken cancellation;
@@ -156,7 +157,7 @@ namespace WhiteCastle
                 cancellation.ThrowIfCancellationRequested();
                 if (!limitPlacements) CheckBudget();
                 var root=At(0);
-                turns.Rank(state,null,root.Moves,DuelOrdering.Heuristic);
+                RankRoots(state,root.Moves,placementWidth);
                 int width=limitPlacements ? Math.Min(placementWidth,root.Moves.Count) : root.Moves.Count;
                 RootCandidates=width;
                 if (width==0) return false;
@@ -195,6 +196,28 @@ namespace WhiteCastle
             }
             catch (SearchLimit) { return false; }
             finally { cache.Clear(); boundaryValue=null; }
+        }
+
+        internal void RankRoots(State state,List<CastleDuelTurn.Placement> moves,int width)
+        {
+            turns.Rank(state,null,moves,DuelOrdering.Heuristic);
+            int count=Math.Min(width,moves.Count);
+            if (count<=CandidateCount || !preset.duelHand13Policy || !CastleDuelTurn.AtValueBoundary(state)) return;
+
+            // Keep the complete heuristic fallback first. Use the policy to fill the remaining root slots.
+            turns.Rank(state,preset.Hand13Policy,policyMoves,DuelOrdering.Mixed);
+            Span<int> indices=stackalloc int[CastleMove.PlacementActionCount];
+            for (int i=0;i<moves.Count;i++) indices[moves[i].Move.ActionIndex]=i;
+            int next=CandidateCount;
+            foreach (var move in policyMoves)
+            {
+                int index=indices[move.Move.ActionIndex];
+                if (index<next) continue;
+                indices[moves[next].Move.ActionIndex]=index;
+                (moves[next],moves[index])=(moves[index],moves[next]);
+                indices[move.Move.ActionIndex]=next;
+                if (++next==count) break;
+            }
         }
 
         static int Compare((CastleDuelTurn.Placement Move,double Value) left,(CastleDuelTurn.Placement Move,double Value) right)

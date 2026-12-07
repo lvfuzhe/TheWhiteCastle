@@ -91,6 +91,8 @@ namespace WhiteCastle
             {
                 if (preset.DuelPolicy==null || preset.DuelValue==null)
                     throw new ArgumentException("Duel search requires both trained models.",nameof(preset));
+                if (preset.duelHand13Policy && preset.Hand13Policy==null)
+                    throw new ArgumentException("Duel search requires a hand 13 policy model.",nameof(preset));
                 var ordering=preset.duelOrdering=="heuristic" ? DuelOrdering.Heuristic :
                     preset.duelOrdering=="diverse" ? DuelOrdering.Diverse : DuelOrdering.Mixed;
                 duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,

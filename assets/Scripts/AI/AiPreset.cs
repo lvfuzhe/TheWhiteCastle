@@ -49,6 +49,7 @@ namespace WhiteCastle
         public int duelEarlyPlacementWidth;
         public bool duelDraftSearch;
         public bool duelSelfishPrior;
+        public bool duelHand13Policy;
         public int duelSelfishPriorStartHand;
         public bool duelCandidateMcts;
         public bool duelNarrowFifthHand;
@@ -61,6 +62,7 @@ namespace WhiteCastle
         public AiRoundWeights[] rounds;
         internal CastleDuelModel DuelPolicy { get; private set; }
         internal CastleDuelModel DuelValue { get; private set; }
+        internal CastleDuelModel Hand13Policy { get; private set; }
 
         internal void LoadDuelModels(CastleDuelModel policy,CastleDuelModel value)
         {
@@ -75,6 +77,13 @@ namespace WhiteCastle
             if (policy==null) throw new ArgumentException("Missing White Castle duel policy model.");
             policy.Validate(CastleMove.PlacementActionCount);
             DuelPolicy=policy.WithCurrentFeatures();
+        }
+
+        internal void LoadHand13Policy(CastleDuelModel policy)
+        {
+            if (policy==null) throw new ArgumentException("Missing White Castle hand 13 policy model.");
+            policy.Validate(CastleMove.PlacementActionCount);
+            Hand13Policy=policy.WithCurrentFeatures();
         }
 
         public bool Omniscient => id == "strong-2p" || id == "strong-multi";
@@ -131,6 +140,7 @@ namespace WhiteCastle
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
                 duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelOpeningPriorOnly || duelDraftSearch || duelSelfishPrior ||
                     duelCandidateMcts || duelNarrowFifthHand || !string.IsNullOrEmpty(duelOrdering)) ||
+                duelHand13Policy && id != "strong-2p" ||
                 publicDuelSearch && id != "weak-2p" ||
                 publicDuelPolicy && !publicDuelSearch ||
                 publicDuelValue != null && publicDuelValue.Length != 0 && (!publicDuelSearch ||

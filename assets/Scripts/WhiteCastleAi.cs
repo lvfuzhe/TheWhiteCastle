@@ -101,7 +101,10 @@ namespace WhiteCastle
                 var preset=JsonUtility.FromJson<AiPreset>(Resources.Load<TextAsset>("AI/"+key).text);
                 preset.Validate(key);
                 if (preset.duelSearchMilliseconds>0)
+                {
                     preset.LoadDuelModels(ReadDuelModel("policy"),ReadDuelModel("value"));
+                    if (preset.duelHand13Policy) preset.LoadHand13Policy(ReadDuelModel("hand13-policy"));
+                }
                 else if (preset.publicDuelPolicy)
                     preset.LoadDuelPolicy(ReadDuelModel("policy"));
                 search=new CastleSearch(preset,state.players.Length);

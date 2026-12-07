@@ -14,6 +14,7 @@
   "duelDraftSearch": true,
   "duelSelfishPrior": true,
   "duelSelfishPriorStartHand": 5,
+  "duelHand13Policy": true,
   "finalRoundSearch": "placement",
   "treeDepth": 26,
   "rolloutSteps": 32,
