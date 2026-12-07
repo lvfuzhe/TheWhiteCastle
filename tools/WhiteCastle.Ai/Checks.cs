@@ -198,7 +198,26 @@ static class Checks
             Require(engine.DuelTime(null,false)==300_000 && engine.DuelTime(6000,false)==6000 &&
                 engine.DuelTime(null,true)==0,
                 $"Hand {target} did not use the shared duel budget.");
-            if (target>=4)
+            if (target<=3)
+            {
+                round.Rank(state.State,null,placements,DuelOrdering.Heuristic);
+                engine.PlanTurn(75,moves,milliseconds:1);
+                var openingStats=engine.DuelStats;
+                var placement=moves.Find(move=>move.Is("place"));
+                Require(engine.EndgameAlgorithm=="duel-opening-prior" && engine.CompletedIterations==0 &&
+                    openingStats.Passes==0 && openingStats.PriorScoredRoots<=CastleDuelPrior.SearchWidth &&
+                    placements.Take(CastleDuelPrior.SearchWidth).Any(move=>move.Move.Equals(placement)),
+                    $"Hand {target} did not choose directly from the opening prior.");
+                var saved=new Rules(state.State.Copy());
+                foreach (var move in moves.TakeWhile(move=>!move.Is("confirm"))) saved.Apply(move.Id);
+                Require(moves[^1].Is("confirm"),"The opening prior returned an incomplete plan.");
+                engine.Capture(saved.State);
+                engine.PlanTurn(75,moves,milliseconds:1);
+                foreach (var move in moves) saved.Apply(move.Id);
+                Require(engine.EndgameAlgorithm=="duel-opening-prior" && engine.DuelStats.PriorScoredRoots==0 &&
+                    CastleDuelTurn.Hand(saved.State)==target+1,"The opening prior did not settle a saved hand.");
+            }
+            else
             {
                 engine.PlanTurn(75,moves,milliseconds:1);
                 var quickStats=engine.DuelStats;
@@ -525,6 +544,12 @@ static class Checks
         var value=new CastleDuelValue(zeroModel);
         var ordered=new List<CastleDuelTurn.Placement>();
         new CastleDuelTurn(preset).Rank(state,null,ordered,DuelOrdering.Heuristic);
+        var standalone=new List<CastleMove>();
+        prior.PlanOpening(state,standalone,long.MaxValue,default,new CastleDuelValue(preset.DuelValue));
+        int standaloneRoots=prior.ScoredRoots;
+        Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default,new CastleDuelValue(preset.DuelValue)) &&
+            standaloneRoots==Math.Min(CastleDuelPrior.SearchWidth,ordered.Count) && standalone.SequenceEqual(fallback),
+            "The standalone prior did not execute the highest-scoring complete boundary plan.");
         Require(prior.TryRank(state,shortlist,fallback,long.MaxValue,default,value) &&
             prior.ScoredRoots==Math.Min(CastleDuelPrior.SearchWidth,ordered.Count) &&
             shortlist.Select(move=>move.Move).SequenceEqual(ordered.Take(5).Select(move=>move.Move)) &&
@@ -1545,6 +1570,7 @@ static class Checks
         preset.duelSelfishPrior = false;
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
+        minimax.duelOpeningPriorOnly = false;
         minimax.duelMidgameMilliseconds = 0;
         minimax.duelRoundEndMilliseconds = 0;
         minimax.duelWidenMilliseconds = 0;

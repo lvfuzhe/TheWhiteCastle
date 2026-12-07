@@ -95,7 +95,7 @@ namespace WhiteCastle
                 duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,
                     preset.duelHeuristicLeaves ? null : preset.DuelValue,ordering);
                 if (preset.duelCandidateMcts) duelMcts=new CastleDuelMcts(this.preset,duelSearch.BoundaryValue,ordering);
-                if (preset.duelSelfishPrior) duelPrior=new CastleDuelPrior(this.preset);
+                if (preset.duelOpeningPriorOnly || preset.duelSelfishPrior) duelPrior=new CastleDuelPrior(this.preset);
             }
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
@@ -263,27 +263,43 @@ namespace WhiteCastle
             return duelSearch!=null && (!milliseconds.HasValue || milliseconds.Value>0) &&
                 (CastleDuelTurn.AtPlacement(state) && CastleDuelTurn.Hand(state)<=15 ||
                     state.phase==Phase.RoundEnd && !snapshot.IsChance || UsesSelfishPriorPhase(state) ||
-                    UsesMidgameSearch(state));
+                    UsesMidgameSearch(state) || UsesOpeningPrior(state));
         }
+
+        bool UsesOpeningPrior(State state) => preset.duelOpeningPriorOnly && state.phase==Phase.Playing &&
+            CastleDuelTurn.Hand(state)<=3 && !snapshot.IsChance;
 
         bool UsesMidgameSearch(State state) => preset.duelMidgameMilliseconds>0 &&
             state.phase==Phase.Playing && CastleDuelTurn.Hand(state) is >=10 and <=12;
 
-        bool UsesSelfishPriorPhase(State state) => duelPrior!=null && state.phase==Phase.Playing &&
+        bool UsesSelfishPriorPhase(State state) => preset.duelSelfishPrior && state.phase==Phase.Playing &&
             CastleDuelTurn.Hand(state)>=preset.DuelPriorStartHand && CastleDuelTurn.Hand(state)<=16 && !snapshot.IsChance;
 
         void PlanDuel(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
         {
             var state=snapshot.State;
             int hand=CastleDuelTurn.Hand(state);
+            long start=Stopwatch.GetTimestamp();
+            long deadline=time==0 ? long.MaxValue : start+(long)(Stopwatch.Frequency*(time/1000.0));
+            if (UsesOpeningPrior(state))
+            {
+                duelPrior.PlanOpening(state,plan,deadline,cancellation,duelSearch.BoundaryValue);
+                EndgameAlgorithm="duel-opening-prior";
+                EndgameNodes=duelPrior.Nodes;
+                EndgameDepth=duelPrior.ScoredRoots>0 ? 13-hand : 0;
+                DuelStats=new DuelSearchStats
+                {
+                    FirstAction=-1, PriorMilliseconds=CastleDuelSearch.Elapsed(start), PriorNodes=duelPrior.Nodes,
+                    PriorScoredRoots=duelPrior.ScoredRoots
+                };
+                return;
+            }
             bool midgame=UsesMidgameSearch(state);
             bool anchor=state.round<State.RoundCount && !midgame;
             bool usePrior=UsesSelfishPriorPhase(state);
             bool narrow=state.round==1 && !usePrior;
             int width=narrow ? 3 : 5;
             int rootWidth=narrow ? 6 : 8;
-            long start=Stopwatch.GetTimestamp();
-            long deadline=time==0 ? long.MaxValue : start+(long)(Stopwatch.Frequency*(time/1000.0));
             long softStop=time==0 || preset.duelWidenMilliseconds==0 ? deadline :
                 start+(long)(Stopwatch.Frequency*(Math.Min(time,preset.duelWidenMilliseconds)/1000.0));
             int fallbackReserve=Math.Min(3000,Math.Max(1,time/8));

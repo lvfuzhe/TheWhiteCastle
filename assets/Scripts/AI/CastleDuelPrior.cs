@@ -42,10 +42,22 @@ namespace WhiteCastle
         internal int Nodes { get; private set; }
         internal int ScoredRoots => ranking.Count;
 
+        internal void PlanOpening(State state,List<CastleMove> plan,long stop,CancellationToken token,CastleDuelValue value)
+        {
+            if (CastleDuelTurn.AtPlacement(state))
+            {
+                TryRank(state,null,plan,stop,token,value);
+                return;
+            }
+            Nodes=0;
+            ranking.Clear();
+            turns.Settle(state,default,At(0).Position,false,plan,token,detectAlternative:false);
+        }
+
         internal bool TryRank(State state,List<CastleDuelTurn.Placement> candidates,List<CastleMove> bestPlan,
             long stop,CancellationToken token,CastleDuelValue valueAtBoundary=null)
         {
-            candidates.Clear();
+            candidates?.Clear();
             bestPlan.Clear();
             ranking.Clear();
             Nodes=0;
@@ -65,9 +77,12 @@ namespace WhiteCastle
                 var next=At(1).Position;
                 if (limitPlacements)
                 {
-                    for (int i=0; i<Math.Min(CandidateCount,width); i++) candidates.Add(root.Moves[i]);
-                    turns.Settle(state,candidates[0],next,false,bestPlan,cancellation,detectAlternative:false);
+                    if (candidates!=null)
+                        for (int i=0; i<Math.Min(CandidateCount,width); i++) candidates.Add(root.Moves[i]);
+                    turns.Settle(state,root.Moves[0],next,false,bestPlan,cancellation,detectAlternative:false);
                 }
+                // A standalone prior keeps the best fully evaluated root even when the deadline interrupts ranking.
+                bool keepBest=candidates==null || !limitPlacements;
                 (CastleDuelTurn.Placement Move,double Value) best=default;
                 for (int i=0; i<width; i++)
                 {
@@ -75,7 +90,7 @@ namespace WhiteCastle
                     var move=root.Moves[i];
                     turns.Settle(state,move,next,false,rootPlan,cancellation,detectAlternative:false);
                     var result=(Move:move,Value:Search(1));
-                    if (!limitPlacements && (ranking.Count==0 || Compare(result,best)<0))
+                    if (keepBest && (ranking.Count==0 || Compare(result,best)<0))
                     {
                         best=result;
                         bestPlan.Clear();
@@ -83,6 +98,7 @@ namespace WhiteCastle
                     }
                     ranking.Add(result);
                 }
+                if (candidates==null) return true;
                 ranking.Sort(Compare);
                 candidates.Clear();
                 for (int i=0; i<Math.Min(CandidateCount,ranking.Count); i++) candidates.Add(ranking[i].Move);
