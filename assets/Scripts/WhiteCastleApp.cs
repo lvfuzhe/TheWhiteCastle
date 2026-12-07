@@ -209,6 +209,7 @@ namespace WhiteCastle
             {
                 int index=i;var fieldRect=Box(home,"PlayerName",new Vector2((i-(playerCount-1)*.5f)*240,-15),new Vector2(220,48),panel);
                 var field=fieldRect.gameObject.AddComponent<TMP_InputField>();var text=Label(fieldRect,names[i],Vector2.zero,new Vector2(195,42),22,clanColors[i]);
+                WindowsTouchKeyboard.Attach(field, () => field.isFocused && !field.readOnly);
                 field.targetGraphic=fieldRect.GetComponent<Graphic>();field.textViewport=fieldRect;field.textComponent=text;field.characterLimit=12;field.pointSize=22;
                 field.text=names[i];field.onValueChanged.AddListener(x=>names[index]=x);
                 AddSeatControls(index,fieldRect.anchoredPosition.x);
