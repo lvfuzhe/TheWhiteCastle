@@ -198,10 +198,9 @@ static class Checks
         state.tasks.Add(Catalog.Gain(Resource.Seal));
         var overflow = new Rules(state, resume:false, simplifyActions:true);
         var overflowChoices = overflow.Choices().Select(choice => choice.id).ToArray();
-        Require(overflowChoices.Length == 30 && overflowChoices.Distinct().Count() == overflowChoices.Length &&
-            new[] { "claim-seals", "trade-claim:0:0:0:1", "trade-claim:1:0:0:0", "trade-claim:0:1:0:0",
-                "trade-claim:0:0:1:0", "trade-claim:1:1:0:0" }.All(overflowChoices.Contains),
-            "An overflowing reward must offer direct claim and one action per affordable exchange bundle.");
+        Require(overflowChoices.Length == 5 && overflowChoices.ToHashSet().SetEquals(new[] { "claim-seals",
+                "trade-claim:0:0:0:1", "trade-claim:1:0:0:0", "trade-claim:0:1:0:0", "trade-claim:0:0:1:0" }),
+            "An overflowing reward must offer direct claim, exact overflow coins and only one resource per exchange.");
         simulation.State.CopyFrom(state);
         int count = simulation.WriteMoves(moves);
         Require(moves.Take(count).Select(move => move.Id).SequenceEqual(overflowChoices),
@@ -215,17 +214,26 @@ static class Checks
         coinClaim.Apply("trade-claim:0:0:0:1");
         Require(coinClaim.Current.Get(Resource.Coin) == 1 && coinClaim.Current.Get(Resource.Seal) == 5,
             "An exchange before claiming must make space for the incoming seal.");
-        overflow.Apply("trade-claim:1:1:0:0");
-        var foodFirst = new Rules(state,resume:false);
-        foodFirst.Apply("trade:0");
-        foodFirst.Apply("trade:1");
-        var ironFirst = new Rules(state,resume:false);
-        ironFirst.Apply("trade:1");
-        ironFirst.Apply("trade:0");
-        EqualPosition(overflow.State,foodFirst.State);
-        EqualPosition(overflow.State,ironFirst.State);
-        Require(overflow.Current.Get(Resource.Seal) == 2 && overflow.Choices().Single().id == "confirm",
-            "A bundle spends its full cost, claims once and leaves no second exchange menu.");
+        overflow.Apply("trade-claim:1:0:0:0");
+        var foodExchange = new Rules(state,resume:false);
+        foodExchange.Apply("trade:0");
+        EqualPosition(overflow.State,foodExchange.State);
+        Require(overflow.Current.Get(Resource.Seal) == 4 && overflow.Choices().Single().id == "confirm",
+            "A resource exchange costs two seals even when only one seal overflows.");
+
+        state.tasks[0] = Catalog.Garden(8);
+        var doubleOverflow = new Rules(state,resume:false,simplifyActions:true);
+        Require(doubleOverflow.Choices().Select(choice => choice.id).ToHashSet().SetEquals(
+                overflowChoices.Select(id => id == "trade-claim:0:0:0:1" ? "trade-claim:0:0:0:2" : id)),
+            "A two-seal overflow must only offer a two-coin exchange.");
+        doubleOverflow.Apply("trade-claim:0:0:0:2");
+        Require(doubleOverflow.Current.Get(Resource.Seal) == 5 && doubleOverflow.Current.Get(Resource.Coin) == 2,
+            "The two-coin exchange must make room for the entire seal reward.");
+        resources[(int)Resource.Seal] = 4;
+        Require(new Rules(state,resume:false,simplifyActions:true).Choices().Single(choice => choice.exchange.Coins > 0).exchange.Coins == 1,
+            "The coin exchange depends on the overflow rather than the size of the reward.");
+        state.tasks[0] = Catalog.Gain(Resource.Seal);
+        resources[(int)Resource.Seal] = 5;
 
         resources[(int)Resource.Food] = 7;
         Require(new Rules(state,resume:false,simplifyActions:true).Choices().All(choice => choice.exchange.Food == 0),
@@ -326,7 +334,7 @@ static class Checks
         search.Capture(new Rules(state, resume:true, simplifyActions:true).State);
         var final = search.RolloutWeakDuel(new CastleMove("resources:0:0:1"), 42, CancellationToken.None);
         Require(final.Own >= 0 && final.Opponent >= 0, "Grouped rewards must work in terminal simulations.");
-        Console.WriteLine("PASS analysis actions: bundled overflow exchanges, exact payment exchanges and equivalent resource allocations in rules and search.");
+        Console.WriteLine("PASS analysis actions: single-resource or exact-coin overflow exchanges, exact payment exchanges and equivalent resource allocations.");
     }
 
     static void CheckFinalDuelExchanges()

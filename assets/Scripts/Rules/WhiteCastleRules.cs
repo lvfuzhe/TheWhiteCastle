@@ -367,23 +367,24 @@ namespace WhiteCastle
         void FillOverflowExchanges(List<Choice> options, int reward)
         {
             int seals = Current.Get(Resource.Seal);
-            if (seals + reward <= SealLimit) return;
+            int overflow = seals + reward - SealLimit;
+            if (overflow <= 0) return;
 
-            int food = Math.Min(seals / 2, ResourceLimit(Resource.Food) - Current.Get(Resource.Food));
-            int iron = Math.Min(seals / 2, ResourceLimit(Resource.Iron) - Current.Get(Resource.Iron));
-            int pearl = Math.Min(seals / 2, ResourceLimit(Resource.Pearl) - Current.Get(Resource.Pearl));
-            int coins = Math.Min(seals, ResourceLimit(Resource.Coin) - Current.Get(Resource.Coin));
-            for (int f = 0; f <= food; f++)
-                for (int i = 0; i <= Math.Min(iron, seals / 2 - f); i++)
-                    for (int p = 0; p <= Math.Min(pearl, seals / 2 - f - i); p++)
-                        for (int c = 0; c <= Math.Min(coins, seals - 2 * (f + i + p)); c++)
-                        {
-                            var exchange = new SealExchange(f,i,p,c);
-                            if (exchange.Seals == 0) continue;
-                            options.Add(new Choice($"trade-claim:{f}:{i}:{p}:{c}",
-                                $"兑换 {exchange.Seals} 大名印 · {DescribeResourceGains(f,i,p,c)} · 领取 {reward} 大名印")
-                                { exchange = exchange });
-                        }
+            int coins = Math.Min(overflow, Math.Min(seals, ResourceLimit(Resource.Coin) - Current.Get(Resource.Coin)));
+            if (coins > 0) AddExchange(new SealExchange(0,0,0,coins));
+            if (seals < 2) return;
+
+            if (Current.Get(Resource.Food) < ResourceLimit(Resource.Food)) AddExchange(new SealExchange(1,0,0,0));
+            if (Current.Get(Resource.Iron) < ResourceLimit(Resource.Iron)) AddExchange(new SealExchange(0,1,0,0));
+            if (Current.Get(Resource.Pearl) < ResourceLimit(Resource.Pearl)) AddExchange(new SealExchange(0,0,1,0));
+
+            void AddExchange(SealExchange exchange)
+            {
+                var (food, iron, pearl, money) = (exchange.Food, exchange.Iron, exchange.Pearl, exchange.Coins);
+                options.Add(new Choice($"trade-claim:{food}:{iron}:{pearl}:{money}",
+                    $"兑换 {exchange.Seals} 大名印 · {DescribeResourceGains(food,iron,pearl,money)} · 领取 {reward} 大名印")
+                    { exchange = exchange });
+            }
         }
 
         void FillResourceAllocations(List<Choice> options, int amount)
