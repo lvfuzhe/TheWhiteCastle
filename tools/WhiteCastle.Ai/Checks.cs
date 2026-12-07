@@ -457,6 +457,12 @@ static class Checks
         Require(proof.TryPlanFullDuel(state,plan,19,null,long.MaxValue,default) &&
             proof.Value==1 && ExactWinner(plan)==state.active,
             "The full legal-action search disagreed with the specialized final reply proof.");
+        var tuned=Matches.Resolve("duel-search-tuning",2,"strong");
+        var tunedEngine=new CastleSearch(tuned,2);
+        tunedEngine.Capture(state);
+        tunedEngine.PlanTurn(seed,plan,milliseconds:15000);
+        Require(tunedEngine.EndgameAlgorithm=="duel-proven-win" && tunedEngine.DuelStats.ProofChanged &&
+            ExactWinner(plan)==state.active,"The bounded 16th-hand proof missed a forced win.");
         var winModel=new CastleDuelModel
         {
             version=2,inputs=CastleDuelFeatures.Count,hidden=1,outputs=2,

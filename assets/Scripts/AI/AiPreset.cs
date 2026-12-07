@@ -50,6 +50,8 @@ namespace WhiteCastle
         public bool duelSelfishPrior;
         public int duelSelfishPriorStartHand;
         public bool duelCandidateMcts;
+        public bool duelNarrowFifthHand;
+        public int duelHand16ProofMilliseconds;
         public bool publicDuelSearch;
         public bool publicDuelPolicy;
         public double[] publicDuelValue;
@@ -123,10 +125,11 @@ namespace WhiteCastle
                 duelSelfishPriorStartHand < 0 || duelSelfishPriorStartHand > 7 ||
                 duelOpeningPriorLastHand < 0 || duelOpeningPriorLastHand > 6 ||
                 duelEarlyPlacementWidth < 0 || duelEarlyPlacementWidth > CastleDuelPrior.SearchWidth ||
+                duelHand16ProofMilliseconds < 0 || duelHand16ProofMilliseconds > duelSearchMilliseconds ||
                 duelWidenMilliseconds < 0 || duelWidenMilliseconds > duelSearchMilliseconds ||
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
                 duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelOpeningPriorOnly || duelDraftSearch || duelSelfishPrior ||
-                    duelCandidateMcts || !string.IsNullOrEmpty(duelOrdering)) ||
+                    duelCandidateMcts || duelNarrowFifthHand || !string.IsNullOrEmpty(duelOrdering)) ||
                 publicDuelSearch && id != "weak-2p" ||
                 publicDuelPolicy && !publicDuelSearch ||
                 publicDuelValue != null && publicDuelValue.Length != 0 && (!publicDuelSearch ||

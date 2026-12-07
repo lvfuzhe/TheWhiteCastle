@@ -10,6 +10,9 @@ namespace WhiteCastle
         public double FirstMilliseconds, FallbackMilliseconds, PriorMilliseconds;
         public int FirstAction, Passes, RootWidth, ReplyWidth, Changes, CacheHits, Leaves, Settlements, PriorNodes, PriorCandidates;
         public int PriorScoredRoots;
+        public double ProofMilliseconds;
+        public int ProofNodes;
+        public bool ProofChanged;
     }
 
     internal sealed class CastleDuelSearch
@@ -85,7 +88,8 @@ namespace WhiteCastle
             root.Position.State.CopyFrom(state);
             int depth=referenceDepth>0 ? referenceDepth : (anchor ? 13 : 19)-CastleDuelTurn.Hand(state);
             // Obtain a complete line at the required horizon before widening deep replies.
-            bool startNarrow=actionValues==null && rootWidth>width && depth>=9;
+            bool startNarrow=actionValues==null && (rootWidth>width && depth>=9 ||
+                preset.duelNarrowFifthHand && rootPrior!=null && CastleDuelTurn.Hand(state)==5);
             this.width=startNarrow ? 2 : width;
             alternativeDepth=startNarrow ? 3 : int.MaxValue;
             try
@@ -132,7 +136,7 @@ namespace WhiteCastle
             }
         }
 
-        static bool SamePlan(List<CastleMove> left,List<CastleMove> right)
+        internal static bool SamePlan(List<CastleMove> left,List<CastleMove> right)
         {
             if (left.Count!=right.Count) return false;
             for (int i=0; i<left.Count; i++) if (!left[i].Equals(right[i])) return false;

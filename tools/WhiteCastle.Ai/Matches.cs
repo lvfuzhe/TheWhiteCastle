@@ -332,6 +332,14 @@ static class Matches
             preset.Validate("strong-2p");
             return preset;
         }
+        if (reference=="duel-search-tuning")
+        {
+            var preset=CheckCount(Program.Current("strong-2p"),count);
+            preset.duelNarrowFifthHand=true;
+            preset.duelHand16ProofMilliseconds=5000;
+            preset.Validate("strong-2p");
+            return preset;
+        }
         if (reference == "current") return Program.Current(mode+suffix);
         if (reference is "strong" or "weak") return Program.Current(reference+suffix);
         if (reference is "weak-2p" or "weak-multi" or "strong-2p" or "strong-multi")

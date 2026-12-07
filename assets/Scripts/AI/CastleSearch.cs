@@ -68,6 +68,7 @@ namespace WhiteCastle
         readonly CastleDuelPrior duelPrior;
         readonly CastlePublicEndgame publicEndgame;
         readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(CastleDuelPrior.CandidateCount);
+        readonly List<CastleMove> proofPlan=new List<CastleMove>();
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
@@ -373,6 +374,25 @@ namespace WhiteCastle
             DuelStats.PriorCandidates=prior?.Count ?? 0;
             DuelStats.PriorScoredRoots=priorScoredRoots;
             if (completed) DuelStats.FirstMilliseconds+=priorMilliseconds;
+            if (hand==16 && preset.duelHand16ProofMilliseconds>0 && plan.Count>0)
+                ProveHand16(state,plan,deadline,cancellation);
+        }
+
+        void ProveHand16(State state,List<CastleMove> plan,long deadline,CancellationToken cancellation)
+        {
+            long start=Stopwatch.GetTimestamp();
+            if (start>=deadline) return;
+            long stop=Math.Min(deadline,start+Stopwatch.Frequency*preset.duelHand16ProofMilliseconds/1000);
+            proofPlan.Clear();
+            proofPlan.AddRange(plan);
+            bool won=endgame.TryProveFourthHand(state,proofPlan,stop,cancellation,winOnly:true) && endgame.FourthHandResult>0;
+            DuelStats.ProofMilliseconds=CastleDuelSearch.Elapsed(start);
+            DuelStats.ProofNodes=endgame.Nodes;
+            if (!won || CastleDuelSearch.SamePlan(proofPlan,plan)) return;
+            plan.Clear();
+            plan.AddRange(proofPlan);
+            DuelStats.ProofChanged=true;
+            EndgameAlgorithm="duel-proven-win";
         }
 
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)
