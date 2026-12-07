@@ -237,6 +237,11 @@ namespace WhiteCastle
             draftOwner=-1;draftShown=true;ClearDraftPopup();
             Array.Clear(reserveRowsRaised,0,reserveRowsRaised.Length);
             home.gameObject.SetActive(false);table.gameObject.SetActive(true);Clear(table);Clear(overlay);gestures.Clear();seatPulses.Clear();
+            if (!IsReplay)
+            {
+                var settingsButton = Button(table, "设置", new Vector2(-1810, -1010), new Vector2(90, 54), ShowSettings);
+                settingsButton.transform.localScale = Vector3.one * 2;
+            }
             int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
             var mainArt = Sprite("Bga/original/img/twc-main-board").texture;
             board = BoardSurface(table, "MainBoard", Vector2.zero, new Vector2(1140, MainHeightMm * BoardUnitsPerMm),
@@ -256,11 +261,6 @@ namespace WhiteCastle
             var chrome=Rect(table,"TableChrome",Vector2.zero,new Vector2(1920,1080));chrome.localScale=Vector3.one*2;
             var blockers = gestures.Select(gesture => (RectTransform)gesture.transform).ToList();
             if (IsReplay) BuildReplayPanel(chrome);
-            else
-            {
-                var settingsButton = Button(chrome, "设置", new Vector2(-905, -505), new Vector2(90, 54), ShowSettings);
-                blockers.Add((RectTransform)settingsButton.transform);
-            }
             scoreDock = Button(chrome, "终局计分", new Vector2(IsReplay ? -887 : -785, -505), new Vector2(126, 54), ShowScores);
             RaiseUiLayer((RectTransform)scoreDock.transform,12);
             scoreDock.gameObject.SetActive(false);

@@ -272,10 +272,10 @@ namespace WhiteCastle
             int frame = ReplayIndex;
             dismiss.onClick.Invoke();
             yield return new WaitForEndOfFrame();
-            var settings = scoreDock.transform.parent.Find("Button_设置");
+            var settings = table.Find("Button_设置");
             if (overlay.childCount != 0 || !scoreDock.gameObject.activeSelf ||
-                (IsReplay ? settings != null : settings == null || settings.localPosition.y != scoreDock.transform.localPosition.y ||
-                    settings.localPosition.x >= scoreDock.transform.localPosition.x))
+                (IsReplay ? settings != null : settings == null || Mathf.Abs(settings.position.y - scoreDock.transform.position.y) > .01f ||
+                    settings.position.x >= scoreDock.transform.position.x))
                 throw new Exception("Smoke: minimized scores must use the bottom-left button beside settings or at its replay position");
             ValidateButtonRaycast(scoreDock);
             scoreDock.onClick.Invoke();
@@ -1650,6 +1650,17 @@ namespace WhiteCastle
                     throw new Exception("Smoke: settings did not restore the default layout");
 
             var seat=seats[0];var seatGesture=gestures[1];
+            var settings=table.Find("Button_设置").GetComponent<Button>();
+            ValidateButtonRaycast(settings);
+            seat.position+=table.TransformPoint(table.rect.min+new Vector2(8,8))-seat.TransformPoint(seat.rect.min);
+            if(!seatGesture.IsPlacementValid()) throw new Exception("Smoke: the settings button prevents a board from covering it");
+            Canvas.ForceUpdateCanvases();
+            var covered=TestFinger(102,RectTransformUtility.WorldToScreenPoint(UiEventCamera,settings.transform.position));
+            var hits=new List<RaycastResult>();EventSystem.current.RaycastAll(covered,hits);
+            if(hits.Count==0 || !hits[0].gameObject.transform.IsChildOf(seat))
+                throw new Exception("Smoke: the player board must receive pointer input over the settings button");
+            seat.anchoredPosition=positions[1];
+
             yield return Pinch(seatGesture,3f,0f);
             if(seat.localScale.x<=sizes[1].x || seat.localScale.x>=sizes[1].x*1.25f || !seatGesture.IsPlacementValid())
                 throw new Exception("Smoke: neighbouring boards did not limit enlargement");
