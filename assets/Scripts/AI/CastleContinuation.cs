@@ -68,7 +68,7 @@ namespace WhiteCastle
                     bool allowFullGain = completed && state.round == State.RoundCount;
                     return penalty + weights.actionChain*Math.Max(-limit, allowFullGain ? net : Math.Min(limit, net));
                 }
-                probe.ApplySimulation(move.Id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
+                ApplyMaterial(move.Id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
                 double immediate = settle ? 0 : Material(seat,weights);
                 double future = Settle(seat,weights,steps);
                 if (settle)
@@ -91,7 +91,7 @@ namespace WhiteCastle
                     // Keep the reward queue produced by claiming a resource, but
                     // compare the continuation without the extra unit in stock.
                     probe.State.CopyFrom(state);
-                    probe.ApplySimulation(move.Id, stopAtChance:true);
+                    ApplyMaterial(move.Id, stopAtChance:true);
                     var stock = probe.State.players[seat].resources;
                     if (stock[move.First] <= state.players[seat].resources[move.First])
                         return PaymentAdjustment(state, move, weights);
@@ -105,16 +105,16 @@ namespace WhiteCastle
 
             double Settle(int seat, AiRoundWeights weights, int steps)
             {
+                bool stopAtChance = steps == FollowUpSteps || !scoring.preset.Omniscient;
+                SkipHeronStops(stopAtChance);
                 for (int depth = 0; depth < steps && !probe.PendingChance &&
                     probe.State.active == seat && probe.State.tasks.Count > 0; depth++)
                 {
-                    probe.FillTaskChoices(options, probe.State.tasks[0]);
-                    deploymentChoices.Filter(options, addFundingTrades:true);
-                    scoring.PruneRewardChoices(options);
+                    FillMaterialChoices();
                     if (options.Count == 0) break;
                     bool flexible = false;
                     var choice = BestChoice(-1, ref flexible);
-                    probe.ApplySimulation(choice.Id, stopAtChance:steps == FollowUpSteps || !scoring.preset.Omniscient);
+                    ApplyMaterial(choice.Id,stopAtChance);
                 }
                 return Material(seat,weights);
             }
@@ -127,7 +127,7 @@ namespace WhiteCastle
             {
                 if (!move.Is("place"))
                 {
-                    source.MoveValue(move, out gain, out development);
+                    source.MoveValue(move, out gain, out development, assessHeron:false);
                     return;
                 }
                 var die = source.S.bridge.Find(value => value.id == move.First);
@@ -173,7 +173,7 @@ namespace WhiteCastle
                 int seat = probe.State.active;
                 int players = probe.State.players.Length;
                 bool stopAtChance = !scoring.preset.Omniscient;
-                probe.ApplySimulation(move.Id, stopAtChance);
+                ApplyMaterial(move.Id,stopAtChance);
                 value = 0;
                 blocked = false;
                 if (stopAtChance && probe.PendingChance) return false;
@@ -206,9 +206,7 @@ namespace WhiteCastle
                     {
                         var route = frontier[path];
                         probe.State.CopyFrom(route.State);
-                        probe.FillTaskChoices(options,probe.State.tasks[0]);
-                        deploymentChoices.Filter(options, addFundingTrades:true);
-                        scoring.PruneRewardChoices(options);
+                        FillMaterialChoices();
                         int selected = RankOptions(candidates,grades);
                         for (int index = 0; index < selected; index++)
                         {
@@ -217,7 +215,7 @@ namespace WhiteCastle
                             bool lostPayment = ResolveChoice(choice,out string exchange);
                             bool routeBlocked = route.Blocked || lostPayment;
                             if (exchange != null) choice = new CastleMove(exchange);
-                            probe.ApplySimulation(choice.Id, stopAtChance);
+                            ApplyMaterial(choice.Id,stopAtChance);
                             if (stopAtChance && probe.PendingChance) continue;
                             double settled = Material(seat,weights);
                             double rank = settled - (routeBlocked ? penaltyInMaterial : 0);
@@ -258,7 +256,7 @@ namespace WhiteCastle
                 int count = 0;
                 for (int index = 0; index < options.Count; index++)
                 {
-                    double grade = scoring.MoveValue(new CastleMove(options[index]));
+                    double grade = scoring.MoveValue(new CastleMove(options[index]),out _,out _,assessHeron:false);
                     int slot = Math.Min(count,candidates.Length-1);
                     if (count == candidates.Length && grade <= grades[slot]) continue;
                     while (slot > 0 && grade > grades[slot-1])
@@ -282,14 +280,12 @@ namespace WhiteCastle
                 value = 0;
                 int seat = state.active;
                 probe.State.CopyFrom(state);
-                probe.ApplySimulation(move.Id, stopAtChance:!scoring.preset.Omniscient);
+                bool stopAtChance = !scoring.preset.Omniscient;
+                ApplyMaterial(move.Id,stopAtChance);
                 for (int depth = 0; depth < PaymentFollowUpSteps && !probe.PendingChance &&
                     probe.State.active == seat && probe.State.tasks.Count > 0; depth++)
                 {
-                    var task = probe.State.tasks[0];
-                    probe.FillTaskChoices(options, task);
-                    deploymentChoices.Filter(options, addFundingTrades:true);
-                    scoring.PruneRewardChoices(options);
+                    FillMaterialChoices();
                     if (options.Count == 0) break;
                     var choice = BestChoice(preferredResource, ref flexible);
                     if (ResolveChoice(choice,out string exchange))
@@ -297,10 +293,30 @@ namespace WhiteCastle
                         blocked = true;
                         if (materialWeights == null) return true;
                     }
-                    probe.ApplySimulation(exchange ?? choice.Id, stopAtChance:!scoring.preset.Omniscient);
+                    ApplyMaterial(exchange ?? choice.Id,stopAtChance);
                 }
                 if (materialWeights != null) value = Material(seat, materialWeights);
                 return blocked;
+            }
+
+            void FillMaterialChoices()
+            {
+                probe.FillTaskChoices(options,probe.State.tasks[0]);
+                deploymentChoices.Filter(options, addFundingTrades:true);
+                scoring.PruneRewardChoices(options);
+            }
+
+            void ApplyMaterial(string id, bool stopAtChance)
+            {
+                probe.ApplySimulation(id,stopAtChance);
+                SkipHeronStops(stopAtChance);
+            }
+
+            void SkipHeronStops(bool stopAtChance)
+            {
+                // Crossings are settled by the track evaluator, outside the payment horizon.
+                while (!probe.PendingChance && probe.State.tasks.Count > 0 && probe.State.tasks[0].kind == "influence")
+                    probe.ApplySimulation("stop",stopAtChance);
             }
 
             bool ResolveChoice(CastleMove choice, out string exchange)
@@ -326,7 +342,7 @@ namespace WhiteCastle
                         flexible |= options.Count > 1;
                         if (move.First == preferredResource) return move;
                     }
-                    double estimate = scoring.MoveValue(move);
+                    double estimate = scoring.MoveValue(move,out _,out _,assessHeron:false);
                     if (estimate <= value) continue;
                     best = move;
                     value = estimate;
@@ -390,7 +406,7 @@ namespace WhiteCastle
             {
                 probe.ScorePlayer(seat, score);
                 var player = probe.State.players[seat];
-                double value = score.total - score.resources;
+                double value = score.total - score.resources - score.influence;
                 for (int index = 0; index <= (int)Resource.Seal; index++)
                 {
                     var resource = (Resource)index;
@@ -487,24 +503,17 @@ namespace WhiteCastle
                         choices.RemoveAll(choice => choice.id == $"card-row:{child.amount}");
                 }
             }
-            if (task.kind == "influence")
-                for (int pending = 1; pending < rules.State.tasks.Count; pending++)
-                {
-                    var action = DeploymentPayment(rules.State.tasks[pending]);
-                    if (action != null && CanFund(action)) protectedActions.Add(action);
-                }
             if (protectedActions.Count == 0) return;
 
             var stock = rules.Current.resources;
             for (int index = choices.Count-1; index >= 0; index--)
             {
                 var move = new CastleMove(choices[index]);
-                bool trade = move.Is("trade");
-                if (!trade && !move.Is("cross")) continue;
-                int resource = trade ? move.First : (int)Resource.Influence;
-                if (trade && (requiredTrades & (1 << resource)) != 0) continue;
-                int cost = trade ? ExchangeCost(resource) : Rules.InfluenceCrossingCost(stock[resource]);
-                if (trade) stock[resource]++;
+                if (!move.Is("trade")) continue;
+                int resource = move.First;
+                if ((requiredTrades & (1 << resource)) != 0) continue;
+                int cost = ExchangeCost(resource);
+                stock[resource]++;
                 stock[(int)Resource.Seal] -= cost;
                 bool affordable = true;
                 try
@@ -514,7 +523,7 @@ namespace WhiteCastle
                 }
                 finally
                 {
-                    if (trade) stock[resource]--;
+                    stock[resource]--;
                     stock[(int)Resource.Seal] += cost;
                 }
                 if (!affordable) choices.RemoveAt(index);

@@ -22,7 +22,8 @@
       "sealRetention": 0.85,
       "actionChain": 0,
       "gardenIncome": 0,
-      "opponentPlacement": 0
+      "opponentPlacement": 0,
+      "heron": 1
     },
     {
       "score": 1,
@@ -37,7 +38,8 @@
       "sealRetention": 0.65,
       "actionChain": 0,
       "gardenIncome": 0,
-      "opponentPlacement": 0
+      "opponentPlacement": 0,
+      "heron": 1
     },
     {
       "score": 1.25,
@@ -52,7 +54,8 @@
       "sealRetention": 0.40,
       "actionChain": 0,
       "gardenIncome": 0,
-      "opponentPlacement": 0
+      "opponentPlacement": 0,
+      "heron": 1
     }
   ]
 }

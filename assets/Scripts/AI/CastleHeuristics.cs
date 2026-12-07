@@ -30,16 +30,20 @@ namespace WhiteCastle
 
         internal double MoveValue(CastleMove move, out double gain) => MoveValue(move, out gain, out _);
 
-        internal double MoveValue(CastleMove move, out double gain, out double development, bool assessOpponent = true)
+        internal double MoveValue(CastleMove move, out double gain, out double development, bool assessOpponent = true,
+            bool assessHeron = true)
         {
             var weights = preset.ForRound(S.round);
             var p = rules.Current;
             int a = move.First, b = move.Second;
             Effect task = S.tasks.Count == 0 ? null : S.tasks[0];
             gain = development = 0;
-            double opportunity = 0, risk = 0, futureRisk = 0, forecast = 0, opponent = 0;
+            double heronWeight = assessHeron ? weights.heron : 0;
+            double opportunity = 0, risk = 0, futureRisk = 0, forecast = 0, opponent = 0, heron = 0;
             if (move.Is("confirm")) return .20;
-            if (move.Is("skip") || move.Is("stop") || move.Is("skip-effect")) return -.35;
+            if (move.Is("stop")) return 0;
+            if (move.Is("skip") || move.Is("skip-effect")) return -.35;
+            if (move.Is("cross")) return heronWeight > 0 ? heronWeight*HeronCrossing(p,task.amount) : 0;
             if (move.Is("draft"))
             {
                 gain = Reward(Starts[S.draftResources[a]-1], p);
@@ -52,6 +56,7 @@ namespace WhiteCastle
                 var space = S.spaces[b];
                 int coins = rules.Difference(die, space);
                 gain = PlacementGain(p,die,space,coins);
+                if (heronWeight > 0) heron = HeronPlacement(p,die,space,coins);
                 development = PlacementGardenValue(p,die,coins,weights);
                 double exposure = S.players.Length == 2 ? 1 : .8;
                 risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
@@ -76,9 +81,9 @@ namespace WhiteCastle
                 if (resource == Resource.Pearl && p.Get(Resource.Pearl) == 1 && Count(p.courtiers) > 0) opportunity = .75*(1-weights.actionChain);
                 if (task == null && resource == Resource.Coin && S.phase == Phase.Playing && !S.placed)
                     opportunity = Math.Max(opportunity, PlacementTradeOpportunity(p));
-                else if (task != null && task.kind != "gain" && task.kind != "influence" && weights.actionChain < 1)
+                else if (task != null && task.kind != "gain" && weights.actionChain < 1)
                     opportunity = Math.Max(opportunity, (1-weights.actionChain)*TaskTradeOpportunity(p, task, resource, sealCost));
-                risk = p.Get(Resource.Influence) >= 5 && p.Get(Resource.Influence) < Rules.LastInfluenceSpace ? .4 : .1;
+                risk = .1;
             }
             else if (move.Is("climb"))
             {
@@ -130,12 +135,6 @@ namespace WhiteCastle
             else if (move.Is("resource"))
                 gain = InventoryReward(p,(Resource)a,1,p.resources[a]) + (p.resources[a] == 1 ? .25*(1-weights.actionChain) : 0);
             else if (move.Is("claim-seals")) gain = Math.Min(task.amount,5-p.Get(Resource.Seal))*Unit(p,Resource.Seal)+.1;
-            else if (move.Is("cross"))
-            {
-                int influence = p.Get(Resource.Influence);
-                gain = Influence(influence, task.amount) - Rules.InfluenceCrossingCost(influence)*Unit(p,Resource.Seal);
-                opportunity = .4;
-            }
             else if (move.Is("domain")) gain = Destination(p,a,8+S.active*3+a);
             else if (move.Is("favor")) gain = Reward(Favors[S.daimyo-1][a],p);
             else if (move.Is("light"))
@@ -158,8 +157,10 @@ namespace WhiteCastle
             else if (move.Is("principal"))
                 gain = Principal(move.Id == "principal:courtier" ? "courtier" :
                     move.Id == "principal:gardener" ? "gardener" : "warrior",p);
+            if (heronWeight > 0 && !move.Is("place")) heron = HeronAction(p,move,task);
             return weights.immediate*gain + weights.opportunity*opportunity -
-                weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast + opponent + development;
+                weights.nextMoveRisk*risk - weights.nextRoundRisk*futureRisk + weights.forecast*forecast +
+                opponent + development + heronWeight*heron;
         }
 
         double PlacementGain(Player player, Die die, Space space, int coins)
@@ -262,7 +263,7 @@ namespace WhiteCastle
             foreach (var choice in tradeChoices)
             {
                 choicesBeforeTrade.Add(choice.id);
-                bestBefore = Math.Max(bestBefore, MoveValue(new CastleMove(choice)));
+                bestBefore = Math.Max(bestBefore, MoveValue(new CastleMove(choice),out _,out _,assessHeron:false));
             }
             if (double.IsNegativeInfinity(bestBefore)) return 0;
 
@@ -277,7 +278,7 @@ namespace WhiteCastle
                 foreach (var choice in tradeChoices)
                 {
                     if (choicesBeforeTrade.Contains(choice.id)) continue;
-                    improvement = Math.Max(improvement, MoveValue(new CastleMove(choice)) - bestBefore);
+                    improvement = Math.Max(improvement, MoveValue(new CastleMove(choice),out _,out _,assessHeron:false) - bestBefore);
                 }
                 return improvement;
             }
@@ -318,12 +319,12 @@ namespace WhiteCastle
                 int reserve = Math.Max(0, p.Get(Resource.Seal) - PendingSealOverflow(p, pending));
                 resources += weights.sealRetention * reserve;
                 double lantern = Lantern(p);
-                position[seat] = weights.score*scratch.total + weights.warrior*scratch.warrior +
+                position[seat] = weights.score*(scratch.total-scratch.influence) + weights.warrior*scratch.warrior +
                     weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
                     turns*(.20*lantern + (1-weights.gardenIncome)*.28*Count(p.gardeners) +
-                    .14*Count(p.courtiers) +
-                    .06*p.Get(Resource.Influence))) -
+                    .14*Count(p.courtiers))) -
                     weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
+                if (weights.heron > 0) position[seat] += weights.heron*HeronPosition(seat);
                 if (weights.lanternGrowth > 0)
                     position[seat] += weights.opportunity*weights.lanternGrowth*(ownTurns*.45-turns*.20)*lantern;
                 if (weights.gardenIncome > 0) position[seat] += weights.gardenIncome*GardenOutlook(p,seat);
@@ -366,12 +367,10 @@ namespace WhiteCastle
         {
             if (nextRound && S.round == 3) return 0;
             double reserve = nextRound ? 3 : 2;
-            int influence = p.Get(Resource.Influence);
-            double stop = influence >= 14 ? 3 : influence >= 10 ? 2 : influence >= 5 ? 1 : 0;
             double liquidity = Math.Max(0,reserve-coins);
             double overflow = Math.Max(0,p.Get(Resource.Seal)-3)*.18;
             for (int r = 0; r < 3; r++) overflow += Math.Max(0,p.resources[r]-5)*.10;
-            return liquidity + (influence == Rules.LastInfluenceSpace ? 0 : .25*Math.Max(0, stop-p.Get(Resource.Seal))) + overflow;
+            return liquidity + overflow;
         }
 
         double OpponentValue(Die removed, Space occupied, AiRoundWeights weights)
@@ -481,7 +480,6 @@ namespace WhiteCastle
             {
                 case "gain":
                     var resource = (Resource)effect.arg;
-                    if (resource == Resource.Influence) return Influence(p.Get(resource),effect.amount);
                     if (resource == Resource.Any)
                         return preset.ForRound(S.round).inventoryUse > 0
                             ? FlexibleResourceValue(p,effect.amount) : effect.amount*.72;
@@ -493,7 +491,6 @@ namespace WhiteCastle
                     double sum = 0;
                     foreach (var child in effect.children) sum += Reward(child,p,deployment);
                     return sum;
-                case "influence": return Influence(p.Get(Resource.Influence),effect.amount);
                 case "lantern": return Lantern(p,deployment);
                 case "well": return WellValue(p);
                 case "garden-repeat": return Reward(Gardens[S.gardens[effect.arg]-1],p,deployment);
@@ -702,14 +699,13 @@ namespace WhiteCastle
         static double Unit(Player p, Resource r) => Unit(r, r == Resource.Any ? 0 : p.Get(r));
         static double Unit(Resource r, int amount)
         {
+            if (r == Resource.Influence) return 0;
             if (r == Resource.Point) return 1;
             if (r == Resource.Any) return .75;
             if (r == Resource.Coin) return amount < 4 ? .67 : amount < 8 ? .38 : .18;
             if (r == Resource.Seal) return amount < 3 ? .73 : .44;
             return amount < 3 ? .85 : amount < 6 ? .64 : .36;
         }
-        static double Influence(int current, int amount) =>
-            Rules.InfluencePoints(Math.Min(Rules.LastInfluenceSpace,current+amount))-Rules.InfluencePoints(current) + .24*amount;
         static int Count(int[] positions, int minimum = 0)
         {
             int count = 0;

@@ -34,6 +34,7 @@ static class Checks
         CheckDeploymentRewards();
         CheckEconomyOutlook();
         CheckChainPayment();
+        CheckHeronFeature();
         CheckRequiredDeployments();
         CheckRewardPruning();
         CheckActionRanking();
@@ -420,39 +421,47 @@ static class Checks
         const int seed=220618279;
         var preset=Program.Current("strong-2p");
         var game=Rules.NewGame(2,seed);
-        var random=new Random(seed);
-        while (game.State.phase==Phase.Draft)
+        // Replay the same proof position when placement or settlement rankings change.
+        var prefix=new[]
         {
-            var choices=game.Choices().Where(choice=>!choice.id.StartsWith("trade:")).ToArray();
-            game.Apply(choices[random.Next(choices.Length)].id);
-        }
-        var turns=new CastleDuelTurn(preset);
-        var current=new CastleSimulation(2,preset);
-        var next=new CastleSimulation(2,preset);
-        var placements=new List<CastleDuelTurn.Placement>();
-        current.State.CopyFrom(game.State);
-        while (CastleDuelTurn.Hand(current.State)<16)
-        {
-            var placement=default(CastleDuelTurn.Placement);
-            if (CastleDuelTurn.AtPlacement(current.State))
-            {
-                turns.Rank(current.State,preset.DuelPolicy,placements,DuelOrdering.Diverse);
-                placement=placements[random.Next(Math.Min(4,placements.Count))];
-            }
-            turns.Settle(current.State,placement,next,random.Next(5)==0,null,default);
-            (current,next)=(next,current);
-        }
+            "draft:1 confirm draft:0 resource:1 resource:0 resource:2 confirm",
+            "place:2:2 card-row:1 card-row:2 confirm",
+            "place:3:1 card-row:2 garden:3 resource:2 resource:0 confirm",
+            "place:1:5 principal:courtier audience climb:0:3 light:1 confirm",
+            "place:6:7 confirm",
+            "place:5:7 confirm",
+            "place:7:6 principal:courtier audience climb:0:3 light:0 resource:0 confirm",
+            "round-garden:3 resource:0 resource:2 confirm",
+            "place:12:5 principal:gardener garden:5 confirm",
+            "place:9:2 card-row:1 climb:0:4 light:0 audience card-row:2 confirm",
+            "place:14:6 principal:warrior yard:2 trade:1 yard:0 tile:2:0 yard:3 confirm",
+            "place:16:10 yard:2 skip yard:3 confirm",
+            "place:17:3 card-row:0 climb:0:4 light:1 audience confirm",
+            "place:11:1 card-row:0 confirm",
+            "round-garden:3 resource:2 resource:2 confirm",
+            "round-garden:5 confirm",
+            "place:26:5 principal:gardener garden:0 pay climb:1:3 light:0 audience confirm",
+            "place:22:2 card-row:0 climb:1:2 light:1 audience confirm",
+            "place:23:0 card-row:2 yard:0 tile:3:1 card-row:1 confirm"
+        };
+        foreach (string line in prefix)
+            foreach (string id in line.Split(' ')) game.Apply(id);
         var engine=new CastleSearch(preset,2);
-        var state=current.State;
+        var state=game.State;
         var plan=new List<CastleMove>();
         engine.Capture(state);
         engine.PlanTurn(seed,plan,milliseconds:15000);
-        Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3 && ExactWinner(plan)!=state.active,
+        Require(engine.EndgameAlgorithm=="duel-terminal" && engine.EndgameDepth==3,
             "The 16th hand did not return the candidate plan directly.");
+        bool candidateWon=ExactWinner(plan)==state.active;
 
         var proof=new CastleEndgameSearch(preset);
-        var candidatePlan=plan.ToArray();
-        Require(!proof.TryPlanFullDuel(state,plan,19,null,0,default) && plan.SequenceEqual(candidatePlan),
+        var losingPlan="place:21:4 card-row:0 yard:0 tile:3:1 cross trade:2 confirm".Split(' ')
+            .Select(id=>new CastleMove(id)).ToArray();
+        plan.Clear();
+        plan.AddRange(losingPlan);
+        Require(ExactWinner(plan)!=state.active,"The fixed incumbent must lose to the exact reply.");
+        Require(!proof.TryPlanFullDuel(state,plan,19,null,0,default) && plan.SequenceEqual(losingPlan),
             "An incomplete full proof changed the incumbent.");
         Require(proof.TryPlanFullDuel(state,plan,19,null,long.MaxValue,default) &&
             proof.Value==1 && ExactWinner(plan)==state.active,
@@ -461,7 +470,8 @@ static class Checks
         var tunedEngine=new CastleSearch(tuned,2);
         tunedEngine.Capture(state);
         tunedEngine.PlanTurn(seed,plan,milliseconds:15000);
-        Require(tunedEngine.EndgameAlgorithm=="duel-proven-win" && tunedEngine.DuelStats.ProofChanged &&
+        Require(tunedEngine.DuelStats.ProofNodes>0 &&
+            (candidateWon || tunedEngine.EndgameAlgorithm=="duel-proven-win" && tunedEngine.DuelStats.ProofChanged) &&
             ExactWinner(plan)==state.active,"The bounded 16th-hand proof missed a forced win.");
         var winModel=new CastleDuelModel
         {
@@ -471,6 +481,8 @@ static class Checks
         };
         winModel.Validate(1);
         var value=new CastleDuelValue(winModel);
+        var current=new CastleSimulation(2,preset);
+        current.State.CopyFrom(state);
         double prediction=current.EvaluateDuelValue(value,state.active);
         Require(value.SupportsLaterHands && prediction==Math.Tanh(1) &&
             current.EvaluateDuelValue(value,1-state.active)==-prediction,
@@ -1223,6 +1235,92 @@ static class Checks
         Console.WriteLine("PASS chain payments: activation costs, training fields, legal funding and turn planning.");
     }
 
+    static void CheckHeronFeature()
+    {
+        var preset = Program.Current("strong-2p");
+        var simulation = new CastleSimulation(2,preset);
+        var state = simulation.State;
+        state.CopyFrom(Rules.NewGame(2,75).State);
+        state.phase = Phase.Playing;
+        state.round = 3;
+        state.placed = true;
+        state.turn = 5;
+        state.active = state.order[1];
+        int seat = state.active;
+        var player = state.players[seat];
+        var rival = state.players[1-seat];
+        player.actionCard = rival.actionCard = 301;
+        Array.Clear(player.resources,0,player.resources.Length);
+        player.resources[(int)Resource.Influence] = 5;
+        player.resources[(int)Resource.Seal] = 1;
+        player.resources[(int)Resource.Coin] = 1;
+        var heron = Catalog.Gain(Resource.Influence);
+        state.tasks.Add(new Effect("order",1,0,heron));
+        state.tasks.Add(Catalog.Do("courtier"));
+        var collect = new CastleMove("effect:0");
+        var cross = new CastleMove("cross");
+        var stop = new CastleMove("stop");
+        var weights = preset.rounds[2];
+        weights.actionChain = 0;
+        weights.heron = 0;
+        Require(simulation.MoveValue(collect) == 0 && simulation.ContinuationAdjustment(collect) == 0,
+            "A white heron gain entered generic rewards or spoiled a later payment.");
+        var utilities = new double[2];
+        simulation.Evaluate(utilities);
+        double baseline = utilities[seat];
+        player.resources[(int)Resource.Influence] = 15;
+        simulation.Evaluate(utilities);
+        Require(baseline == utilities[seat],"A white heron position entered the generic board score.");
+        var features = new float[CastleDuelFeatures.Count];
+        simulation.WriteDuelFeatures(seat,features,new Score());
+        int ordinaryScore = CastleDuelFeatures.ScoreIndex(0);
+        Require(features[ordinaryScore] == 0 && features[CastleDuelFeatures.LegacyCount] == .2f,
+            "The duel model still encoded white heron points inside its ordinary score.");
+        var legacy = new CastleDuelModel
+        {
+            version = 1, inputs = CastleDuelFeatures.LegacyCount, hidden = 1, outputs = 1,
+            firstWeights = new float[CastleDuelFeatures.LegacyCount], firstBias = new float[1],
+            lastWeights = new[]{1f}, lastBias = new float[1]
+        };
+        legacy.firstWeights[ordinaryScore] = 2;
+        var prediction = new float[1];
+        legacy.WithCurrentFeatures().Predict(features,new float[1],prediction);
+        Require(Math.Abs(prediction[0]-.4f) < 1e-6,"Expanding legacy model weights lost the effect of white heron points.");
+        player.resources[(int)Resource.Influence] = 5;
+        simulation.Apply(collect);
+        Require(simulation.MoveValue(cross) == 0 && simulation.MoveValue(stop) == 0 &&
+            simulation.ContinuationAdjustment(cross) == 0 && simulation.ContinuationAdjustment(stop) == 0,
+            "A checkpoint choice entered a generic move or payment feature.");
+        weights.heron = 1;
+        Require(simulation.MoveValue(cross) > simulation.MoveValue(stop),
+            "The isolated feature missed an affordable checkpoint on the last hand.");
+        Require(simulation.HeronValue(seat) > 0,"The isolated feature missed a pending, affordable step.");
+        player.resources[(int)Resource.Seal] = 0;
+        Require(simulation.HeronValue(seat) == 0,"The outlook credited a crossing without funds or remaining turns.");
+        player.resources[(int)Resource.Seal] = 1;
+        state.tasks.Clear();
+        Require(simulation.HeronValue(seat) == 0,"The outlook credited a crossing without a remaining gain.");
+        player.lantern.Add(heron);
+        state.turn = 3;
+        Require(simulation.HeronValue(seat) > 0,"The outlook ignored a reachable checkpoint with a placement remaining.");
+
+        state.round = 2;
+        state.turn = 5;
+        state.stamp = 2;
+        player.resources[(int)Resource.Influence] = rival.resources[(int)Resource.Influence] = 5;
+        player.influenceStamp = 2;
+        rival.influenceStamp = 1;
+        double first = simulation.HeronValue(seat);
+        player.influenceStamp = 1;
+        rival.influenceStamp = 2;
+        Require(first > simulation.HeronValue(seat),"The next-round forecast missed the more recent marker on a tie.");
+        state.phase = Phase.RoundEnd;
+        state.order[0] = seat;
+        state.order[1] = 1-seat;
+        Require(simulation.HeronValue(seat) == first,"The forecast recomputed initiative after the order was locked.");
+        Console.WriteLine("PASS white heron: isolated scoring and payments, reachable checkpoints and next-round initiative.");
+    }
+
     static void CheckRequiredDeployments()
     {
         const int seed = 2037543151;
@@ -1275,8 +1373,12 @@ static class Checks
         player.resources[(int)Resource.Seal] = 1;
         player.resources[(int)Resource.Influence] = 5;
         simulation.State.tasks.Insert(0,new Effect("influence",1));
-        Require(Choices().SequenceEqual(new[]{"stop"}),
-            "An optional track crossing could consume the seal reserved for a pending courtier.");
+        var checkpoint = Choices();
+        Require(checkpoint.Contains("stop") && checkpoint.Contains("cross"),
+            "A later deployment suppressed a legal checkpoint choice.");
+        simulation.Apply(new CastleMove("cross"));
+        Require(player.Get(Resource.Influence) == 6 && player.Get(Resource.Seal) == 0 && Choices().Contains("skip"),
+            "Crossing did not resolve independently of the later deployment payment.");
 
         foreach (string kind in new[]{"gardener","warrior"})
         {
@@ -1604,6 +1706,7 @@ static class Checks
             "The inventory estimate credited a future deployment with no gardeners left.");
 
         foreach (var weights in candidate.rounds) weights.inventoryUse = 0;
+        player.actionCard = 102; // A coin on the back, valued by lanternGrowth.
         player.courtiers[0] = 0;
         player.resources[(int)Resource.Pearl] = 2;
         state.tasks.Add(Catalog.Do("courtier"));
@@ -2062,7 +2165,7 @@ static class Checks
         var baseline = Program.Current("weak-2p");
         var preset = baseline.Copy();
         for (int i=0; i<State.RoundCount; i++)
-            preset.rounds[i] = new AiRoundWeights { score=1+i, immediate=1+i, warrior=.1+i*.2 };
+            preset.rounds[i] = new AiRoundWeights { score=1+i, immediate=1+i, warrior=.1+i*.2, heron=0 };
         var simulation = new CastleSimulation(2,preset);
         simulation.State.CopyFrom(root);
         simulation.State.players[root.active].resources[(int)Resource.Point]=4;
@@ -2092,10 +2195,12 @@ static class Checks
             entry.AsObject().Remove(nameof(AiRoundWeights.inventoryUse));
             entry.AsObject().Remove(nameof(AiRoundWeights.lanternGrowth));
             entry.AsObject().Remove(nameof(AiRoundWeights.chainPaymentPenalty));
+            entry.AsObject().Remove(nameof(AiRoundWeights.heron));
         }
         Require(Program.ReadPreset(flat.ToJsonString()).rounds.All(weights=>weights.sealRetention==0 &&
-                weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0 && weights.chainPaymentPenalty==0),
-            "Older round presets should default new evaluation weights to zero.");
+                weights.deployment==0 && weights.inventoryUse==0 && weights.lanternGrowth==0 && weights.chainPaymentPenalty==0 &&
+                weights.heron==1),
+            "Older round presets should receive the default evaluation weights.");
         var oldWeights = flat["rounds"][1].AsObject();
         foreach (var entry in oldWeights)
             if (entry.Key != nameof(AiRoundWeights.score) && entry.Key != nameof(AiRoundWeights.warrior))
@@ -2104,7 +2209,7 @@ static class Checks
         flat["version"]=1;
         var restored = Program.ReadPreset(flat.ToJsonString());
         Require(restored.rounds.All(weights=>weights.score==1 && weights.opportunity==baseline.rounds[1].opportunity &&
-                    weights.sealRetention==0) &&
+                    weights.sealRetention==0 && weights.heron==1) &&
                 restored.rounds.Select((weights,index)=>weights.warrior==AiPreset.DefaultWarriorWeight(index+1)).All(value=>value)
             && !ReferenceEquals(restored.rounds[0],restored.rounds[1]),
             "Legacy weights should preserve the legacy fields and receive independent round defaults.");

@@ -132,6 +132,7 @@ static class Tuning
                 Around(nameof(w.gardenIncome),w.gardenIncome,.35,0,1,round),
                 new(nameof(w.deployment),0,1,round),
                 new(nameof(w.chainPaymentPenalty),0,8,round),
+                new(nameof(w.heron),0,4,round),
                 Around(nameof(w.inventoryUse),w.inventoryUse,.35,0,1,round),
                 Around(nameof(w.lanternGrowth),w.lanternGrowth,.35,0,1,round)
             };

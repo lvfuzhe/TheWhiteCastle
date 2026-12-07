@@ -34,6 +34,14 @@ namespace WhiteCastle
             double bestRank = double.NegativeInfinity;
             bool bestCollectFirst = false;
             bool ordered = task.kind is "card-actions" or "order" or "round-gardens";
+            bool hasHeronChoice = false;
+            foreach (var choice in choices)
+            {
+                var reward = SelectedReward(task,new CastleMove(choice));
+                if (reward == null || !ContainsHeron(reward,rules.Current)) continue;
+                hasHeronChoice = true;
+                break;
+            }
             Span<int> pending = stackalloc int[3];
             pending.Clear();
             QueueCosts(S.tasks,1,pending,2);
@@ -66,13 +74,13 @@ namespace WhiteCastle
                 bestCollectFirst = collectFirst;
             }
             if (best < 0) return;
-            if (bestCollectFirst ||
+            if (bestCollectFirst && !hasHeronChoice ||
                 !ordered && S.tasks.Count == 1 && task.kind != "pay" && OnlyFreeRewards(choices,pure))
             {
                 KeepOnly(choices,best);
                 return;
             }
-            bool mandatoryFreeReward = task.kind == "tile-light" && S.tasks.Count == 1;
+            bool mandatoryFreeReward = task.kind == "tile-light" && S.tasks.Count == 1 && !hasHeronChoice;
             for (int index = choices.Count-1; index >= 0; index--)
             {
                 if (index == best) continue;
@@ -113,7 +121,8 @@ namespace WhiteCastle
             else if (move.Is("effect-tile"))
                 return Catalog.Cards[S.rooms[move.Second]].rows[move.Third];
             else if (move.Is("effect"))
-                return task.children[move.First];
+                return task.kind == "round-gardens" ? Gardens[S.gardens[task.children[move.First].arg]-1] :
+                    task.children[move.First];
             else if (move.Is("round-garden"))
                 return Gardens[S.gardens[move.First]-1];
             return null;
@@ -121,7 +130,8 @@ namespace WhiteCastle
 
         bool IsPureReward(Effect effect)
         {
-            if (effect.kind is "gain" or "lantern" or "well") return true;
+            if (effect.kind is "gain" or "lantern") return !ContainsHeron(effect,rules.Current);
+            if (effect.kind == "well") return true;
             if (!(effect.kind is "all" or "sequence" or "order")) return false;
             foreach (var child in effect.children)
                 if (!IsPureReward(child)) return false;
@@ -137,8 +147,7 @@ namespace WhiteCastle
             if (hasCompetingAction && flexible > 0) return false;
             for (int index = 0; index <= (int)Resource.Pearl; index++)
                 if (stock[index]+flexible > Rules.ResourceLimit((Resource)index)) return false;
-            return stock[(int)Resource.Seal] <= Rules.SealLimit &&
-                stock[(int)Resource.Influence] == rules.Current.Get(Resource.Influence);
+            return stock[(int)Resource.Seal] <= Rules.SealLimit;
         }
 
         bool FundsPending(Effect reward, ReadOnlySpan<int> costs)
@@ -149,8 +158,7 @@ namespace WhiteCastle
             int flexible = 0;
             CountReward(reward,after,ref flexible);
             if (after[(int)Resource.Coin] != before[(int)Resource.Coin] ||
-                after[(int)Resource.Seal] != before[(int)Resource.Seal] ||
-                after[(int)Resource.Influence] != before[(int)Resource.Influence] && before[(int)Resource.Seal] > 0)
+                after[(int)Resource.Seal] != before[(int)Resource.Seal])
                 return true;
             for (int resource = 0; resource < costs.Length; resource++)
                 if (UnlocksCost(costs[resource],before[resource],after[resource]-before[resource]+flexible,
@@ -181,7 +189,7 @@ namespace WhiteCastle
         static void Add(int resource, int amount, Span<int> stock, ref int flexible)
         {
             if (resource == (int)Resource.Any) flexible += amount;
-            else stock[resource] += amount;
+            else if (resource <= (int)Resource.Seal) stock[resource] += amount;
         }
 
         void PruneFlexibleReward(List<Choice> choices, int amount)

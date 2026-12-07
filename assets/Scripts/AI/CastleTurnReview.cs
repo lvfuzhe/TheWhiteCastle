@@ -56,7 +56,6 @@ namespace WhiteCastle
 
                 var after = probe.State.players[seat];
                 if (Deployed(startingPlayer,after) || after.Get(Resource.Point) != startingPlayer.Get(Resource.Point) ||
-                    after.Get(Resource.Influence) != startingPlayer.Get(Resource.Influence) ||
                     !GainedStock(startingPlayer,after)) return;
                 double originalValue = TurnValue(seat,weights.gardenIncome,pricePreparation:true);
                 if (!probe.TryApply(move,out _)) return;
@@ -242,7 +241,8 @@ namespace WhiteCastle
         {
             probe.Score(seat,score);
             double stockPoints = pricePreparation || priceDevelopment ? score.resources : 0;
-            return score.total - stockPoints + (gardenWeight > 0 ? gardenWeight*probe.GardenIncome(seat) : 0) +
+            double boardPoints = probe.IsTerminal ? score.total : score.total-score.influence + probe.HeronValue(seat);
+            return boardPoints - stockPoints + (gardenWeight > 0 ? gardenWeight*probe.GardenIncome(seat) : 0) +
                 (priceDevelopment ? probe.DevelopmentOutlook(seat) : 0);
         }
 

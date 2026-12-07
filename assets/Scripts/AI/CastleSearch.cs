@@ -640,6 +640,7 @@ namespace WhiteCastle
             throw new ArgumentException("Placement die is absent.",nameof(move));
         }
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
+        internal double HeronValue(int seat) => estimates.HeronValue(seat);
         internal double DevelopmentOutlook(int seat) => estimates.DevelopmentOutlook(seat);
         internal bool HasContinuation(bool rollout) => estimates.HasContinuation(rollout);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
@@ -679,9 +680,9 @@ namespace WhiteCastle
             double utility = Math.Min(.999999,Math.Max(-.999999,features[0]));
             features[0] = .5*Math.Log((1+utility)/(1-utility));
             Score(0,terminalScore);
-            int score = terminalScore.total;
+            int score = terminalScore.total-terminalScore.influence;
             Score(1,terminalScore);
-            features[1] = (score-terminalScore.total)/12.0;
+            features[1] = (score-(terminalScore.total-terminalScore.influence))/12.0;
             features[2] = 0;
             if (State.phase == Phase.Playing)
                 for (int turn = State.turn+(State.placed ? 1 : 0); turn < 6; turn++)

@@ -28,7 +28,8 @@
       "deployment": 1,
       "inventoryUse": 0.9,
       "lanternGrowth": 0.85,
-      "chainPaymentPenalty": 4
+      "chainPaymentPenalty": 4,
+      "heron": 1
     },
     {
       "score": 1,
@@ -47,7 +48,8 @@
       "deployment": 1,
       "inventoryUse": 1,
       "lanternGrowth": 0.65,
-      "chainPaymentPenalty": 4
+      "chainPaymentPenalty": 4,
+      "heron": 1
     },
     {
       "score": 1.25,
@@ -66,7 +68,8 @@
       "deployment": 1,
       "inventoryUse": 1,
       "lanternGrowth": 0.15,
-      "chainPaymentPenalty": 4
+      "chainPaymentPenalty": 4,
+      "heron": 1
     }
   ]
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Threading;
 
 namespace WhiteCastle
 {
@@ -9,12 +10,13 @@ namespace WhiteCastle
         public int version=0, inputs=0, hidden=0, outputs=0;
         public float[] firstWeights=Array.Empty<float>(), firstBias=Array.Empty<float>();
         public float[] lastWeights=Array.Empty<float>(), lastBias=Array.Empty<float>();
+        CastleDuelModel expanded;
 
         internal void Validate(int expectedOutputs)
         {
             bool legacy = version == 1 && outputs == expectedOutputs;
             bool winModel = version == 2 && expectedOutputs == 1 && outputs == 2;
-            if ((!legacy && !winModel) || inputs != CastleDuelFeatures.Count ||
+            if ((!legacy && !winModel) || inputs != CastleDuelFeatures.Count && inputs != CastleDuelFeatures.LegacyCount ||
                 hidden < 1 || hidden > 256 || !Valid(firstWeights,inputs*hidden) || !Valid(firstBias,hidden) ||
                 !Valid(lastWeights,hidden*outputs) || !Valid(lastBias,outputs))
                 throw new InvalidOperationException("Invalid White Castle model weights.");
@@ -22,6 +24,27 @@ namespace WhiteCastle
 
         static bool Valid(float[] values,int count) => values != null && values.Length == count &&
             Array.TrueForAll(values,value => !float.IsNaN(value) && !float.IsInfinity(value));
+
+        internal CastleDuelModel WithCurrentFeatures()
+        {
+            if (inputs == CastleDuelFeatures.Count) return this;
+            var cached = Volatile.Read(ref expanded);
+            if (cached != null) return cached;
+
+            // A legacy score weight applied to the sum. Copy it to both score inputs.
+            var model = (CastleDuelModel)MemberwiseClone();
+            model.inputs = CastleDuelFeatures.Count;
+            model.firstWeights = new float[model.inputs*hidden];
+            for (int unit = 0; unit < hidden; unit++)
+            {
+                int source = unit*inputs, target = unit*model.inputs;
+                Array.Copy(firstWeights,source,model.firstWeights,target,inputs);
+                for (int offset = 0; offset < 2; offset++)
+                    model.firstWeights[target+CastleDuelFeatures.LegacyCount+offset] =
+                        firstWeights[source+CastleDuelFeatures.ScoreIndex(offset)];
+            }
+            return Interlocked.CompareExchange(ref expanded,model,null) ?? model;
+        }
 
         internal void Predict(float[] features,float[] activations,float[] result)
         {
@@ -90,7 +113,11 @@ namespace WhiteCastle
 
     internal static class CastleDuelFeatures
     {
-        internal const int Count = 201;
+        internal const int LegacyCount = 201;
+        internal const int Count = LegacyCount+2;
+        const int PlayerFeatureCount = 32;
+
+        internal static int ScoreIndex(int offset) => LegacyCount-1-(1-offset)*PlayerFeatureCount;
 
         internal static void Write(Rules rules,int seat,float[] features,Score score,bool includeHidden=true)
         {
@@ -130,8 +157,9 @@ namespace WhiteCastle
             {
                 int playerIndex=seat ^ offset;
                 var player=state.players[playerIndex];
-                for (int resource=0; resource<7; resource++)
+                for (int resource=0; resource<=(int)Resource.Point; resource++)
                     features[index++]=player.resources[resource]/(resource==5 ? 35f : resource>=3 ? 20f : 7f);
+                features[index++]=player.Get(Resource.Influence)/(float)Rules.LastInfluenceSpace;
                 foreach (int room in player.courtiers) features[index++]=(room+1)/7f;
                 foreach (int garden in player.gardeners) features[index++]=(garden+1)/6f;
                 foreach (int yard in player.warriors) features[index++]=(yard+1)/4f;
@@ -142,7 +170,8 @@ namespace WhiteCastle
                     if (effect.kind=="gain" && effect.arg>=0 && effect.arg<7) features[index+effect.arg]+=effect.amount/6f;
                 index+=7;
                 rules.ScorePlayer(playerIndex,score);
-                features[index++]=score.total/50f;
+                features[index++]=(score.total-score.influence)/50f;
+                features[LegacyCount+offset]=score.influence/50f;
             }
         }
 

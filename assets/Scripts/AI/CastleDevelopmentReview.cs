@@ -76,8 +76,7 @@ namespace WhiteCastle
             if (original == null) return false;
 
             var settled = original.State.players[seat];
-            if (Deployed(player,settled) || settled.Get(Resource.Point) > player.Get(Resource.Point) ||
-                settled.Get(Resource.Influence) > player.Get(Resource.Influence)) return false;
+            if (Deployed(player,settled) || settled.Get(Resource.Point) > player.Get(Resource.Point)) return false;
 
             var funding = new DevelopmentSearch(DevelopmentGoal.Prepare,seat,settled);
             var candidates = FindTurns(start,DevelopmentCandidates,weights.gardenIncome,deadline,cancellation,

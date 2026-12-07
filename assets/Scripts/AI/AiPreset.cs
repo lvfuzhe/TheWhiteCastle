@@ -9,6 +9,7 @@ namespace WhiteCastle
         public double opponentSupply, opponentCost, forecast, sealRetention;
         public double actionChain, gardenIncome, opponentPlacement, deployment;
         public double inventoryUse, lanternGrowth, chainPaymentPenalty;
+        public double heron = 1;
 
         internal AiRoundWeights Copy() => (AiRoundWeights)MemberwiseClone();
 
@@ -21,7 +22,7 @@ namespace WhiteCastle
                 AiPreset.Between(opponentPlacement, 0, duel ? 1 : 0) &&
                 AiPreset.Between(deployment, 0, 1) &&
                 AiPreset.Between(inventoryUse, 0, 1) && AiPreset.Between(lanternGrowth, 0, 1) &&
-                AiPreset.Between(chainPaymentPenalty, 0, 8) &&
+                AiPreset.Between(chainPaymentPenalty, 0, 8) && AiPreset.Between(heron, 0, 4) &&
                 AiPreset.Between(nextRoundRisk, 0, 4) && AiPreset.Between(opponentSupply, 0, duel ? 4 : 0) &&
                 AiPreset.Between(opponentCost, 0, duel ? 4 : 0) && AiPreset.Between(forecast, 0, omniscient ? 4 : 0);
         }
@@ -66,14 +67,14 @@ namespace WhiteCastle
             if (value==null) throw new ArgumentException("Missing White Castle duel value model.");
             value.Validate(1);
             LoadDuelPolicy(policy);
-            DuelValue=value;
+            DuelValue=value.WithCurrentFeatures();
         }
 
         internal void LoadDuelPolicy(CastleDuelModel policy)
         {
             if (policy==null) throw new ArgumentException("Missing White Castle duel policy model.");
             policy.Validate(CastleMove.PlacementActionCount);
-            DuelPolicy=policy;
+            DuelPolicy=policy.WithCurrentFeatures();
         }
 
         public bool Omniscient => id == "strong-2p" || id == "strong-multi";
