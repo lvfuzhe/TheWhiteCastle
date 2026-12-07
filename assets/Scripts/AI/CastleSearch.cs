@@ -76,14 +76,14 @@ namespace WhiteCastle
 
         public CastleSearch(AiPreset preset, int players) : this(preset, players, true) { }
 
-        internal CastleSearch(AiPreset preset, int players, bool mergePositions)
+        internal CastleSearch(AiPreset preset, int players, bool mergePositions, bool simplifyActions = false)
         {
             preset.Validate(AiPreset.Key(preset.Omniscient ? SeatControl.Strong : SeatControl.Weak, players));
             if (preset.publicDuelPolicy && preset.DuelPolicy == null)
                 throw new ArgumentException("Public duel search requires a trained policy model.", nameof(preset));
             this.preset = preset.Copy();
-            snapshot = new CastleSimulation(players, this.preset);
-            planningRoot = new CastleSimulation(players, this.preset);
+            snapshot = new CastleSimulation(players, this.preset, simplifyActions);
+            planningRoot = new CastleSimulation(players, this.preset, simplifyActions);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
             if (preset.publicDuelSearch) publicEndgame = new CastlePublicEndgame(this.preset);
             if (!string.IsNullOrEmpty(this.preset.finalRoundSearch))
@@ -105,7 +105,7 @@ namespace WhiteCastle
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
-                () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
+                () => new CastleSimulation(players, this.preset, simplifyActions), players, 512, preset.treeDepth,
                 preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude,
                 mergePositions ? simulation => this.preset.Omniscient ? positionKeys.Read(simulation.State,includeHidden:true) :
                     positionKeys.ReadPublic(simulation.State) : null,
@@ -577,9 +577,9 @@ namespace WhiteCastle
         public bool IsTerminal => State.phase == Phase.Finished;
         public bool IsChance => rules.PendingChance;
 
-        internal CastleSimulation(int count, AiPreset preset)
+        internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false)
         {
-            rules = Rules.ForSimulation(count);
+            rules = Rules.ForSimulation(count, simplifyActions);
             this.preset = preset;
             estimates = new CastleHeuristics(rules, preset, count);
             deploymentChoices = new CastleDeploymentChoices(rules);
@@ -628,7 +628,9 @@ namespace WhiteCastle
             if (!preset.publicDuelSearch || rollout)
             {
                 deploymentChoices.Filter(choices);
-                if (pruneRewards) estimates.PruneRewardChoices(choices);
+                bool keepSimplifiedChoices = rules.SimplifyActions &&
+                    (rules.ExchangeBudget > 0 || State.tasks.Count > 0 && Rules.IsFlexibleGain(State.tasks[0]));
+                if (pruneRewards && !keepSimplifiedChoices) estimates.PruneRewardChoices(choices);
             }
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
             for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);

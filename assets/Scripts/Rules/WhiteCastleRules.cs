@@ -9,6 +9,7 @@ namespace WhiteCastle
     {
         public State State { get; private set; }
         public Player Current { get { return State.players[State.active]; } }
+        internal bool SimplifyActions { get; }
         public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
         public const int LastInfluenceSpace = 20;
@@ -17,8 +18,11 @@ namespace WhiteCastle
         static readonly int[] DuelExcludedCards = { 101,103,106,108,111,114,201,209,212 };
         List<(int player, Resource resource, int amount)> resourceChanges;
 
-        public Rules(State state, bool resume = false)
+        public Rules(State state, bool resume = false) : this(state, resume, simplifyActions:false) { }
+
+        internal Rules(State state, bool resume, bool simplifyActions)
         {
+            SimplifyActions = simplifyActions;
             if (state?.version == WhiteCastle.State.LegacyDiceVersion)
             {
                 state = state.Copy();
@@ -34,8 +38,12 @@ namespace WhiteCastle
             if (resume && State.tasks.Count > 0) Pump();
         }
         // This rules instance belongs to one search or match worker.
-        internal static Rules ForSimulation(int count) => new Rules(count);
-        Rules(int count) { State = WhiteCastle.State.CreateBuffer(count); }
+        internal static Rules ForSimulation(int count, bool simplifyActions = false) => new Rules(count, simplifyActions);
+        Rules(int count, bool simplifyActions)
+        {
+            State = WhiteCastle.State.CreateBuffer(count);
+            SimplifyActions = simplifyActions;
+        }
 
         public static Rules NewGame(int count, int seed, string[] names = null, SeatControl[] controls = null)
         {
@@ -221,7 +229,9 @@ namespace WhiteCastle
             options.Clear();
             var s=State;var p=Current;
             if(s.phase==Phase.Finished) return;
-            if(s.tasks.Count>0) FillTaskChoices(options,s.tasks[0]);
+            if(SimplifyActions && s.tasks.Count>0 && IsFlexibleGain(s.tasks[0]) && s.tasks[0].amount>1)
+                FillResourceAllocations(options,s.tasks[0].amount);
+            else if(s.tasks.Count>0) FillTaskChoices(options,s.tasks[0]);
             else if(s.phase==Phase.Draft)
             {
                 if(s.placed) options.Add(new Choice("confirm","确定起始选择"));
@@ -249,10 +259,48 @@ namespace WhiteCastle
                 else options.Add(new Choice("confirm","确定本回合"));
             }
             else if(s.phase==Phase.RoundEnd && s.placed) options.Add(new Choice("confirm","确定轮末收益"));
-            // Free exchanges are legal before placement, between chained choices and before confirmation.
-            if(p.Get(Resource.Seal)>=1) options.Add(new Choice("trade:3","1 大名印 → 1 钱币"));
-            if(p.Get(Resource.Seal)>=2) for(int i=0;i<3;i++) if(p.resources[i]<7)
+            int seals=ExchangeBudget;
+            if(seals>=1) options.Add(new Choice("trade:3","1 大名印 → 1 钱币"));
+            if(seals>=2) for(int i=0;i<3;i++) if(p.resources[i]<7)
                 options.Add(new Choice("trade:"+i,"2 大名印 → 1 "+Catalog.ResourceName((Resource)i)));
+        }
+
+        internal int ExchangeBudget
+        {
+            get
+            {
+                int seals = Current.Get(Resource.Seal);
+                if (!SimplifyActions) return seals;
+                if (State.phase == Phase.Finished) return 0;
+                if (State.tasks.Count == 0) return State.placed ? seals : 0;
+                var next = State.tasks[0];
+                return next.kind == "gain" && next.arg == (int)Resource.Seal
+                    ? Math.Min(seals, Math.Max(0, seals + next.amount - SealLimit)) : 0;
+            }
+        }
+
+        internal static bool IsFlexibleGain(Effect task) => task.kind == "gain" && task.arg == (int)Resource.Any;
+
+        void FillResourceAllocations(List<Choice> options, int amount)
+        {
+            int food = ResourceLimit(Resource.Food) - Current.Get(Resource.Food);
+            int iron = ResourceLimit(Resource.Iron) - Current.Get(Resource.Iron);
+            int pearl = ResourceLimit(Resource.Pearl) - Current.Get(Resource.Pearl);
+            int count = Math.Min(amount, food + iron + pearl);
+            if (count == 0)
+            {
+                options.Add(new Choice("skip", "资源已满"));
+                return;
+            }
+
+            for (int f = Math.Min(food, count); f >= Math.Max(0, count - iron - pearl); f--)
+                for (int i = Math.Min(iron, count - f); i >= Math.Max(0, count - f - pearl); i--)
+                {
+                    int p = count - f - i;
+                    var gains = new[] { f, i, p }.Select((units, resource) =>
+                        units == 0 ? null : Catalog.ResourceName((Resource)resource) + " +" + units);
+                    options.Add(new Choice($"resources:{f}:{i}:{p}", string.Join(" · ", gains.Where(gain => gain != null))));
+                }
         }
 
         internal void FillTaskChoices(List<Choice> options,Effect task)
@@ -547,6 +595,13 @@ namespace WhiteCastle
                     else Push(action);
                     break;
                 case "resource": Gain((Resource)int.Parse(a[1]),1);if(task.amount>1) Push(new Effect("gain",task.amount-1,(int)Resource.Any));break;
+                case "resources":
+                    for (int resource = 0; resource < 3; resource++)
+                    {
+                        int amount = int.Parse(a[resource+1]);
+                        if (amount > 0) Gain((Resource)resource,amount);
+                    }
+                    break;
                 case "claim-seals": Gain(Resource.Seal,task.amount);break;
                 case "effect": case "pay-effect":
                     int index=int.Parse(a[1]);var chosen=task.children[index];task.children.RemoveAt(index);

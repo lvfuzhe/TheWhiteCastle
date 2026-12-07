@@ -28,9 +28,9 @@ namespace WhiteCastle
                 internal Route(int players) => State = WhiteCastle.State.CreateBuffer(players);
             }
 
-            internal CastleContinuation(AiPreset preset, int count)
+            internal CastleContinuation(AiPreset preset, int count, bool simplifyActions = false)
             {
-                probe = Rules.ForSimulation(count);
+                probe = Rules.ForSimulation(count, simplifyActions);
                 scoring = new CastleHeuristics(probe, preset, count);
                 deploymentChoices = new CastleDeploymentChoices(probe);
             }
@@ -39,7 +39,8 @@ namespace WhiteCastle
             {
                 var state = source.S;
                 if (weights.actionChain == 0) return PaymentAdjustment(state, move, weights);
-                bool resource = move.Is("resource");
+                bool allocation = move.Is("resources");
+                bool resource = allocation || move.Is("resource");
                 bool exchange = move.Is("trade");
                 if (exchange && state.tasks.Count == 0) return 0;
                 bool rankDeployment = weights.deployment > 0 && weights.chainPaymentPenalty > 0;
@@ -89,13 +90,23 @@ namespace WhiteCastle
                 else
                 {
                     // Keep the reward queue produced by claiming a resource, but
-                    // compare the continuation without the extra unit in stock.
+                    // compare the continuation without the new stock.
                     probe.State.CopyFrom(state);
                     ApplyMaterial(move.Id, stopAtChance:true);
                     var stock = probe.State.players[seat].resources;
-                    if (stock[move.First] <= state.players[seat].resources[move.First])
-                        return PaymentAdjustment(state, move, weights);
-                    stock[move.First]--;
+                    var before = state.players[seat].resources;
+                    if (allocation)
+                    {
+                        Span<int> amounts = stackalloc int[] { move.First, move.Second, move.Third };
+                        for (int index = 0; index < amounts.Length; index++)
+                            stock[index] -= Math.Min(amounts[index], Math.Max(0, stock[index] - before[index]));
+                    }
+                    else
+                    {
+                        if (stock[move.First] <= before[move.First])
+                            return PaymentAdjustment(state, move, weights);
+                        stock[move.First]--;
+                    }
                     double without = Material(seat,weights);
                     incremental -= Settle(seat,weights,steps) - without;
                 }
@@ -360,6 +371,7 @@ namespace WhiteCastle
                 if (paidDeployment == null ? HasPayment(task) : deploymentChoices.CanFund(paidDeployment)) return false;
 
                 var stock = probe.Current.resources;
+                int budget = probe.ExchangeBudget;
                 Span<int> saved = stackalloc int[(int)Resource.Seal+1];
                 var balances = stock.AsSpan(0, saved.Length);
                 balances.CopyTo(saved);
@@ -377,7 +389,7 @@ namespace WhiteCastle
                     for (int i = 0; i < (int)Resource.Seal; i++)
                     {
                         int rate = i == (int)Resource.Coin ? 1 : 2;
-                        int limit = Math.Min(seals/rate, Rules.ResourceLimit((Resource)i)-saved[i]);
+                        int limit = Math.Min(budget/rate, Rules.ResourceLimit((Resource)i)-saved[i]);
                         for (int units = 1; units <= limit; units++)
                         {
                             stock[i] = saved[i]+units;
@@ -549,7 +561,7 @@ namespace WhiteCastle
             int resource = action.arg;
             int missing = Math.Max(0,action.amount-stock[resource]);
             if (missing > 0 && (resource == (int)Resource.Seal ||
-                stock[(int)Resource.Seal] < missing*ExchangeCost(resource))) return Unavailable;
+                rules.ExchangeBudget < missing*ExchangeCost(resource))) return Unavailable;
             stock[resource] += missing-action.amount;
             stock[(int)Resource.Seal] -= missing*ExchangeCost(resource);
             try
@@ -578,7 +590,7 @@ namespace WhiteCastle
             var stock = rules.Current.resources;
             int index = (int)resource;
             int cost = ExchangeCost(index);
-            int units = Math.Min(stock[(int)Resource.Seal]/cost,Rules.ResourceLimit(resource)-stock[index]);
+            int units = Math.Min(rules.ExchangeBudget/cost,Rules.ResourceLimit(resource)-stock[index]);
             if (units <= 0) return Unavailable;
             stock[index] += units;
             try { return HasDeployment(action) ? 1 << index : Unavailable; }

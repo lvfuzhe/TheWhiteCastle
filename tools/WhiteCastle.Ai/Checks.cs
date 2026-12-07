@@ -29,6 +29,7 @@ static class Checks
         CheckMixedRewardTuning();
         CheckTurnPlans();
         CheckActionMaskAndTrades();
+        CheckAnalysisActions();
         CheckExchangeDeferral();
         CheckSealRetention();
         CheckWellRewards();
@@ -163,6 +164,67 @@ static class Checks
         MeasureCopy(benchmark);
         Console.WriteLine($"PASS check: {movesChecked} legal/transition checks, {rolls} repeatable rolls, {draws} repeatable refills, "+
             "2/3/4 seats, fixed opening rolls, old-save migration, hidden-order invariance, score tiebreak, cancellation and MCTS.");
+    }
+
+    static void CheckAnalysisActions()
+    {
+        var game = Rules.NewGame(2, 42);
+        while (game.State.phase == Phase.Draft)
+            game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+        var state = game.State;
+        var resources = state.players[state.active].resources;
+        resources[(int)Resource.Seal] = 5;
+        var opening = new Rules(state, resume:false, simplifyActions:true);
+        Require(!opening.Choices().Any(choice => choice.id.StartsWith("trade:")) &&
+            new Rules(state).Choices().Any(choice => choice.id == "trade:3"),
+            "Only the analysis tool should block a non-overflow exchange before settlement.");
+
+        game.Apply(game.Choices().First(choice => choice.id.StartsWith("place:") && choice.target == 7).id);
+        Array.Clear(resources, 0, resources.Length);
+        resources[(int)Resource.Seal] = 5;
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Gain(Resource.Seal));
+        var overflow = new Rules(state, resume:false, simplifyActions:true);
+        Require(overflow.Choices().Select(choice => choice.id).SequenceEqual(new[] { "claim-seals", "trade:3" }),
+            "A single overflowing seal can only be exchanged for a coin.");
+        overflow.Apply("trade:3");
+        Require(overflow.Current.Get(Resource.Seal) == 5 && overflow.Current.Get(Resource.Coin) == 1 &&
+            overflow.Choices().Any(choice => choice.id == "trade:0"),
+            "After claiming the pending seal, unrestricted exchanges should be available before confirmation.");
+        state.tasks[0].amount = 2;
+        var twoOverflow = new Rules(state, resume:false, simplifyActions:true);
+        Require(twoOverflow.Choices().Any(choice => choice.id == "trade:1"),
+            "Two overflowing seals can be spent on a basic resource.");
+
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.All(Catalog.Gain(Resource.Food), Catalog.Gain(Resource.Any, 2)));
+        var grouped = new Rules(state, resume:true, simplifyActions:true);
+        var first = new Rules(state, resume:true);
+        var second = new Rules(state, resume:true);
+        Require(grouped.Current.Get(Resource.Food) == 1 && grouped.Choices().Count == 6,
+            "Settle fixed food first and list the six distinct allocations of two resources.");
+        grouped.Apply("resources:0:1:1");
+        first.Apply("resource:1");
+        first.Apply("resource:2");
+        second.Apply("resource:2");
+        second.Apply("resource:1");
+        EqualPosition(grouped.State, first.State);
+        EqualPosition(grouped.State, second.State);
+
+        resources[(int)Resource.Food] = resources[(int)Resource.Iron] = 7;
+        resources[(int)Resource.Pearl] = 6;
+        var capped = new Rules(state, resume:true, simplifyActions:true);
+        Require(capped.Choices().Single().id == "resources:0:0:1", "An allocation cannot exceed the available capacity.");
+        capped.Apply("resources:0:0:1");
+        Require(capped.State.tasks.Count == 0 && capped.Current.Get(Resource.Pearl) == 7,
+            "Any remaining reward must be lost when all inventories reach their caps.");
+
+        var preset = Program.Current("weak-2p");
+        var search = new CastleSearch(preset, 2, mergePositions:true, simplifyActions:true);
+        search.Capture(new Rules(state, resume:true, simplifyActions:true).State);
+        var final = search.RolloutWeakDuel(new CastleMove("resources:0:0:1"), 42, CancellationToken.None);
+        Require(final.Own >= 0 && final.Opponent >= 0, "Grouped rewards must work in terminal simulations.");
+        Console.WriteLine("PASS analysis actions: seal overflow gate and equivalent resource allocations in rules and terminal simulations.");
     }
 
     static void CheckDuelDraftSearch()

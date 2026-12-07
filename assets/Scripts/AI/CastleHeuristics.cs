@@ -138,6 +138,10 @@ namespace WhiteCastle
             }
             else if (move.Is("resource"))
                 gain = InventoryReward(p,(Resource)a,1,p.resources[a]) + (p.resources[a] == 1 ? .25*(1-weights.actionChain) : 0);
+            else if (move.Is("resources"))
+                gain = InventoryReward(p,Resource.Food,a,p.Get(Resource.Food)) +
+                    InventoryReward(p,Resource.Iron,b,p.Get(Resource.Iron)) +
+                    InventoryReward(p,Resource.Pearl,move.Third,p.Get(Resource.Pearl));
             else if (move.Is("claim-seals")) gain = Math.Min(task.amount,5-p.Get(Resource.Seal))*Unit(p,Resource.Seal)+.1;
             else if (move.Is("domain")) gain = Destination(p,a,8+S.active*3+a);
             else if (move.Is("favor")) gain = Reward(Favors[S.daimyo-1][a],p);
@@ -219,7 +223,7 @@ namespace WhiteCastle
 
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true)
         {
-            continuation ??= new CastleContinuation(preset, S.players.Length);
+            continuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyActions);
             var weights = preset.ForRound(S.round);
             return continuation.Adjustment(this, move, weights, thorough);
         }

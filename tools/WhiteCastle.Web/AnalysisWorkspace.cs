@@ -112,7 +112,7 @@ sealed class AnalysisWorkspace(AiPreset preset)
 
     CastleSearch CaptureSearch()
     {
-        var search = new CastleSearch(preset, 2);
+        var search = new CastleSearch(preset, 2, mergePositions:true, simplifyActions:true);
         search.Capture(rules.State);
         return search;
     }
