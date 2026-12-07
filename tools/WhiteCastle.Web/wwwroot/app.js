@@ -320,7 +320,7 @@ function renderActions(previousSelections = []) {
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
     const buttons = element('div', 'branch-buttons', dive, ...(execute ? [execute] : []));
-    const card = element('div', 'action', text, element('div', 'action-number', percent, count), meter, buttons, terminal);
+    const card = element('div', 'action', text, buttons, element('div', 'action-number', percent, count), meter, terminal);
     card.dataset.action = action.id;
     actionRows.set(action.id, { card, percent, count, meter, execute, dive, selected, terminalValues, visits: 0, margin: null });
     actions.append(card);
