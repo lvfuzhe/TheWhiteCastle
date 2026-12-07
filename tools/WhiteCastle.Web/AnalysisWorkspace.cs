@@ -57,13 +57,31 @@ sealed class AnalysisWorkspace(AiPreset preset)
         lock (gate)
         {
             RequireIdle(request.Revision);
-            if (rules.Choices().Count == 0) throw new InvalidOperationException("当前局面没有合法行动。");
+            var actions = rules.Choices().Select(choice => choice.id).ToArray();
+            if (actions.Length == 0) throw new InvalidOperationException("当前局面没有合法行动。");
 
             var search = CaptureSearch();
+            var comparison = new TerminalComparison(CaptureSearch(), actions);
             return StartJob(request.Id, disconnected, (report, token) =>
+            {
+                var results = comparison.View();
                 search.AnalyzeWeakDuel(Random.Shared.Next(), (iterations, moves) =>
-                    report(new AnalysisFrame(Iterations: iterations,
-                        Actions: moves.Select(move => new SearchVisit(move.Move.Id, move.Visits)).ToArray())), token));
+                {
+                    try
+                    {
+                        if (!token.IsCancellationRequested)
+                        {
+                            comparison.Sample(token);
+                            results = comparison.View();
+                        }
+                    }
+                    finally
+                    {
+                        report(new AnalysisFrame(Iterations: iterations, Comparison: results,
+                            Actions: moves.Select(move => new SearchVisit(move.Move.Id, move.Visits)).ToArray()));
+                    }
+                }, token);
+            });
         }
     }
 
@@ -79,9 +97,9 @@ sealed class AnalysisWorkspace(AiPreset preset)
                 actions.Distinct(StringComparer.Ordinal).Count() != actions.Length || !actions.All(legal.Contains))
                 throw new InvalidOperationException("请选择当前局面的合法动作，每个动作只能选一次。");
 
-            var search = CaptureSearch();
+            var comparison = new TerminalComparison(CaptureSearch(), actions);
             return StartJob(request.Id, disconnected, (report, token) =>
-                TerminalComparison.Run(search, actions, request.Samples,
+                comparison.Run(request.Samples,
                     results => report(new AnalysisFrame(Comparison: results)), token));
         }
     }

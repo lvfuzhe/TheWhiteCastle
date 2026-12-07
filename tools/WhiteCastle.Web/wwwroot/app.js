@@ -11,7 +11,8 @@ let catalog, position, edits;
 let tab = 'board', dirty = false, busy = false, searchId, connected = false, stopping = false;
 let actionRows = new Map();
 let analysisMode = 'search';
-const comparisonHelp = '勾选下方动作来比较终局均分。';
+const comparisonHelp = '开始搜索会自动估算均分，也可勾选动作单独比较。';
+const terminalLabels = ['己方终局均分', '对手终局均分', '平均分差', '模拟胜率', '分差标准差'];
 
 function element(tag, className, ...content) {
   const node = document.createElement(tag);
@@ -284,11 +285,12 @@ function renderActions() {
     meter.setAttribute('aria-label', action.label + '的访问占比');
     const execute = element('button', 'button execute', '执行');
     execute.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
-    const terminal = element('p', 'action-terminal');
-    terminal.hidden = true;
+    const terminalValues = terminalLabels.map((_, i) => element('strong', i === 2 ? 'margin' : '', '—'));
+    const terminal = element('p', 'action-terminal',
+      ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
     const card = element('div', 'action', text, element('div', 'action-number', percent, count), meter, execute, terminal);
     card.dataset.action = action.id;
-    actionRows.set(action.id, { card, percent, count, meter, execute, selected, terminal, visits: 0, margin: null });
+    actionRows.set(action.id, { card, percent, count, meter, execute, selected, terminalValues, visits: 0, margin: null });
     actions.append(card);
   }
   if (!actionRows.size) actions.append(element('p', 'empty', '当前局面没有合法动作。'));
@@ -319,26 +321,26 @@ function showFrame(frame) {
       !counts.has(id) && (iterations || forced) ? '弱档过滤' : iterations ? formatter.format(visits) + ' 次' : '';
     row.meter.value = ratio;
   }
-  orderRows();
 }
 
 function showComparison(results, target) {
   const samples = results?.[0]?.samples ?? 0;
-  byId('comparison-progress').textContent = formatter.format(samples) + ' / ' + formatter.format(target) + ' 个终局样本／动作';
+  const progress = target === undefined
+    ? '自动终局采样 · ' + formatter.format(samples)
+    : formatter.format(samples) + ' / ' + formatter.format(target);
+  byId('comparison-progress').textContent = progress + ' 个样本／动作';
   const byAction = new Map((results ?? []).map(result => [result.id, result]));
   for (const [id, row] of actionRows) {
     const result = byAction.get(id);
     row.margin = result?.margin ?? null;
-    row.terminal.hidden = !result?.samples;
-    if (!result?.samples) continue;
-    const stat = (label, value, className) => element('span', '', label + ' ', element('strong', className, value));
-    row.terminal.replaceChildren(
-      stat('己方均分', result.own.toFixed(1)),
-      stat('对手均分', result.opponent.toFixed(1)),
-      stat('平均分差', (result.margin >= 0 ? '+' : '') + result.margin.toFixed(1), 'margin'),
-      stat('模拟胜率', (result.winRate * 100).toFixed(1) + '%'),
-      stat('分差标准差', result.marginDeviation?.toFixed(1) ?? '—')
-    );
+    const values = result?.samples ? [
+      result.own.toFixed(1),
+      result.opponent.toFixed(1),
+      (result.margin >= 0 ? '+' : '') + result.margin.toFixed(1),
+      (result.winRate * 100).toFixed(1) + '%',
+      result.marginDeviation?.toFixed(1)
+    ] : [];
+    row.terminalValues.forEach((node, i) => { node.textContent = values[i] ?? '—'; });
   }
   orderRows();
 }
@@ -432,12 +434,9 @@ async function runAnalysis(mode, settings = {}) {
   let final = false;
   try {
     const response = await request('/api/' + mode, payload);
-    if (mode === 'compare') {
-      byId('sort').value = 'margin';
-      showComparison([], settings.samples);
-    } else {
-      showFrame({ iterations: 0, actions: [], status: 'running' });
-    }
+    if (mode === 'compare') byId('sort').value = 'margin';
+    else showFrame({ iterations: 0, actions: [], status: 'running' });
+    showComparison([], settings.samples);
     connected = true;
     updateControls();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -451,8 +450,8 @@ async function runAnalysis(mode, settings = {}) {
       for (const line of lines) {
         const frame = JSON.parse(line);
         final = frame.status !== 'running';
-        if (mode === 'compare') showComparison(frame.comparison, settings.samples);
-        else showFrame(frame);
+        if (mode === 'search') showFrame(frame);
+        showComparison(frame.comparison, settings.samples);
         setStatus(stopping && !final ? 'stopping' : frame.status);
         if (frame.error) notice(frame.error);
       }

@@ -3,14 +3,18 @@ using System.Diagnostics;
 namespace WhiteCastle.Web;
 
 sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Samples);
-sealed record TerminalResult(string Id, int Samples, double? Own, double? Opponent, double? Margin,
+sealed record TerminalResult(string Id, long Samples, double? Own, double? Opponent, double? Margin,
     double? WinRate, double? MarginDeviation);
 
-static class TerminalComparison
+sealed class TerminalComparison(CastleSearch search, string[] ids)
 {
+    readonly Totals[] actions = ids.Select(id => new Totals(new CastleMove(id))).ToArray();
+    readonly (int Own, int Opponent, bool Won)[] batch = new (int, int, bool)[ids.Length];
+    readonly Random seeds = new(Random.Shared.Next());
+
     sealed class Totals(CastleMove move)
     {
-        int samples, wins;
+        long samples, wins;
         long ownPoints, opponentPoints;
         double marginMean, squaredDifferences;
 
@@ -33,31 +37,34 @@ static class TerminalComparison
                 marginMean, (double)wins / samples, samples > 1 ? Math.Sqrt(squaredDifferences / (samples - 1)) : null);
     }
 
-    public static void Run(CastleSearch search, string[] ids, int samples, Action<TerminalResult[]> report,
-        CancellationToken cancellation)
+    public void Sample(CancellationToken cancellation)
     {
-        var actions = ids.Select(id => new Totals(new CastleMove(id))).ToArray();
-        var batch = new (int Own, int Opponent, bool Won)[actions.Length];
-        var seeds = new Random(Random.Shared.Next());
+        int seed = seeds.Next();
+        for (int i = 0; i < actions.Length; i++)
+            batch[i] = search.RolloutWeakDuel(actions[i].Move, seed, cancellation);
+
+        // Publish complete rounds so a stopped comparison keeps equal sample sizes.
+        for (int i = 0; i < actions.Length; i++) actions[i].Add(batch[i]);
+    }
+
+    public TerminalResult[] View() => actions.Select(action => action.View()).ToArray();
+
+    public void Run(int samples, Action<TerminalResult[]> report, CancellationToken cancellation)
+    {
         long nextReport = Stopwatch.GetTimestamp();
         try
         {
             for (int sample = 0; sample < samples; sample++)
             {
-                int seed = seeds.Next();
-                for (int i = 0; i < actions.Length; i++)
-                    batch[i] = search.RolloutWeakDuel(actions[i].Move, seed, cancellation);
-
-                // Publish complete rounds so a stopped comparison keeps equal sample sizes.
-                for (int i = 0; i < actions.Length; i++) actions[i].Add(batch[i]);
+                Sample(cancellation);
                 if (Stopwatch.GetTimestamp() < nextReport) continue;
-                report(actions.Select(action => action.View()).ToArray());
+                report(View());
                 nextReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
             }
         }
         finally
         {
-            report(actions.Select(action => action.View()).ToArray());
+            report(View());
         }
     }
 }
