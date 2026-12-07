@@ -62,6 +62,14 @@
             <h2>弱 AI 搜索</h2>
             <span class="search-status" id="search-status" role="status">待开始</span>
           </div>
+          <label class="opponent-strategy">
+            <span>对手策略</span>
+            <select id="opponent-strategy" disabled>
+              <option value="lower-rival-score">压低我方得分</option>
+              <option value="raise-own-score">提高对手自身得分</option>
+              <option value="normal" selected>正常（弱档）</option>
+            </select>
+          </label>
           <div class="search-controls">
             <button class="button start" id="start" disabled>开始搜索</button>
             <button class="button stop" id="stop" disabled>停止</button>

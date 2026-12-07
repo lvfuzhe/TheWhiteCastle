@@ -253,6 +253,7 @@ function updateControls() {
   byId('seed').disabled = held;
   byId('start').disabled = held || dirty || !position?.actions.length;
   byId('stop').disabled = !connected || stopping;
+  byId('opponent-strategy').disabled = held || !position;
   byId('samples').disabled = held || !position?.actions.length;
   byId('compare').disabled = held || dirty || ![...actionRows.values()].some(row => row.selected.checked);
   for (const row of actionRows.values()) {
@@ -353,6 +354,13 @@ function setStatus(state) {
   }[state];
 }
 
+function resetAnalysis() {
+  showFrame({ iterations: 0 });
+  showComparison([]);
+  byId('comparison-progress').textContent = comparisonHelp;
+  setStatus('idle');
+}
+
 function notice(message = '') {
   const node = byId('notice');
   node.textContent = message;
@@ -378,12 +386,10 @@ function showPosition(next) {
   const actor = next.phase === 'Finished' ? '' : ' · ' + seatNames[next.active] + '行动';
   byId('position-caption').textContent = stamp + phaseLabels[next.phase] + actor;
   byId('hand').value = next.hand;
-  byId('iterations').textContent = '0';
-  byId('comparison-progress').textContent = comparisonHelp;
-  setStatus('idle');
   showTable();
   renderEditor();
   renderActions();
+  resetAnalysis();
 }
 
 async function changePosition(path, payload) {
@@ -422,6 +428,10 @@ byId('tabs').addEventListener('click', event => {
   renderEditor();
 });
 byId('sort').addEventListener('change', orderRows);
+byId('opponent-strategy').addEventListener('change', () => {
+  notice();
+  resetAnalysis();
+});
 byId('start').addEventListener('click', () => runAnalysis('search'));
 byId('comparison').addEventListener('submit', event => {
   event.preventDefault();
@@ -433,7 +443,7 @@ async function runAnalysis(mode, settings = {}) {
   if (searchId || busy || dirty) return;
   analysisMode = mode;
   searchId = crypto.randomUUID();
-  const payload = { id: searchId, revision: position.revision, ...settings };
+  const payload = { id: searchId, revision: position.revision, opponentStrategy: byId('opponent-strategy').value, ...settings };
   notice();
   setStatus('running');
   updateControls();

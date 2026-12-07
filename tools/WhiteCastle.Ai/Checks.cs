@@ -30,6 +30,7 @@ static class Checks
         CheckTurnPlans();
         CheckActionMaskAndTrades();
         CheckAnalysisActions();
+        CheckAnalysisOpponentStrategies();
         CheckGameActions();
         CheckFinalDuelExchanges();
         CheckExchangeDeferral();
@@ -376,6 +377,59 @@ static class Checks
         var final = search.RolloutWeakDuel(new CastleMove("resources:0:0:1"), 42, CancellationToken.None);
         Require(final.Own >= 0 && final.Opponent >= 0, "Grouped rewards must work in terminal simulations.");
         Console.WriteLine("PASS analysis actions: single-resource or exact-coin overflow exchanges, exact payment exchanges and equivalent resource allocations.");
+    }
+
+    static void CheckAnalysisOpponentStrategies()
+    {
+        var preset = Program.Current("weak-2p");
+        var game = Rules.NewGame(2,1);
+        var opening = new Random(1);
+        while (game.State.phase != Phase.Playing || game.State.round != 3 || game.State.turn != 3)
+        {
+            var choices = game.Choices().Where(choice => !choice.id.StartsWith("trade:",StringComparison.Ordinal)).ToArray();
+            game.Apply(choices[opening.Next(choices.Length)].id);
+        }
+        var first = new CastleMove("place:25:0");
+        var standard = CastleSearch.ForAnalysis(preset,DuelOpponentGoal.Normal);
+        var lower = CastleSearch.ForAnalysis(preset,DuelOpponentGoal.LowerRivalScore);
+        var raise = CastleSearch.ForAnalysis(preset,DuelOpponentGoal.RaiseOwnScore);
+        var baseline = new CastleSearch(preset,2,mergePositions:true,simplifyActions:true);
+        foreach (var search in new[] { standard, lower, raise, baseline }) search.Capture(game.State);
+        Require(standard.RolloutWeakDuel(first,42,default) == baseline.RolloutWeakDuel(first,42,default),
+            "The normal analysis opponent must preserve the existing weak rollout.");
+        var denial = lower.RolloutWeakDuel(first,42,default);
+        var gain = raise.RolloutWeakDuel(first,42,default);
+        Require(denial.Own < gain.Own && gain.Opponent > denial.Opponent,
+            "On the same late-game board and seed the two opponents must favor different continuations.");
+
+        var snapshot = new CastleSimulation(2,preset,true);
+        snapshot.State.CopyFrom(game.State);
+        int root = snapshot.PlayerToMove, opponent = 1-root;
+        foreach (var goal in new[] { DuelOpponentGoal.LowerRivalScore,DuelOpponentGoal.RaiseOwnScore })
+        {
+            var policy = new CastleAnalysisOpponent(goal,preset,true);
+            policy.Capture(snapshot);
+            var simulation = new CastleSimulation(2,preset,true,analysisOpponent:policy);
+            simulation.CopyFrom(snapshot);
+            simulation.State.phase = Phase.Finished;
+            var utilities = new double[2];
+            simulation.Evaluate(utilities);
+            double firstUtility = utilities[opponent];
+            int target = goal == DuelOpponentGoal.LowerRivalScore ? root : opponent;
+            simulation.State.players[1-target].resources[(int)Resource.Point] += 5;
+            simulation.Evaluate(utilities);
+            Require(utilities[opponent] == firstUtility,"The other seat's score cannot change the selected opponent goal.");
+            simulation.State.players[target].resources[(int)Resource.Point] += 5;
+            simulation.Evaluate(utilities);
+            Require(goal == DuelOpponentGoal.LowerRivalScore ? utilities[opponent] < firstUtility : utilities[opponent] > firstUtility,
+                "The opponent's tree utility must follow the selected target score.");
+            double actual = utilities[root];
+            var ordinary = new CastleSimulation(2,preset,true);
+            ordinary.CopyFrom(simulation);
+            ordinary.Evaluate(utilities);
+            Require(utilities[root] == actual,"The root player must keep the ordinary weak search objective.");
+        }
+        Console.WriteLine("PASS analysis opponent strategies: matching normal play, distinct rollouts and independent tree utilities.");
     }
 
     static void CheckGameActions()

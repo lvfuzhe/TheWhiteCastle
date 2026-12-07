@@ -338,51 +338,62 @@ namespace WhiteCastle
             }
         }
 
-        public void Evaluate(double[] utilities)
+        internal double EstimatedScore(int seat) => Points(PositionEstimate(seat));
+
+        internal double NextPlacementOutlook(int seat) => RemainingInRound(seat) <= 0 ? 0 :
+            PublicSupply(S.players[seat],null,null,out int cost) - .5*cost;
+
+        double Points(double estimate) => S.phase == Phase.Finished ? estimate : estimate/preset.ForRound(S.round).score;
+
+        double PositionEstimate(int seat)
         {
+            rules.ScorePlayer(seat,scratch);
+            if (S.phase == Phase.Finished) return scratch.total;
             var weights = preset.ForRound(S.round);
+            int count = S.players.Length;
+            var p = S.players[seat];
+            int coins = p.Get(Resource.Coin);
+            double turns = 3*(4-S.round) - (S.phase == Phase.Draft ? 0 : S.turn/(double)count);
+            int ownTurns = weights.inventoryUse > 0 || weights.lanternGrowth > 0 ? RemainingPlacements(seat) : 0;
+            double resources = 0;
+            for (int i = 0; i <= (int)Resource.Seal; i++)
+            {
+                resources += Math.Min(p.resources[i], i == 3 ? 9 : 6)*Unit(p,(Resource)i);
+                if (weights.inventoryUse > 0 && i <= (int)Resource.Pearl)
+                {
+                    var resource = (Resource)i;
+                    int useful = SpendableStock(p,resource,ownTurns);
+                    int stock = Math.Min(6,p.resources[i]);
+                    resources -= weights.inventoryUse*Math.Max(0,stock-useful)*Unit(p,resource);
+                }
+            }
+            var pending = seat == S.active && S.tasks.Count > 0 ? S.tasks[0] : null;
+            int reserve = Math.Max(0, p.Get(Resource.Seal) - PendingSealOverflow(p, pending));
+            resources += weights.sealRetention * reserve;
+            double lantern = Lantern(p);
+            double estimate = weights.score*(scratch.total-scratch.influence) + weights.warrior*scratch.warrior +
+                weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
+                turns*(.20*lantern + (1-weights.gardenIncome)*.28*Count(p.gardeners) +
+                .14*Count(p.courtiers))) -
+                weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
+            if (weights.heron > 0) estimate += weights.heron*HeronPosition(seat);
+            if (weights.lanternGrowth > 0)
+                estimate += weights.opportunity*weights.lanternGrowth*(ownTurns*.45-turns*.20)*lantern;
+            if (weights.gardenIncome > 0) estimate += weights.gardenIncome*GardenOutlook(p,seat);
+            if (weights.forecast > 0) estimate += weights.forecast*ForecastSupply(p);
+            if (weights.opponentSupply > 0) estimate += weights.opponentSupply*.2*PublicSupply(p,null,null,out _);
+            estimate -= weights.opponentCost*.25*Risk(p,coins,false);
+            if (pending != null)
+                estimate += .28*Math.Max(0,Reward(pending,p));
+            return estimate;
+        }
+
+        public double Evaluate(double[] utilities, int scoreSeat = 0)
+        {
             int count = S.players.Length;
             bool finished = S.phase == Phase.Finished;
             for (int seat = 0; seat < count; seat++)
-            {
-                rules.ScorePlayer(seat,scratch);
-                position[seat] = scratch.total;
-                if (finished) continue;
-                var p = S.players[seat];
-                int coins = p.Get(Resource.Coin);
-                double turns = 3*(4-S.round) - (S.phase == Phase.Draft ? 0 : S.turn/(double)count);
-                int ownTurns = weights.inventoryUse > 0 || weights.lanternGrowth > 0 ? RemainingPlacements(seat) : 0;
-                double resources = 0;
-                for (int i = 0; i <= (int)Resource.Seal; i++)
-                {
-                    resources += Math.Min(p.resources[i], i == 3 ? 9 : 6)*Unit(p,(Resource)i);
-                    if (weights.inventoryUse > 0 && i <= (int)Resource.Pearl)
-                    {
-                        var resource = (Resource)i;
-                        int useful = SpendableStock(p,resource,ownTurns);
-                        int stock = Math.Min(6,p.resources[i]);
-                        resources -= weights.inventoryUse*Math.Max(0,stock-useful)*Unit(p,resource);
-                    }
-                }
-                var pending = seat == S.active && S.tasks.Count > 0 ? S.tasks[0] : null;
-                int reserve = Math.Max(0, p.Get(Resource.Seal) - PendingSealOverflow(p, pending));
-                resources += weights.sealRetention * reserve;
-                double lantern = Lantern(p);
-                position[seat] = weights.score*(scratch.total-scratch.influence) + weights.warrior*scratch.warrior +
-                    weights.opportunity*(Math.Min(1,turns/3)*resources*.65 +
-                    turns*(.20*lantern + (1-weights.gardenIncome)*.28*Count(p.gardeners) +
-                    .14*Count(p.courtiers))) -
-                    weights.nextMoveRisk*Risk(p,coins,false) - weights.nextRoundRisk*Risk(p,coins,true);
-                if (weights.heron > 0) position[seat] += weights.heron*HeronPosition(seat);
-                if (weights.lanternGrowth > 0)
-                    position[seat] += weights.opportunity*weights.lanternGrowth*(ownTurns*.45-turns*.20)*lantern;
-                if (weights.gardenIncome > 0) position[seat] += weights.gardenIncome*GardenOutlook(p,seat);
-                if (weights.forecast > 0) position[seat] += weights.forecast*ForecastSupply(p);
-                if (weights.opponentSupply > 0) position[seat] += weights.opponentSupply*.2*PublicSupply(p,null,null,out _);
-                position[seat] -= weights.opponentCost*.25*Risk(p,coins,false);
-                if (pending != null)
-                    position[seat] += .28*Math.Max(0,Reward(pending,p));
-            }
+                position[seat] = PositionEstimate(seat);
             int winner = -1;
             if (finished)
             {
@@ -403,6 +414,7 @@ namespace WhiteCastle
                 double margin = position[seat] - leader;
                 utilities[seat] = finished ? HybridUtility(seat == winner ? 1 : -1, margin) : WinUtility(margin);
             }
+            return Points(position[scoreSeat]);
         }
 
         // Incomplete simulations use the estimated position margin.
