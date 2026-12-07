@@ -1,10 +1,11 @@
+import { artUrl, diceAsset, element, picture, seatNames } from './ui.js';
+import { renderTable } from './table.js';
+
 const byId = id => document.getElementById(id);
 const fields = byId('editor-fields');
 const editor = byId('editor-content');
 const actions = byId('actions');
 const phaseLabels = { Draft: '开局选牌', Playing: '放骰 / 行动', RoundEnd: '轮末结算', Finished: '终局' };
-const seatNames = ['玩家 1', '玩家 2'];
-const colorFiles = ['red', 'black', 'white'];
 const formatter = new Intl.NumberFormat('zh-CN');
 
 let catalog, position, edits;
@@ -13,13 +14,6 @@ let actionRows = new Map();
 let analysisMode = 'search';
 const comparisonHelp = '开始搜索会自动估算均分，也可勾选动作单独比较。';
 const terminalLabels = ['己方终局均分', '对手终局均分', '平均分差', '模拟胜率', '分差标准差'];
-
-function element(tag, className, ...content) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  node.append(...content);
-  return node;
-}
 
 function option(value, label = String(value)) {
   return [value, label];
@@ -56,18 +50,6 @@ function labelled(label, input) {
   return element('label', '', element('span', '', label), input);
 }
 
-function picture(asset, className = '') {
-  const node = element('img', className);
-  node.alt = '';
-  node.loading = 'lazy';
-  if (asset) node.src = artUrl(asset);
-  return node;
-}
-
-function artUrl(asset) {
-  return '/art/' + asset.replace(/^Bga\//, '') + '.png';
-}
-
 function card(label, list, value, update) {
   const artwork = picture(list.find(item => item.id === value)?.asset, 'card-art');
   const input = select(label, list.map(item => option(item.id, '#' + item.id + ' · ' + item.label)), value, id => {
@@ -95,6 +77,25 @@ function renderEditor() {
   for (const button of byId('tabs').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
   }
+}
+
+function showTable() {
+  renderTable(byId('tabletop'), catalog, position, edits, focusEditor);
+}
+
+function focusEditor(targetTab, label) {
+  if (tab !== targetTab) {
+    tab = targetTab;
+    renderEditor();
+  }
+  byId('position-editor').open = true;
+  const input = [...editor.querySelectorAll('select, input')].find(node => node.getAttribute('aria-label') === label);
+  if (input) {
+    const group = input.closest('details');
+    if (group) group.open = true;
+  }
+  if (input && !input.matches(':disabled')) input.focus();
+  else (input?.closest('.editor-section') ?? byId('position-editor')).scrollIntoView({ block: 'nearest' });
 }
 
 function renderBoard() {
@@ -179,10 +180,6 @@ function renderBoard() {
   ];
 }
 
-function diceAsset(color, value) {
-  return 'Bga/components/base/dice/' + colorFiles[color] + '-' + value;
-}
-
 function renderPlayer(seat) {
   const p = edits.players[seat];
   const resources = p.resources.map((value, i) => {
@@ -242,6 +239,7 @@ function renderPlayer(seat) {
 
 function markDirty() {
   dirty = true;
+  showTable();
   updateControls();
 }
 
@@ -249,6 +247,7 @@ function updateControls() {
   const held = busy || Boolean(searchId);
   fields.disabled = held || !position?.editable;
   byId('apply').disabled = held || !position?.editable || !dirty;
+  byId('edit-status').hidden = !dirty;
   byId('generate').disabled = held;
   byId('hand').disabled = held;
   byId('seed').disabled = held;
@@ -382,6 +381,7 @@ function showPosition(next) {
   byId('iterations').textContent = '0';
   byId('comparison-progress').textContent = comparisonHelp;
   setStatus('idle');
+  showTable();
   renderEditor();
   renderActions();
 }
@@ -407,6 +407,12 @@ byId('setup').addEventListener('submit', event => {
   changePosition('/api/setup', { seed: byId('seed').valueAsNumber, hand: Number(byId('hand').value) });
 });
 byId('editor-form').addEventListener('submit', event => event.preventDefault());
+byId('board-zoom').addEventListener('click', event => {
+  const button = event.currentTarget;
+  const expanded = button.getAttribute('aria-pressed') === 'true';
+  button.setAttribute('aria-pressed', String(!expanded));
+  button.textContent = expanded ? '放大版图' : '查看全图';
+});
 byId('apply').addEventListener('click', () => {
   if (byId('editor-form').reportValidity()) changePosition('/api/position', edits);
 });

@@ -8,8 +8,9 @@ sealed record PlayerEdit(int[] Resources, int ActionCard, int StartingResource, 
     int[] Courtiers, int[] Gardeners, int[] Warriors);
 sealed record PositionEdits(int Revision, BoardEdit Board, PlayerEdit[] Players, int HeronLeader);
 sealed record ActionView(string Id, string Label, string Asset);
+sealed record TableView(int[] BridgeBeforePlacement, int[] WellDice, int[] DaimyoCourtiers, int Stewards, int Diplomats);
 sealed record PositionView(int Revision, string Phase, int Round, int Hand, int Active, bool Editable, bool FirstEditable,
-    string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, ActionView[] Actions);
+    string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, TableView Table, ActionView[] Actions);
 
 static class PositionEditor
 {
@@ -31,7 +32,7 @@ static class PositionEditor
         return new Rules(rules.State, resume:false, simplifyActions:true);
     }
 
-    public static PositionView View(Rules rules, int revision)
+    public static PositionView View(Rules rules, int revision, int[] bridgeBeforePlacement)
     {
         var s = rules.State.Copy();
         var dice = s.bridge.Select(die => new DieEdit(die.id, die.color, die.value, -1))
@@ -41,8 +42,10 @@ static class PositionEditor
             dice, s.rightBridgeMask, s.draftResources, s.draftActions, s.DaimyoFavorCourtiers());
         var players = s.players.Select(p => new PlayerEdit(p.resources, p.actionCard, p.startingResource,
             p.lanternCards.ToArray(), p.courtiers, p.gardeners, p.warriors)).ToArray();
+        var table = new TableView(bridgeBeforePlacement, s.spaces[7].dice.Select(die => die.id).ToArray(),
+            s.DaimyoCourtiers().ToArray(), s.stewardDeck.Count, s.diplomatDeck.Count);
         return new PositionView(revision, s.phase.ToString(), s.round, Hand(s), s.active, Editable(s), FirstEditable(s),
-            s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1,
+            s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1, table,
             rules.Choices().Select(choice => new ActionView(choice.id, choice.label, choice.asset)).ToArray());
     }
 
@@ -50,12 +53,13 @@ static class PositionEditor
     {
         resources = Enumerable.Range(0, 7).Select(id => Catalog.ResourceName((Resource)id)),
         colors = Catalog.ColorNames,
+        playerColors = Catalog.PlayerColors.Take(2),
         spaces = Initial.spaces.Select(space => space.name),
         stewards = Stewards,
         diplomats = Diplomats,
         cards = Actions.Select(id => new
         {
-            id, asset = Catalog.Cards[id].Asset,
+            id, asset = Catalog.Cards[id].Asset, family = Catalog.Cards[id].family,
             label = string.Join(" / ", Catalog.Cards[id].rows.Select(Catalog.Describe))
         }),
         gardens = Enumerable.Range(1, 10).Select(id => new { id, asset = Catalog.GardenAsset(id), label = Catalog.Describe(Catalog.Garden(id)) }),

@@ -21,6 +21,9 @@ foreach (string folder in new[] { "cards", "components" })
         FileProvider = new PhysicalFileProvider(Path.Combine(assets, folder, "base")),
         RequestPath = "/art/" + folder + "/base"
     });
+var boardArt = Path.Combine(assets, "original", "img");
+app.MapGet("/art/board/main.jpg", () => Results.File(Path.Combine(boardArt, "twc-main-board.jpg"), "image/jpeg"));
+app.MapGet("/art/board/round.png", () => Results.File(Path.Combine(boardArt, "twc-round-marker.png"), "image/png"));
 
 app.MapGet("/api/catalog", () => PositionEditor.CatalogView());
 app.MapGet("/api/position", (AnalysisWorkspace workspace) => workspace.View());

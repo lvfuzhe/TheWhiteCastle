@@ -14,12 +14,13 @@ sealed class AnalysisWorkspace(AiPreset preset)
     readonly object gate = new();
     Rules rules = PositionEditor.Generate(42, 1);
     int revision;
+    int[] bridgeBeforePlacement;
     Guid searchId;
     CancellationTokenSource searchCancellation;
 
     public PositionView View()
     {
-        lock (gate) return PositionEditor.View(rules, revision);
+        lock (gate) return PositionEditor.View(rules, revision, bridgeBeforePlacement);
     }
 
     public PositionView Setup(SetupRequest request)
@@ -28,7 +29,8 @@ sealed class AnalysisWorkspace(AiPreset preset)
         {
             RequireIdle();
             rules = PositionEditor.Generate(request.Seed, request.Hand);
-            return PositionEditor.View(rules, ++revision);
+            bridgeBeforePlacement = null;
+            return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
         }
     }
 
@@ -38,7 +40,8 @@ sealed class AnalysisWorkspace(AiPreset preset)
         {
             RequireIdle(edits.Revision);
             rules = PositionEditor.Apply(rules, edits);
-            return PositionEditor.View(rules, ++revision);
+            bridgeBeforePlacement = null;
+            return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
         }
     }
 
@@ -47,8 +50,12 @@ sealed class AnalysisWorkspace(AiPreset preset)
         lock (gate)
         {
             RequireIdle(request.Revision);
+            var previousBridge = rules.State.phase == Phase.Playing && !rules.State.placed
+                ? rules.State.bridge.Select(die => die.id).ToArray() : null;
             rules.Apply(request.Id);
-            return PositionEditor.View(rules, ++revision);
+            if (rules.State.phase != Phase.Playing || !rules.State.placed) bridgeBeforePlacement = null;
+            else if (previousBridge != null) bridgeBeforePlacement = previousBridge;
+            return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
         }
     }
 
