@@ -59,7 +59,7 @@ namespace WhiteCastle
             root.Position.State.CopyFrom(state);
             int count=root.Position.WriteMoves(draftMoves,pruneRewards:false);
             var choices=draftMoves.Take(count).Where(move=>move.Is("draft")).ToArray();
-            int placementWidth=includeFirstHand ? preset.DuelOpeningWidth(1) : SearchWidth;
+            int placementWidth=preset.DuelOpeningWidth(1);
             int rootWidth=includeFirstHand && choices.Length==0 ? placementWidth : SearchWidth;
             if (choices.Length==0) choices=new[]{default(CastleMove)};
             var options=new List<(State Position,CastleMove[] Prefix,CastleDuelTurn.Placement Placement,double Rank,bool First)>(20);

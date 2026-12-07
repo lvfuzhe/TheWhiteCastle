@@ -177,7 +177,8 @@ static class Checks
         var plan=new List<CastleMove>();
         int firstChooser=game.State.active;
         engine.Capture(game.State);
-        Require(engine.DuelTime(null,false)==30000,"The first draft has an incorrect decision budget.");
+        Require(engine.DuelTime(null,false)==300000 && engine.DuelTime(3000,false)==3000,
+            "The first draft must use the full duel budget and honor explicit limits.");
         engine.PlanTurn(75,plan,milliseconds:3000);
         Require(engine.EndgameAlgorithm=="duel-draft" && engine.CompletedIterations==0 && engine.EndgameDepth==12 &&
             engine.DuelStats.PriorCandidates==3 && engine.DuelStats.PriorScoredRoots==3 &&

@@ -250,8 +250,7 @@ namespace WhiteCastle
             if (unlimited) return 0;
             var state=snapshot.State;
             int limit=UsesMidgameSearch(state) ? preset.duelMidgameMilliseconds : preset.duelSearchMilliseconds;
-            if (state.phase==Phase.Draft && !FinalDraftChoice(state)) limit=preset.MillisecondsFor(state.round);
-            else if (state.phase==Phase.RoundEnd && preset.duelRoundEndMilliseconds>0)
+            if (state.phase==Phase.RoundEnd && preset.duelRoundEndMilliseconds>0)
                 limit=preset.duelRoundEndMilliseconds;
             return Math.Min(milliseconds ?? limit,limit);
         }
