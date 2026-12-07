@@ -61,4 +61,4 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 | `assets/Editor/WhiteCastleProject.cs` | 场景、导入设置、原生验证与构建 |
 | `tests/WhiteCastle.Rules.Tests/` | .NET 8 回归测试与 240 局完整模拟 |
 
-对局存档位于 `Application.persistentDataPath/WhiteCastleMatches`。AI 席位、调参命令和历史工程文档入口见 [AI 搜索与评测](docs/AI.md)。
+对局存档位于 `Application.persistentDataPath/WhiteCastleMatches`。各档的搜索、模型与估值配置见 [AI 策略与参数](docs/AI.md)。
