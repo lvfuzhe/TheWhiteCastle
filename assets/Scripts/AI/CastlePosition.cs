@@ -30,7 +30,7 @@ namespace WhiteCastle
 
         internal CastlePosition Read(State state, bool includeHidden) => Read(state,includeHidden,-1);
 
-        internal CastlePosition ReadPublicDuel(State state) => Read(state,false,-1,includeCardPools:true);
+        internal CastlePosition ReadPublic(State state) => Read(state,false,-1,includeCardPools:true);
 
         internal CastlePosition ReadFinalReplyBoard(State state, int responder) => ReadReplyBoard(state,responder,replay:false);
 

@@ -3,8 +3,6 @@
   "id": "weak-2p",
   "iterations": 12000,
   "milliseconds": 160,
-  "publicDuelSearch": true,
-  "publicDuelPolicy": true,
   "treeDepth": 36,
   "rolloutSteps": 16,
   "exploration": 0.78,
@@ -19,7 +17,7 @@
       "nextRoundRisk": 0.38,
       "opponentSupply": 0.26,
       "opponentCost": 0.34,
-      "forecast": 0,
+      "forecast": 0.5,
       "warrior": 0.24,
       "sealRetention": 0.85,
       "actionChain": 0.72,
@@ -29,7 +27,7 @@
       "inventoryUse": 0.9,
       "lanternGrowth": 0.85,
       "chainPaymentPenalty": 4,
-      "heron": 1
+      "heron": 1.15
     },
     {
       "score": 1,
@@ -39,7 +37,7 @@
       "nextRoundRisk": 0.3,
       "opponentSupply": 0.34,
       "opponentCost": 0.38,
-      "forecast": 0,
+      "forecast": 0.45,
       "warrior": 0.48,
       "sealRetention": 0.65,
       "actionChain": 0.65,
@@ -49,7 +47,7 @@
       "inventoryUse": 1,
       "lanternGrowth": 0.65,
       "chainPaymentPenalty": 4,
-      "heron": 1
+      "heron": 1.05
     },
     {
       "score": 1.25,
@@ -59,9 +57,9 @@
       "nextRoundRisk": 0,
       "opponentSupply": 0.42,
       "opponentCost": 0.32,
-      "forecast": 0,
+      "forecast": 0.24,
       "warrior": 0.8,
-      "sealRetention": 0.40,
+      "sealRetention": 0.4,
       "actionChain": 0.65,
       "gardenIncome": 0,
       "opponentPlacement": 0,
@@ -69,7 +67,7 @@
       "inventoryUse": 1,
       "lanternGrowth": 0.15,
       "chainPaymentPenalty": 4,
-      "heron": 1
+      "heron": 0.8
     }
   ]
 }

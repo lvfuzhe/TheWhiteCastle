@@ -23,6 +23,7 @@ static class Checks
     {
         CheckCore();
         CheckPublicDuelSearch();
+        CheckHeuristicModes();
         CheckHybridReward();
         CheckStatistics();
         CheckMixedRewardTuning();
@@ -62,21 +63,17 @@ static class Checks
             int[] openingSchedule=live.State.upcomingDice.ToArray();
             uint openingRandom=live.State.random;
             Require(openingSchedule.Length==dicePerRound*2,"Both future rounds must be fixed at setup.");
-            var deterministicReplay=weak.Copy();
-            deterministicReplay.publicDuelSearch=false;
-            deterministicReplay.publicDuelPolicy=false;
-            deterministicReplay.publicDuelValue=null;
-            var sample=new CastleSimulation(count,deterministicReplay);
+            var replay=Rules.ForSimulation(count);
+            var sample=new CastleSimulation(count,weak);
             var full=new CastleSimulation(count,strong);
             var moves=new CastleMove[512];
             var chooser=new Random(173+count);
-            var reshuffle=new Random(120+count);
             bool exercisedChance=false;
             while(live.State.phase!=Phase.Finished)
             {
                 var root=live.State.Copy();
                 string before=Encode(root);
-                sample.State.CopyFrom(root); full.State.CopyFrom(root);
+                replay.State.CopyFrom(root); full.State.CopyFrom(root);
                 int written=full.WriteMoves(moves);
                 var legal = live.Choices().Select(choice=>choice.id).ToHashSet();
                 Require(written>0 && moves.Take(written).All(move=>legal.Contains(move.Id)),
@@ -94,28 +91,25 @@ static class Checks
                 }
                 full.Apply(chosen);
                 EqualPosition(live.State,full.State);
-                if (count==2)
-                {
-                    var publicState=live.State.Copy();
-                    Rules.ReconstructDuelCardPools(publicState);
-                    Require(publicState.stewardDeck.SequenceEqual(live.State.stewardDeck.Order()) &&
-                        publicState.diplomatDeck.SequenceEqual(live.State.diplomatDeck.Order()),
-                        "The public record could not reconstruct the unrevealed card pool.");
-                }
-                sample.Apply(chosen);
-                if(sample.IsChance)
+                var publicState=live.State.Copy();
+                Rules.ReconstructPublicCardPools(publicState);
+                Require(publicState.stewardDeck.SequenceEqual(live.State.stewardDeck.Order()) &&
+                    publicState.diplomatDeck.SequenceEqual(live.State.diplomatDeck.Order()),
+                    "The public record could not reconstruct the unrevealed card pool.");
+                replay.ApplySimulation(chosen.Id,stopAtChance:true);
+                if(replay.PendingChance)
                 {
                     exercisedChance=true;
-                    if(sample.State.tasks.Count==0) rolls++;
+                    if(replay.State.tasks.Count==0) rolls++;
                     else draws++;
-                    while(sample.IsChance) sample.ResolveChance(reshuffle);
-                    sample.State.CopyFrom(root);
-                    Require(sample.State.random==root.random && sample.State.upcomingDice.SequenceEqual(root.upcomingDice),
+                    while(replay.PendingChance) replay.ResolveSimulationChance();
+                    replay.State.CopyFrom(root);
+                    Require(replay.State.random==root.random && replay.State.upcomingDice.SequenceEqual(root.upcomingDice),
                         "Hidden dice or RNG cursor was not restored.");
-                    sample.Apply(chosen);
-                    while(sample.IsChance) sample.ResolveChance(reshuffle);
+                    replay.ApplySimulation(chosen.Id,stopAtChance:true);
+                    while(replay.PendingChance) replay.ResolveSimulationChance();
                 }
-                EqualPosition(live.State,sample.State);
+                EqualPosition(live.State,replay.State);
                 Require(before==Encode(root),"A simulation modified the root snapshot.");
                 if(root.tasks.Count>0 && root.round>=2) benchmark=root;
                 if(++movesChecked>4000) throw new InvalidOperationException("Rules parity match did not finish.");
@@ -553,6 +547,9 @@ static class Checks
     static void CheckPublicDuelSearch()
     {
         var preset=Program.Current("weak-2p");
+        preset.publicDuelSearch=true;
+        preset.publicDuelPolicy=true;
+        Program.ConfigureDuelModels(preset);
         var game=Rules.NewGame(2,6157);
         while (game.State.phase==Phase.Draft) game.Apply(game.Choices()[0].id);
         var changed=game.State.Copy();
@@ -642,6 +639,53 @@ static class Checks
         Require(coin.TryFindMove(new CoinTree(),256,517,out int action) && action==1 && coin.ChanceOutcomes==2,
             "The MCTS tree did not learn separate continuations after the chance outcome.");
         Console.WriteLine("PASS public duel search (public policy, hidden-state invariance, weighted refill, reveal-safe plan, and chance tree).");
+    }
+
+    static void CheckHeuristicModes()
+    {
+        var reference=Program.Current("strong-2p");
+        foreach (var id in new[]{"weak-2p","weak-multi","strong-multi"})
+            Require(JsonSerializer.Serialize(Program.Current(id).rounds,Program.Json)==
+                JsonSerializer.Serialize(reference.rounds,Program.Json),id+" did not share every evaluation weight.");
+
+        var plan=new List<CastleMove>();
+        foreach (int count in new[]{2,3,4})
+        {
+            var game=Rules.NewGame(count,6157);
+            while (game.State.phase==Phase.Draft) game.Apply(game.Choices()[0].id);
+            var state=game.State.Copy();
+            state.placed=true;
+            var player=state.players[state.active];
+            player.courtiers[0]=0;
+            player.resources[(int)Resource.Pearl]=2;
+            state.tasks.Add(Catalog.Do("climb"));
+
+            var weak=Program.Current(AiPreset.Key(SeatControl.Weak,count));
+            var engine=new CastleSearch(weak,count);
+            var publicOnly=state.Copy();
+            publicOnly.stewardDeck.Clear();
+            publicOnly.diplomatDeck.Clear();
+            publicOnly.upcomingDice.Clear();
+            publicOnly.random=8675309;
+            engine.Capture(state);
+            engine.PlanTurn(907,plan,iterations:96,milliseconds:0);
+            Require(engine.EndgameAlgorithm=="heuristic-ismcts" && engine.ChanceOutcomes>0 &&
+                engine.CompletedIterations==96 && weak.DuelPolicy==null && weak.publicDuelValue==null,
+                "Weak AI did not search through card reveals with only heuristic guidance.");
+            var expected=plan.ToArray();
+            engine.Capture(publicOnly);
+            engine.PlanTurn(907,plan,iterations:96,milliseconds:0);
+            Require(plan.SequenceEqual(expected),"Weak ISMCTS read an unrevealed schedule or deck.");
+            if (count==2) continue;
+
+            var strong=new CastleSearch(Program.Current("strong-multi"),count);
+            strong.Capture(state);
+            strong.PlanTurn(907,plan,iterations:96,milliseconds:0);
+            Require(strong.EndgameAlgorithm=="heuristic-mcts" && strong.ChanceOutcomes==0 &&
+                strong.CompletedIterations==96,
+                "Strong multiplayer AI did not use deterministic heuristic MCTS.");
+        }
+        Console.WriteLine("PASS shared weights and heuristic searches: two-, three- and four-player observation and chance routing.");
     }
 
     static void CheckDuelTerminalPrior(AiPreset preset,State state,List<CastleMove> plan,DuelSearchStats stats)
@@ -2443,8 +2487,8 @@ static class Checks
                     if (control==SeatControl.Weak && game.State.round==State.RoundCount && game.State.phase==Phase.Playing &&
                         game.State.turn>=3*count-2 && !game.State.placed && game.State.tasks.Count==0)
                     {
-                        Require(count==2 ? search.EndgameAlgorithm is "public-mcts" or "public-expectiminimax" :
-                            search.CompletedIterations>0 && search.EndgameAlgorithm==null && search.EndgameNodes==0,
+                        Require(search.CompletedIterations>0 && search.EndgameAlgorithm=="heuristic-ismcts" &&
+                            search.EndgameNodes==0,
                             "Weak AI did not use its public search for the final placement.");
                         weakFinalSearches++;
                     }

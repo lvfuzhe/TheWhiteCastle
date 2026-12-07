@@ -145,12 +145,10 @@ static class Tuning
             var nextMove=Around(nameof(w.nextMoveRisk),w.nextMoveRisk,.35,0,round:round);
             groups.Add($"round-{round}/risk",round == State.RoundCount ? new[]{nextMove} : new[] {
                 nextMove, Around(nameof(w.nextRoundRisk),w.nextRoundRisk,.30,0,round:round) });
-            if (preset.Omniscient)
-                groups.Add($"round-{round}/forecast",new[] { Around(nameof(w.forecast),w.forecast,.50,0,round:round) });
-            if (preset.Duel)
-                groups.Add($"round-{round}/opponent",new[] {
-                    Around(nameof(w.opponentSupply),w.opponentSupply,.35,0,round:round),
-                    Around(nameof(w.opponentCost),w.opponentCost,.35,0,round:round) });
+            groups.Add($"round-{round}/forecast",new[] { Around(nameof(w.forecast),w.forecast,.50,0,round:round) });
+            groups.Add($"round-{round}/opponent",new[] {
+                Around(nameof(w.opponentSupply),w.opponentSupply,.35,0,round:round),
+                Around(nameof(w.opponentCost),w.opponentCost,.35,0,round:round) });
         }
         if (gameRound==0)
             groups.Add("search",new[] { Around(nameof(preset.exploration),preset.exploration,.45,.05),

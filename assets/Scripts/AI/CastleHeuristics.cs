@@ -62,10 +62,14 @@ namespace WhiteCastle
                 risk = exposure * Risk(p, p.Get(Resource.Coin)+coins, false);
                 futureRisk = Risk(p, p.Get(Resource.Coin)+coins, true);
                 opportunity = coins > 0 && p.Get(Resource.Coin) < 5 ? .35*coins : 0;
-                if (preset.Duel && assessOpponent)
+                if (assessOpponent && (weights.opponentSupply > 0 || weights.opponentCost > 0))
                 {
                     if (weights.opponentPlacement < 1)
-                        opponent = (1-weights.opponentPlacement)*OpponentValue(die, space, weights);
+                    {
+                        int next = S.order[(Array.IndexOf(S.order,S.active)+1)%S.players.Length];
+                        if (preset.Duel || RemainingInRound(next) > 0)
+                            opponent = (1-weights.opponentPlacement)*OpponentValue(S.players[next],die,space,weights);
+                    }
                     if (weights.opponentPlacement > 0)
                         opponent += weights.opponentPlacement*OpponentPlacementValue(die, space, weights);
                 }
@@ -99,7 +103,7 @@ namespace WhiteCastle
                     opportunity = weights.deployment == 0 ? original :
                         original + weights.deployment*(BestLightRow(card,p) - original);
                 }
-                if (preset.Omniscient && b != 6) forecast = RefillValue(p,b-1);
+                if (weights.forecast > 0 && b != 6) forecast = RefillValue(p,b-1);
                 if (weights.lanternGrowth > 0 && b < 6 && CanReplaceCard(b))
                     development += weights.lanternGrowth*LanternGrowth(p, RemainingPlacements(S.active));
             }
@@ -328,10 +332,9 @@ namespace WhiteCastle
                 if (weights.lanternGrowth > 0)
                     position[seat] += weights.opportunity*weights.lanternGrowth*(ownTurns*.45-turns*.20)*lantern;
                 if (weights.gardenIncome > 0) position[seat] += weights.gardenIncome*GardenOutlook(p,seat);
-                if (preset.Omniscient) position[seat] += weights.forecast*KnownSupply(p);
-                if (preset.Duel)
-                    position[seat] += weights.opponentSupply*.2*PublicSupply(p, -1, -1) -
-                        weights.opponentCost*.25*Risk(p,coins,false);
+                if (weights.forecast > 0) position[seat] += weights.forecast*ForecastSupply(p);
+                if (weights.opponentSupply > 0) position[seat] += weights.opponentSupply*.2*PublicSupply(p,null,null,out _);
+                position[seat] -= weights.opponentCost*.25*Risk(p,coins,false);
                 if (pending != null)
                     position[seat] += .28*Math.Max(0,Reward(pending,p));
             }
@@ -373,18 +376,15 @@ namespace WhiteCastle
             return liquidity + overflow;
         }
 
-        double OpponentValue(Die removed, Space occupied, AiRoundWeights weights)
+        double OpponentValue(Player opponent, Die removed, Space occupied, AiRoundWeights weights)
         {
-            var other = S.players[1-S.active];
-            double before = PublicSupply(other,-1,-1,out int costBefore);
-            double after = PublicSupply(other,removed.id,occupied.id,out int costAfter);
+            double before = PublicSupply(opponent,null,null,out int costBefore);
+            double after = PublicSupply(opponent,removed,occupied,out int costAfter);
             return weights.opponentSupply*(before-after) + weights.opponentCost*
                 (costAfter-costBefore);
         }
 
-        double PublicSupply(Player p, int removed, int occupied) => PublicSupply(p,removed,occupied,out _);
-
-        double PublicSupply(Player p, int removed, int occupied, out int bestCost)
+        double PublicSupply(Player p, Die removed, Space occupied, out int bestCost)
         {
             // Exposed low/high faces are enough to approximate the next seat's
             // best return. The newly exposed endpoint is included after removal.
@@ -395,31 +395,31 @@ namespace WhiteCastle
                 if (value < best || (value == best && Math.Max(0,cost) >= costOfBest)) return;
                 best=value; costOfBest=Math.Max(0,cost);
             }
+            int capacity = S.players.Length == 2 ? 1 : 2;
+            int coins = p.Get(Resource.Coin);
             for (int color = 0; color < 3; color++)
             {
-                int low = 7, high = 0;
+                int high = 0;
                 foreach (var die in S.bridge)
-                    if (die.color == color && die.id != removed) { low = Math.Min(low,die.value); high = Math.Max(high,die.value); }
+                    if (die.color == color && die.id != removed?.id) high = Math.Max(high,die.value);
                 if (high == 0) continue;
                 Consider((high-1)*.3 + .45,1-high);
-                for (int room = 0; room < S.rooms.Length; room++)
+                for (int location = 0; location < 7; location++)
                 {
-                    if (room == occupied || S.rooms[room] == 0 || S.spaces[room].dice.Count != 0) continue;
-                    int cost = S.spaces[room].value-high;
-                    if (cost <= p.Get(Resource.Coin))
-                        Consider(Destination(p,color,room)-cost*.36,cost);
+                    var space = S.spaces[location];
+                    bool added = space == occupied;
+                    int diceCount = space.dice.Count;
+                    if (diceCount+(added ? 1 : 0) >= capacity || location < 5 && S.rooms[location] == 0) continue;
+                    int price = added ? removed.value : diceCount == 0 ? space.value : space.dice[diceCount-1].value;
+                    int cost = price-high;
+                    if (cost <= coins) Consider(Destination(p,color,location)-cost*.36,cost);
                 }
-                for (int outside = 5; outside <= 6; outside++)
-                    if (outside != occupied && S.spaces[outside].dice.Count == 0 && 5-high <= p.Get(Resource.Coin))
-                        Consider(Destination(p,color,outside) - (5-high)*.36,5-high);
             }
             bestCost=costOfBest;
             return double.IsNegativeInfinity(best) ? 0 : best;
         }
 
-        // Read only already committed information, and weight it by a plausible
-        // opportunity to use it. Do not mutate the simulated RNG to forecast.
-        double KnownSupply(Player p)
+        double ForecastSupply(Player p)
         {
             double value = 0;
             if (Count(p.courtiers) > 0 && p.Get(Resource.Pearl) >= 2)
@@ -427,12 +427,20 @@ namespace WhiteCastle
             if (S.round < State.RoundCount)
             {
                 int perColor = S.players.Length+1;
+                int coins = p.Get(Resource.Coin);
+                if (!preset.Omniscient)
+                {
+                    // Sum the probability of reaching each of the three capped gain levels.
+                    for (int gain = 1; gain <= 3; gain++)
+                        value += .42*(1-Math.Pow(Math.Max(0,Math.Min(6,5+gain-coins))/6.0,perColor));
+                    return value;
+                }
                 for (int color = 0; color < 3; color++)
                 {
                     int high = 0;
                     int start = color*perColor;
                     for (int i = start; i < start+perColor; i++) high = Math.Max(high,S.upcomingDice[i]);
-                    value += .14*Math.Min(3,Math.Max(0,high+p.Get(Resource.Coin)-6));
+                    value += .14*Math.Min(3,Math.Max(0,high+coins-6));
                 }
             }
             return value;
@@ -442,10 +450,18 @@ namespace WhiteCastle
         {
             var deck = room < 3 ? S.stewardDeck : S.diplomatDeck;
             if (deck.Count == 0) return 0;
-            var card = Catalog.Cards[deck[0]];
+            if (preset.Omniscient) return .3*BestRefillReward(deck[0],p,assessDeployment:true);
+            double total = 0;
+            foreach (int card in deck) total += BestRefillReward(card,p,assessDeployment:false);
+            return .3*total/deck.Count;
+        }
+
+        double BestRefillReward(int card, Player player, bool assessDeployment)
+        {
             double best = 0;
-            foreach (var effect in card.rows) best = Math.Max(best,Reward(effect,p));
-            return best*.3;
+            foreach (var effect in Catalog.Cards[card].rows)
+                best = Math.Max(best,Reward(effect,player,assessDeployment));
+            return best;
         }
 
         double Destination(Player p, int color, int space, int coins = 0, bool left = false, int sealsSpent = 0)

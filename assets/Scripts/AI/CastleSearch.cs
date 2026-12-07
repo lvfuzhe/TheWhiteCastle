@@ -106,14 +106,15 @@ namespace WhiteCastle
             search = new MctsSearch<CastleSimulation, CastleMove>(
                 () => new CastleSimulation(players, this.preset), players, 512, preset.treeDepth,
                 preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude,
-                mergePositions ? simulation => this.preset.publicDuelSearch ? positionKeys.ReadPublicDuel(simulation.State) :
-                    positionKeys.Read(simulation.State, this.preset.Omniscient) : null,
+                mergePositions ? simulation => this.preset.Omniscient ? positionKeys.Read(simulation.State,includeHidden:true) :
+                    positionKeys.ReadPublic(simulation.State) : null,
                 EndsTurn, (simulation, choice, alternative) => choice.Is("confirm") && alternative.Is("trade") &&
                     turnPlan.CanDeferAtConfirmation(simulation, alternative, choice),
                 (simulation, rollout) => simulation.HasContinuation(rollout),
                 (simulation, move) => simulation.ContinuationAdjustment(move, thorough:false),
                 (simulation, move) => simulation.ContinuationAdjustment(move),
-                chanceKey: publicEndgame == null ? null : simulation => positionKeys.ReadPublicDuel(simulation.State),
+                // Weak search samples an outcome when it becomes observable in the tree.
+                chanceKey: this.preset.Omniscient ? null : simulation => positionKeys.ReadPublic(simulation.State),
                 solveLeaf: publicEndgame == null ? null : SolvePublicLeaf,
                 rolloutMoves: publicEndgame == null ? null : (simulation,moves) =>
                     simulation.WriteMoves(moves,rollout:true),
@@ -123,9 +124,8 @@ namespace WhiteCastle
         // Call on the owner thread. Search only touches its private copy thereafter.
         public void Capture(State live)
         {
-            snapshot.State.CopyFrom(live,includeHidden:!preset.publicDuelSearch);
-            if (preset.publicDuelSearch) Rules.ReconstructDuelCardPools(snapshot.State);
-            else if (!preset.Omniscient) snapshot.ForgetHiddenOrder();
+            snapshot.State.CopyFrom(live,includeHidden:preset.Omniscient);
+            if (!preset.Omniscient) Rules.ReconstructPublicCardPools(snapshot.State);
         }
 
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
@@ -140,8 +140,9 @@ namespace WhiteCastle
                 return plan.Count > 0;
             }
             bool found = search.TryFindMove(snapshot, iterations ?? preset.IterationsFor(round), seed, out move,
-                !preset.Omniscient, milliseconds ?? preset.MillisecondsFor(round), cancellation);
+                sampleHidden:false, milliseconds:milliseconds ?? MctsTime(round), cancellation:cancellation);
             CompletedIterations = search.CompletedIterations;
+            EndgameAlgorithm = found ? MctsAlgorithm : null;
             return found;
         }
 
@@ -152,6 +153,7 @@ namespace WhiteCastle
         internal DuelSearchStats DuelStats { get; private set; }
         internal int TranspositionHits => search.TranspositionHits;
         internal int MaximumDepth => search.MaximumDepth;
+        internal int ChanceOutcomes => search.ChanceOutcomes;
         internal double? PublicWinProbability { get; private set; }
 
         // Call on the owner thread after Capture, outside a running search.
@@ -174,7 +176,7 @@ namespace WhiteCastle
         {
             cancellation.ThrowIfCancellationRequested();
             var state = snapshot.State;
-            int time = milliseconds ?? preset.MillisecondsFor(state.round);
+            int time = milliseconds ?? MctsTime(state.round);
             int visits = iterations ?? preset.IterationsFor(state.round);
             EndgameAlgorithm = null;
             EndgameNodes = 0;
@@ -207,7 +209,11 @@ namespace WhiteCastle
             }
 
             PlanMctsTurn(seed,plan,cancellation,visits,time);
+            EndgameAlgorithm = plan.Count>0 ? MctsAlgorithm : null;
         }
+
+        int MctsTime(int round) => preset.Duel && !preset.Omniscient ? 0 : preset.MillisecondsFor(round);
+        string MctsAlgorithm => !preset.Omniscient ? "heuristic-ismcts" : preset.Duel ? null : "heuristic-mcts";
 
         void PlanPublicDuel(int seed,List<CastleMove> plan,int visits,int? milliseconds,bool unlimited,CancellationToken token)
         {
@@ -415,7 +421,7 @@ namespace WhiteCastle
                 if (planningRoot.WriteMoves(forcedMoves) != 1)
                 {
                     if (search.TryFindMove(planningRoot, visits, seed, out var first,
-                        !preset.Omniscient && !preset.publicDuelSearch, time - reviewTime, cancellation))
+                        sampleHidden:false, milliseconds:time-reviewTime, cancellation:cancellation))
                     {
                         search.AppendPlan(planningRoot, first, plan, EndsTurn, MaxPlanMoves, cancellation);
                         turnPlan.DeferExchanges(snapshot, plan, cancellation);
@@ -561,11 +567,7 @@ namespace WhiteCastle
         }
         internal void ForgetHiddenOrder()
         {
-            // Taken and revealed cards, all dealt setup tiles and the current
-            // dice remain public. Hide the remaining rolls, setup RNG and
-            // card order. Remaining card identities follow from the deal.
-            State.stewardDeck.Sort();
-            State.diplomatDeck.Sort();
+            Rules.ReconstructPublicCardPools(State);
             State.upcomingDice.Clear();
             State.random = 1;
         }
@@ -586,14 +588,10 @@ namespace WhiteCastle
         }
         public void ResolveChance(Random random)
         {
-            if (!preset.publicDuelSearch) rules.ResolveSimulationChance();
-            else
-            {
-                var pool = rules.PendingRefillPool;
-                if (pool == null) rules.RollPublicRound(random);
-                else rules.ResolvePublicRefill(random.Next(pool.Count));
-                estimates.ResetOpponentChoices();
-            }
+            var pool = rules.PendingRefillPool;
+            if (pool == null) rules.RollPublicRound(random);
+            else rules.ResolvePublicRefill(random.Next(pool.Count));
+            estimates.ResetOpponentChoices();
         }
         public int WriteMoves(CastleMove[] destination)
             => WriteMoves(destination, pruneRewards:true);

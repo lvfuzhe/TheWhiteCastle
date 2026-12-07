@@ -84,7 +84,7 @@ namespace WhiteCastle
                 solvedPlan.Clear();
                 while (!root.PendingChance && root.State.phase != Phase.Finished && root.State.active == seat)
                 {
-                    var key = keys.ReadPublicDuel(root.State);
+                    var key = keys.ReadPublic(root.State);
                     if (!TryRead(key,out var entry) || entry.Type != Bound.Exact)
                     {
                         Search(0,double.NegativeInfinity,double.PositiveInfinity);
@@ -150,7 +150,7 @@ namespace WhiteCastle
                     (firstScore.total > secondScore.total ? 1 : 0);
             }
 
-            var key = keys.ReadPublicDuel(state);
+            var key = keys.ReadPublic(state);
             if (TryRead(key,out var cached) && (cached.Type == Bound.Exact ||
                 (cached.Type == Bound.Lower && cached.Value >= beta) ||
                 (cached.Type == Bound.Upper && cached.Value <= alpha))) return cached.Value;

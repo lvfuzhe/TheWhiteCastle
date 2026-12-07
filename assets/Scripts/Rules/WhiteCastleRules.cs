@@ -102,7 +102,7 @@ namespace WhiteCastle
                 if (!duel || Array.IndexOf(DuelExcludedCards,id) < 0) state.diplomatDeck.Add(id);
         }
 
-        internal static void ReconstructDuelCardPools(State state)
+        internal static void ReconstructPublicCardPools(State state)
         {
             FillCourtierDecks(state);
             foreach (int card in state.rooms) RemoveSeen(card);

@@ -14,6 +14,8 @@ static class PublicDuelTraining
         if (paths.Length == 0) throw new ArgumentException("Supply at least one two-player --match report.");
 
         var preset = Program.Current("weak-2p");
+        preset.publicDuelSearch = true;
+        preset.publicDuelPolicy = true;
         var samples = new List<Sample>();
         var simulation = new CastleSimulation(2,preset);
         foreach (var path in paths)
@@ -69,7 +71,7 @@ static class PublicDuelTraining
                 {
                     lastHand = CastleDuelTurn.Hand(state);
                     simulation.State.CopyFrom(state,includeHidden:false);
-                    Rules.ReconstructDuelCardPools(simulation.State);
+                    Rules.ReconstructPublicCardPools(simulation.State);
                     var features = new double[CastleSimulation.PublicValueInputs];
                     simulation.WritePublicValueFeatures(features);
                     samples.Add(new Sample(plan.Seed,state.round,features,result.Ranking[0]==0 ? 1 : 0));
