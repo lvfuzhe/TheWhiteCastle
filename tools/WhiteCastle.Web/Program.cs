@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.FileProviders;
 using WhiteCastle.Web;
 
@@ -34,14 +35,21 @@ app.MapPost("/api/search/stop", (SearchRequest request, AnalysisWorkspace worksp
     workspace.Stop(request.Id);
     return Results.NoContent();
 });
-app.MapPost("/api/search", async (SearchRequest request, AnalysisWorkspace workspace, HttpContext context,
-    IHostApplicationLifetime lifetime) =>
+app.MapPost("/api/search", (SearchRequest request, AnalysisWorkspace workspace, HttpContext context,
+    IHostApplicationLifetime lifetime) => Stream(context, lifetime, token => workspace.Start(request, token)));
+app.MapPost("/api/compare", (ComparisonRequest request, AnalysisWorkspace workspace, HttpContext context,
+    IHostApplicationLifetime lifetime) => Stream(context, lifetime, token => workspace.StartComparison(request, token)));
+
+app.Run();
+
+async Task Stream(HttpContext context, IHostApplicationLifetime lifetime,
+    Func<CancellationToken, ChannelReader<AnalysisFrame>> start)
 {
     var response = context.Response;
     using var disconnected = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
     try
     {
-        var frames = workspace.Start(request, disconnected.Token);
+        var frames = start(disconnected.Token);
         response.ContentType = "application/x-ndjson; charset=utf-8";
         response.Headers.CacheControl = "no-store";
         await response.StartAsync(disconnected.Token);
@@ -58,9 +66,7 @@ app.MapPost("/api/search", async (SearchRequest request, AnalysisWorkspace works
         await Results.BadRequest(new { error = error.Message }).ExecuteAsync(context);
     }
     finally { disconnected.Cancel(); }
-});
-
-app.Run();
+}
 
 static IResult Edit(Func<PositionView> edit)
 {

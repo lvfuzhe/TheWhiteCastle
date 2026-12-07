@@ -6,7 +6,8 @@ sealed record SetupRequest(int Seed, int Hand);
 sealed record ChoiceRequest(int Revision, string Id);
 sealed record SearchRequest(int Revision, Guid Id);
 sealed record SearchVisit(string Id, long Visits);
-sealed record SearchFrame(long Iterations, SearchVisit[] Actions, string Status, string Error = null);
+sealed record AnalysisFrame(string Status = "running", long Iterations = 0, SearchVisit[] Actions = null,
+    TerminalResult[] Comparison = null, string Error = null);
 
 sealed class AnalysisWorkspace(AiPreset preset)
 {
@@ -51,26 +52,37 @@ sealed class AnalysisWorkspace(AiPreset preset)
         }
     }
 
-    public ChannelReader<SearchFrame> Start(SearchRequest request, CancellationToken disconnected)
+    public ChannelReader<AnalysisFrame> Start(SearchRequest request, CancellationToken disconnected)
     {
         lock (gate)
         {
             RequireIdle(request.Revision);
             if (rules.Choices().Count == 0) throw new InvalidOperationException("当前局面没有合法行动。");
 
-            var search = new CastleSearch(preset, 2);
-            search.Capture(rules.State);
-            var frames = Channel.CreateBounded<SearchFrame>(new BoundedChannelOptions(1)
-            {
-                FullMode = BoundedChannelFullMode.DropOldest,
-                SingleReader = true,
-                SingleWriter = true
-            });
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(disconnected);
-            searchCancellation = cancellation;
-            searchId = request.Id;
-            _ = Task.Run(() => RunSearch(search, frames.Writer, cancellation));
-            return frames.Reader;
+            var search = CaptureSearch();
+            return StartJob(request.Id, disconnected, (report, token) =>
+                search.AnalyzeWeakDuel(Random.Shared.Next(), (iterations, moves) =>
+                    report(new AnalysisFrame(Iterations: iterations,
+                        Actions: moves.Select(move => new SearchVisit(move.Move.Id, move.Visits)).ToArray())), token));
+        }
+    }
+
+    public ChannelReader<AnalysisFrame> StartComparison(ComparisonRequest request, CancellationToken disconnected)
+    {
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            if (request.Samples < 1) throw new InvalidOperationException("每个动作至少模拟一次。");
+            var legal = rules.Choices().Select(choice => choice.id).ToHashSet(StringComparer.Ordinal);
+            var actions = request.Actions;
+            if (actions == null || actions.Length == 0 || actions.Length > legal.Count ||
+                actions.Distinct(StringComparer.Ordinal).Count() != actions.Length || !actions.All(legal.Contains))
+                throw new InvalidOperationException("请选择当前局面的合法动作，每个动作只能选一次。");
+
+            var search = CaptureSearch();
+            return StartJob(request.Id, disconnected, (report, token) =>
+                TerminalComparison.Run(search, actions, request.Samples,
+                    results => report(new AnalysisFrame(Comparison: results)), token));
         }
     }
 
@@ -80,23 +92,50 @@ sealed class AnalysisWorkspace(AiPreset preset)
             if (id == searchId) searchCancellation?.Cancel();
     }
 
-    void RunSearch(CastleSearch search, ChannelWriter<SearchFrame> writer, CancellationTokenSource cancellation)
+    CastleSearch CaptureSearch()
     {
-        var latest = new SearchFrame(0, [], "running");
+        var search = new CastleSearch(preset, 2);
+        search.Capture(rules.State);
+        return search;
+    }
+
+    ChannelReader<AnalysisFrame> StartJob(Guid id, CancellationToken disconnected,
+        Action<Action<AnalysisFrame>, CancellationToken> run)
+    {
+        var frames = Channel.CreateBounded<AnalysisFrame>(new BoundedChannelOptions(1)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+            SingleWriter = true
+        });
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(disconnected);
+        searchCancellation = cancellation;
+        searchId = id;
+        _ = Task.Run(() => RunJob(run, frames.Writer, cancellation));
+        return frames.Reader;
+    }
+
+    void RunJob(Action<Action<AnalysisFrame>, CancellationToken> run, ChannelWriter<AnalysisFrame> writer,
+        CancellationTokenSource cancellation)
+    {
+        var latest = new AnalysisFrame();
         try
         {
-            search.AnalyzeWeakDuel(Random.Shared.Next(), (iterations, moves) =>
+            run(frame =>
             {
-                latest = new SearchFrame(iterations,
-                    moves.Select(move => new SearchVisit(move.Move.Id, move.Visits)).ToArray(), "running");
+                latest = frame;
                 writer.TryWrite(latest);
             }, cancellation.Token);
             latest = latest with { Status = cancellation.IsCancellationRequested ? "stopped" : "complete" };
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            latest = latest with { Status = "stopped" };
+        }
         catch (Exception error)
         {
             Console.Error.WriteLine(error);
-            latest = latest with { Status = "error", Error = "搜索中断。详情见本机服务日志。" };
+            latest = latest with { Status = "error", Error = "分析中断。详情见本机服务日志。" };
         }
         finally
         {
@@ -112,7 +151,7 @@ sealed class AnalysisWorkspace(AiPreset preset)
 
     void RequireIdle(int? expectedRevision = null)
     {
-        if (searchCancellation != null) throw new InvalidOperationException("请先停止正在运行的搜索。");
+        if (searchCancellation != null) throw new InvalidOperationException("请先停止正在运行的分析。");
         if (expectedRevision.HasValue && expectedRevision.Value != revision)
             throw new InvalidOperationException("局面已在另一个页面修改，请刷新后重试。");
     }

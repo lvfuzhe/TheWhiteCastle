@@ -23,7 +23,7 @@
       <form class="setup" id="setup">
         <label>手数<select id="hand" aria-label="手数"></select></label>
         <label>种子<input id="seed" type="number" value="42" min="-2147483648" max="2147483647" required></label>
-        <button class="button secondary" id="generate">生成局面</button>
+        <button class="button secondary" id="generate" disabled>生成局面</button>
       </form>
     </div>
 
@@ -43,7 +43,7 @@
         </form>
       </section>
 
-      <aside class="analysis" aria-label="弱 AI 搜索">
+      <aside class="analysis" aria-label="弱 AI 分析">
         <div class="analysis-head">
           <div class="analysis-title">
             <h2>弱 AI 搜索</h2>
@@ -57,10 +57,19 @@
             <div><span>搜索次数</span><strong id="iterations">0</strong></div>
             <div><span>合法动作</span><strong id="action-count">0</strong></div>
           </div>
+          <form class="comparison-controls" id="comparison">
+            <label><span>每个动作的终局样本数</span><input id="samples" type="number" value="500" required min="1" max="2147483647"></label>
+            <button class="button secondary" id="compare" disabled>比较选中动作</button>
+          </form>
+          <p class="comparison-progress" id="comparison-progress">勾选下方动作来比较终局均分。</p>
         </div>
         <div class="actions-head">
           <p>访问占比 = 动作访问次数 ÷ 总次数</p>
-          <label class="sort-label"><input id="sort" type="checkbox"> 按占比排序</label>
+          <label class="sort-label">排序<select id="sort">
+            <option value="rules">规则顺序</option>
+            <option value="visits">访问占比</option>
+            <option value="margin">平均分差</option>
+          </select></label>
         </div>
         <div id="actions" class="actions" aria-label="合法动作"></div>
       </aside>

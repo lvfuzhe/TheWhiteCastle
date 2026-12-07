@@ -10,6 +10,8 @@ const formatter = new Intl.NumberFormat('zh-CN');
 let catalog, position, edits;
 let tab = 'board', dirty = false, busy = false, searchId, connected = false, stopping = false;
 let actionRows = new Map();
+let analysisMode = 'search';
+const comparisonHelp = '勾选下方动作来比较终局均分。';
 
 function element(tag, className, ...content) {
   const node = document.createElement(tag);
@@ -251,7 +253,12 @@ function updateControls() {
   byId('seed').disabled = held;
   byId('start').disabled = held || dirty || !position?.actions.length;
   byId('stop').disabled = !connected || stopping;
-  for (const row of actionRows.values()) row.execute.disabled = held || dirty;
+  byId('samples').disabled = held || !position?.actions.length;
+  byId('compare').disabled = held || dirty || ![...actionRows.values()].some(row => row.selected.checked);
+  for (const row of actionRows.values()) {
+    row.execute.disabled = held || dirty;
+    row.selected.disabled = held;
+  }
 }
 
 function renderActions() {
@@ -264,7 +271,12 @@ function renderActions() {
       const slot = Number(action.id.split(':')[1]);
       asset = position.board.draftResources[slot] ? catalog.starting.find(item => item.id === position.board.draftResources[slot])?.asset : null;
     }
-    const text = element('div', 'action-description', ...(asset ? [picture(asset)] : []), element('span', '', action.label));
+    const selected = element('input');
+    selected.type = 'checkbox';
+    selected.setAttribute('aria-label', '比较 ' + action.label);
+    selected.addEventListener('change', updateControls);
+    const text = element('label', 'action-description', selected,
+      ...(asset ? [picture(asset)] : []), element('span', '', action.label));
     const percent = element('strong', '', '—');
     const count = element('small');
     const meter = element('meter');
@@ -272,9 +284,11 @@ function renderActions() {
     meter.setAttribute('aria-label', action.label + '的访问占比');
     const execute = element('button', 'button execute', '执行');
     execute.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
-    const card = element('div', 'action', text, element('div', 'action-number', percent, count), meter, execute);
+    const terminal = element('p', 'action-terminal');
+    terminal.hidden = true;
+    const card = element('div', 'action', text, element('div', 'action-number', percent, count), meter, execute, terminal);
     card.dataset.action = action.id;
-    actionRows.set(action.id, { card, percent, count, meter, execute, visits: 0 });
+    actionRows.set(action.id, { card, percent, count, meter, execute, selected, terminal, visits: 0, margin: null });
     actions.append(card);
   }
   if (!actionRows.size) actions.append(element('p', 'empty', '当前局面没有合法动作。'));
@@ -282,7 +296,10 @@ function renderActions() {
 
 function orderRows() {
   const rows = [...actionRows.values()];
-  if (byId('sort').checked) rows.sort((a, b) => b.visits - a.visits);
+  const sort = byId('sort').value;
+  if (sort === 'visits') rows.sort((a, b) => b.visits - a.visits);
+  if (sort === 'margin') rows.sort((a, b) =>
+    (b.margin ?? -Infinity) - (a.margin ?? -Infinity));
   rows.forEach((row, index) => {
     if (actions.children[index] !== row.card) actions.insertBefore(row.card, actions.children[index]);
   });
@@ -290,8 +307,8 @@ function orderRows() {
 
 function showFrame(frame) {
   const iterations = frame.iterations;
-  const counts = new Map(frame.actions.map(action => [action.id, action.visits]));
-  const forced = frame.status === 'complete' && frame.actions.length === 1 && iterations === 0;
+  const counts = new Map((frame.actions ?? []).map(action => [action.id, action.visits]));
+  const forced = frame.status === 'complete' && counts.size === 1 && iterations === 0;
   byId('iterations').textContent = formatter.format(iterations);
   for (const [id, row] of actionRows) {
     const visits = counts.get(id) ?? 0;
@@ -303,15 +320,35 @@ function showFrame(frame) {
     row.meter.value = ratio;
   }
   orderRows();
-  setStatus(stopping && frame.status === 'running' ? 'stopping' : frame.status);
-  if (frame.error) notice(frame.error);
+}
+
+function showComparison(results, target) {
+  const samples = results?.[0]?.samples ?? 0;
+  byId('comparison-progress').textContent = formatter.format(samples) + ' / ' + formatter.format(target) + ' 个终局样本／动作';
+  const byAction = new Map((results ?? []).map(result => [result.id, result]));
+  for (const [id, row] of actionRows) {
+    const result = byAction.get(id);
+    row.margin = result?.margin ?? null;
+    row.terminal.hidden = !result?.samples;
+    if (!result?.samples) continue;
+    const stat = (label, value, className) => element('span', '', label + ' ', element('strong', className, value));
+    row.terminal.replaceChildren(
+      stat('己方均分', result.own.toFixed(1)),
+      stat('对手均分', result.opponent.toFixed(1)),
+      stat('平均分差', (result.margin >= 0 ? '+' : '') + result.margin.toFixed(1), 'margin'),
+      stat('模拟胜率', (result.winRate * 100).toFixed(1) + '%'),
+      stat('分差标准差', result.marginDeviation?.toFixed(1) ?? '—')
+    );
+  }
+  orderRows();
 }
 
 function setStatus(state) {
   const status = byId('search-status');
   status.dataset.state = state;
   status.textContent = {
-    idle: '待开始', running: '搜索中', stopping: '正在停止', stopped: '已停止', complete: '已完成', error: '搜索中断'
+    idle: '待开始', running: analysisMode === 'compare' ? '比较中' : '搜索中',
+    stopping: '正在停止', stopped: '已停止', complete: '已完成', error: '分析中断'
   }[state];
 }
 
@@ -341,6 +378,7 @@ function showPosition(next) {
   byId('position-caption').textContent = stamp + phaseLabels[next.phase] + actor;
   byId('hand').value = next.hand;
   byId('iterations').textContent = '0';
+  byId('comparison-progress').textContent = comparisonHelp;
   setStatus('idle');
   renderEditor();
   renderActions();
@@ -376,15 +414,30 @@ byId('tabs').addEventListener('click', event => {
   renderEditor();
 });
 byId('sort').addEventListener('change', orderRows);
-byId('start').addEventListener('click', async () => {
+byId('start').addEventListener('click', () => runAnalysis('search'));
+byId('comparison').addEventListener('submit', event => {
+  event.preventDefault();
+  const actions = [...actionRows].filter(([, row]) => row.selected.checked).map(([id]) => id);
+  if (actions.length) runAnalysis('compare', { actions, samples: byId('samples').valueAsNumber });
+});
+
+async function runAnalysis(mode, settings = {}) {
+  if (searchId || busy || dirty) return;
+  analysisMode = mode;
   searchId = crypto.randomUUID();
-  const payload = { id: searchId, revision: position.revision };
+  const payload = { id: searchId, revision: position.revision, ...settings };
   notice();
-  showFrame({ iterations: 0, actions: [], status: 'running' });
+  setStatus('running');
   updateControls();
   let final = false;
   try {
-    const response = await request('/api/search', payload);
+    const response = await request('/api/' + mode, payload);
+    if (mode === 'compare') {
+      byId('sort').value = 'margin';
+      showComparison([], settings.samples);
+    } else {
+      showFrame({ iterations: 0, actions: [], status: 'running' });
+    }
     connected = true;
     updateControls();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -398,10 +451,13 @@ byId('start').addEventListener('click', async () => {
       for (const line of lines) {
         const frame = JSON.parse(line);
         final = frame.status !== 'running';
-        showFrame(frame);
+        if (mode === 'compare') showComparison(frame.comparison, settings.samples);
+        else showFrame(frame);
+        setStatus(stopping && !final ? 'stopping' : frame.status);
+        if (frame.error) notice(frame.error);
       }
     }
-    if (!final) throw new Error('搜索连接已断开。');
+    if (!final) throw new Error('分析连接已断开。');
   } catch (error) {
     setStatus('error');
     notice(error.message);
@@ -411,7 +467,7 @@ byId('start').addEventListener('click', async () => {
     stopping = false;
     updateControls();
   }
-});
+}
 byId('stop').addEventListener('click', async () => {
   const id = searchId;
   stopping = true;

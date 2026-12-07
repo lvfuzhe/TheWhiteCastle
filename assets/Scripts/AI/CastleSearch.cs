@@ -71,6 +71,7 @@ namespace WhiteCastle
         readonly List<CastleMove> proofPlan=new List<CastleMove>();
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly CastleMove[] forcedMoves = new CastleMove[512];
+        readonly Score analysisScore = new Score();
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
 
         public CastleSearch(AiPreset preset, int players) : this(preset, players, true) { }
@@ -134,6 +135,21 @@ namespace WhiteCastle
             if (preset.id != "weak-2p" || publicEndgame != null)
                 throw new InvalidOperationException("Live analysis requires the standard weak duel preset.");
             search.Analyze(snapshot, seed, sampleHidden:false, report, cancellation);
+        }
+
+        // The caller selects the first move from the live rules' legal choices.
+        internal (int Own, int Opponent, bool Won) RolloutWeakDuel(CastleMove move, int seed, CancellationToken cancellation)
+        {
+            if (preset.id != "weak-2p" || publicEndgame != null)
+                throw new InvalidOperationException("Terminal comparisons require the standard weak duel preset.");
+
+            int seat = snapshot.PlayerToMove;
+            var terminal = search.RolloutToTerminal(snapshot, move, new Random(seed), cancellation);
+            terminal.Score(seat, analysisScore);
+            int own = analysisScore.total;
+            terminal.Score(1 - seat, analysisScore);
+            int opponent = analysisScore.total;
+            return (own, opponent, own > opponent || own == opponent && terminal.State.order[0] == seat);
         }
 
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,

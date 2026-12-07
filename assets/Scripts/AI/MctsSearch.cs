@@ -209,8 +209,7 @@ namespace PortableBoardAi
                 {
                     cancellation.ThrowIfCancellationRequested();
                     if (Stopwatch.GetTimestamp() >= deadline) break;
-                    if (simulation.IsChance) simulation.ResolveChance(random);
-                    else simulation.Apply(BestHeuristicMove(ReadMoves(rollout:true), random, true));
+                    RolloutStep(random);
                 }
                 if (Stopwatch.GetTimestamp() >= deadline) break;
                 if (!solved) simulation.Evaluate(utilities);
@@ -241,6 +240,25 @@ namespace PortableBoardAi
             var best = PlanEdge(0, rootPlayer);
             if (best != 0) move = edges[best].Move;
             return true;
+        }
+
+        internal TState RolloutToTerminal(TState snapshot, TMove first, Random random, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            simulation.CopyFrom(snapshot);
+            simulation.Apply(first);
+            while (!simulation.IsTerminal)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                RolloutStep(random);
+            }
+            return simulation;
+        }
+
+        private void RolloutStep(Random random)
+        {
+            if (simulation.IsChance) simulation.ResolveChance(random);
+            else simulation.Apply(BestHeuristicMove(ReadMoves(rollout:true), random, true));
         }
 
         private void EnsureCapacity(int required)
