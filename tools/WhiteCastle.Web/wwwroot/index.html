@@ -107,6 +107,20 @@
               <label><span>强制探索比例（%）</span><input id="exploration-rate" type="number" value="10" min="0" max="100" step="any" required></label>
             </div>
           </details>
+          <details class="search-archives" id="search-archives" hidden>
+            <summary>搜索存档</summary>
+            <div class="search-archive-controls">
+              <form id="save-search-form">
+                <input id="search-name" type="text" placeholder="搜索名称" aria-label="搜索名称" maxlength="64" required>
+                <button class="button execute" id="save-search" disabled>保存搜索</button>
+              </form>
+              <form id="load-search-form">
+                <select id="search-archive-list" aria-label="已保存的搜索" disabled></select>
+                <button class="button execute" id="load-search" disabled>载入搜索</button>
+              </form>
+              <p id="search-archive-status" role="status" hidden></p>
+            </div>
+          </details>
           <div class="analysis-stats">
             <div><span>累计终局模拟</span><strong id="iterations">0</strong></div>
             <div><span>当前分支数</span><strong id="action-count">0</strong></div>

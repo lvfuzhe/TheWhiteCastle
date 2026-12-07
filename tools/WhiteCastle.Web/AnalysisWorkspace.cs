@@ -13,7 +13,7 @@ sealed record SearchVisit(string Id, long Visits);
 sealed record AnalysisFrame(string Status = "running", long Iterations = 0, SearchVisit[] Actions = null,
     TerminalResult[] Comparison = null, string Error = null, TreeView Tree = null, long Completed = 0, long? Target = null);
 
-sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configurations)
+sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configurations, SearchArchives archives)
 {
     readonly object gate = new();
     Rules rules = PositionEditor.Generate(42, 1);
@@ -106,6 +106,71 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 throw new InvalidOperationException("配置中的局面无效。", error);
             }
         }
+    }
+
+    public SearchInfo SaveSearch(SaveSearchRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 64)
+            throw new ArgumentException("请输入 1–64 个字符的搜索名称。");
+        if (request.Setup == null) throw new ArgumentException("缺少搜索局面的设置。");
+        var settings = ValidateSettings(request.Settings);
+        SearchArchive archive;
+        long samples;
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            if (tree == null || treeRevision != revision || treeOwn != ParseGoal(settings.OwnStrategy) ||
+                treeOpponent != ParseGoal(settings.OpponentStrategy))
+                throw new InvalidOperationException("当前局面与策略还没有可保存的搜索结果。");
+            var view = tree.View(request.Path);
+            samples = view.RootSamples;
+            if (samples == 0) throw new InvalidOperationException("至少完成一次终局模拟后才能保存搜索。");
+            archive = new SearchArchive(rules.State.Copy(), bridgeBeforePlacement,
+                request.Setup with { Hand = PositionEditor.Hand(rules.State) }, settings, view.Path, tree.CaptureCheckpoint());
+        }
+        return archives.Save(request.Name, samples, archive);
+    }
+
+    public LoadedSearch LoadSearch(LoadSearchRequest request)
+    {
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            var saved = archives.Load(request.Id);
+            try
+            {
+                var settings = ValidateSettings(saved.Settings);
+                var ownGoal = ParseGoal(settings.OwnStrategy);
+                var opponentGoal = ParseGoal(settings.OpponentStrategy);
+                var restored = new Rules(saved.State, resume:false, simplifyActions:true);
+                var restoredTree = AnalysisTree.Restore(restored.State, preset, ownGoal, opponentGoal, saved.Checkpoint);
+                var view = restoredTree.View(saved.Path);
+                var position = PositionEditor.View(restored, revision + 1, saved.BridgeBeforePlacement);
+                rules = restored;
+                bridgeBeforePlacement = saved.BridgeBeforePlacement;
+                treeRevision = ++revision;
+                tree = restoredTree;
+                treeOwn = ownGoal;
+                treeOpponent = opponentGoal;
+                return new LoadedSearch(position, saved.Setup, settings, view);
+            }
+            catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException or
+                NullReferenceException or KeyNotFoundException or IndexOutOfRangeException)
+            {
+                throw new InvalidOperationException("搜索存档已损坏，或与当前规则不兼容。", error);
+            }
+        }
+    }
+
+    static SearchSettings ValidateSettings(SearchSettings settings)
+    {
+        if (settings == null || settings.Samples < 1) throw new ArgumentException("每个动作至少模拟一次。");
+        return settings with
+        {
+            OwnStrategy = settings.OwnStrategy ?? "normal",
+            OpponentStrategy = settings.OpponentStrategy ?? "normal",
+            Options = ValidateOptions(settings.Options)
+        };
     }
 
     AnalysisTree GetTree(string own, string opponent)

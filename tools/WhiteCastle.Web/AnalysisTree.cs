@@ -10,7 +10,7 @@ sealed record TreeView(int[] Path, string[] Breadcrumbs, int Seat, string Kind, 
     long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions, TerminalResult Result);
 
 // The web analysis owns a persistent public-state tree. The game AI keeps its existing search.
-sealed class AnalysisTree
+sealed partial class AnalysisTree
 {
     readonly CastleSimulation rootState, simulation;
     readonly AiPreset preset;
@@ -18,8 +18,8 @@ sealed class AnalysisTree
     readonly Dictionary<(int Depth, CastlePosition Position), Node> positions = new();
     readonly List<Choice> choices = new();
     readonly CastleMove[] moves = new CastleMove[512];
-    readonly Random random = new(Random.Shared.Next());
-    readonly int trialSalt = Random.Shared.Next();
+    ulong randomState = (ulong)Random.Shared.NextInt64();
+    ulong trialSalt = (ulong)Random.Shared.NextInt64();
     readonly double[] utilities = new double[2];
     readonly Score score = new();
     readonly Node root;
@@ -54,7 +54,7 @@ sealed class AnalysisTree
     sealed record Sample(Node Leaf, List<Step> Trail, Stats Result);
 
     // Weighted first and second moments of real terminal scores and both players' utilities.
-    struct Stats
+    internal struct Stats
     {
         public double Weight, Own, Opponent, MarginSquared, Wins, Utility0, Utility1, Utility0Squared, Utility1Squared;
         public double SampleWeightSquared;
@@ -108,7 +108,7 @@ sealed class AnalysisTree
         }
     }
 
-    public AnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal)
+    public AnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal, bool prepareRoot = true)
     {
         this.preset = preset;
         var goals = ownGoal == DuelGoal.Normal && opponentGoal == DuelGoal.Normal
@@ -121,7 +121,7 @@ sealed class AnalysisTree
         simulation.CopyFrom(rootState);
         ownSeat = simulation.PlayerToMove;
         root = FindNode(0);
-        Prepare(root);
+        if (prepareRoot) Prepare(root);
     }
 
     Node FindNode(int depth)
@@ -224,7 +224,7 @@ sealed class AnalysisTree
             while (!target.HasValue || completed < target.Value)
             {
                 cancellation.ThrowIfCancellationRequested();
-                int seed = random.Next();
+                int seed = (int)(NextRandom() >> 33);
                 if (selected == null)
                 {
                     Commit(TakeSample(path, options, seed, null, cancellation));
@@ -273,7 +273,7 @@ sealed class AnalysisTree
                 }
                 var chosen = Select(node, options);
                 if (chosen.Visits < options.MinimumSamples)
-                    rolloutSeed = HashCode.Combine(trialSalt, node.Id, chosen.Visits);
+                    rolloutSeed = (int)(Mix(trialSalt ^ ((ulong)node.Id << 32) ^ Mix((ulong)chosen.Visits)) >> 33);
                 bool warmup = chosen.Visits < options.MinimumSamples || chosen.Target == null;
                 trail.Add(new Step(node, chosen));
                 node = Follow(node, chosen);
@@ -325,13 +325,15 @@ sealed class AnalysisTree
             foreach (var parent in node.Parents)
                 if (affected.Add(parent)) pending.Enqueue(parent);
 
-        foreach (var node in affected.OrderByDescending(node => node.Depth))
-        {
-            node.Estimate = node.Direct;
-            foreach (var edge in node.Edges)
-                if (edge.Target != null)
-                    node.Estimate.Mix(edge.Target.Estimate, node.Kind == "chance" ? edge.NaturalVisits : edge.Visits);
-        }
+        foreach (var node in affected.OrderByDescending(node => node.Depth)) RefreshEstimate(node);
+    }
+
+    static void RefreshEstimate(Node node)
+    {
+        node.Estimate = node.Direct;
+        foreach (var edge in node.Edges)
+            if (edge.Target != null)
+                node.Estimate.Mix(edge.Target.Estimate, node.Kind == "chance" ? edge.NaturalVisits : edge.Visits);
     }
 
     Edge Select(Node node, TreeOptions options)
@@ -345,7 +347,8 @@ sealed class AnalysisTree
             candidates.AddRange(unopened);
         }
         var least = candidates.OrderBy(edge => edge.Visits).ThenByDescending(edge => edge.Priority).First();
-        if (least.Visits < options.MinimumSamples || random.NextDouble() < options.ExplorationRate) return least;
+        if (least.Visits < options.MinimumSamples || (NextRandom() >> 11) * (1.0 / (1UL << 53)) < options.ExplorationRate)
+            return least;
 
         double Mean(Edge edge) => edge.Target.Estimate.Mean(node.Seat);
         double Error(Edge edge) => edge.Target.Estimate.UtilityError(node.Seat);
@@ -366,10 +369,24 @@ sealed class AnalysisTree
     int ChanceSeed(int seed)
     {
         var state = simulation.State;
-        if (state.tasks.Count == 0) return HashCode.Combine(seed, state.round, 0);
-        bool steward = state.tasks[0].arg < 3;
-        return HashCode.Combine(seed, state.round, steward ? 1 : 2,
-            steward ? state.stewardDeck.Count : state.diplomatDeck.Count);
+        ulong key = ((ulong)seed << 32) | ((ulong)state.round << 24);
+        if (state.tasks.Count > 0)
+        {
+            bool steward = state.tasks[0].arg < 3;
+            key |= (steward ? 1UL : 2UL) << 16;
+            key |= (uint)(steward ? state.stewardDeck.Count : state.diplomatDeck.Count);
+        }
+        return (int)(Mix(key) >> 33);
+    }
+
+    // SplitMix64 keeps the search and paired trial stream stable across restarts.
+    ulong NextRandom() => Mix(randomState = unchecked(randomState + 0x9e3779b97f4a7c15UL));
+
+    static ulong Mix(ulong value)
+    {
+        value = unchecked((value ^ (value >> 30)) * 0xbf58476d1ce4e5b9UL);
+        value = unchecked((value ^ (value >> 27)) * 0x94d049bb133111ebUL);
+        return value ^ (value >> 31);
     }
 
     Edge SampleChance(Node node, int seed)
@@ -379,16 +396,22 @@ sealed class AnalysisTree
         var target = FindNode(node.Depth + 1);
         node.Outcomes ??= new Dictionary<Node, Edge>();
         if (node.Outcomes.TryGetValue(target, out var edge)) return edge;
+        edge = DescribeChance(++nextLink, target.Id, room, seed);
+        edge.Target = target;
+        node.Edges.Add(edge);
+        node.Outcomes.Add(target, edge);
+        target.Parents.Add(node);
+        return edge;
+    }
+
+    Edge DescribeChance(int link, int targetId, int room, int seed)
+    {
         string label = room < 0
             ? "新一轮骰点 · " + string.Join(" / ", simulation.State.bridge.GroupBy(die => die.color)
                 .Select(group => string.Join(",", group.Select(die => die.value))))
             : "补牌 · 房间 " + (room + 1) + " · #" + simulation.State.rooms[room];
         string asset = room >= 0 && Catalog.Cards.TryGetValue(simulation.State.rooms[room], out var card) ? card.Asset : null;
-        edge = new Edge(++nextLink, "chance:" + target.Id, label, asset) { Target = target, ChanceSeed = seed };
-        node.Edges.Add(edge);
-        node.Outcomes.Add(target, edge);
-        target.Parents.Add(node);
-        return edge;
+        return new Edge(link, "chance:" + targetId, label, asset) { ChanceSeed = seed };
     }
 
     void Rollout(int seed, CancellationToken cancellation)

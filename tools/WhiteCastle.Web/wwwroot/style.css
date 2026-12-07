@@ -228,10 +228,14 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
   .configuration-controls { grid-template-columns: minmax(0, 1fr); }
 }
 
-.tree-options { margin-top: 10px; font-size: .79rem; color: #d5d2c1; }
-.tree-options summary { cursor: pointer; }
+.tree-options, .search-archives { margin-top: 10px; font-size: .79rem; color: #d5d2c1; }
+.tree-options summary, .search-archives summary { cursor: pointer; }
 .tree-options .strategy-controls { margin-top: 7px; }
-.tree-options input { color: #faf5e9; border-color: #646b5d; background: #343a31; }
+.tree-options input, .search-archive-controls :is(input, select) { color: #faf5e9; border-color: #646b5d; background: #343a31; }
+.search-archive-controls { display: grid; gap: 6px; margin-top: 7px; }
+.search-archive-controls form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.search-archive-controls .button { min-height: 35px; }
+.search-archive-controls [data-tone="error"] { color: #ffc3ad; }
 .tree-navigation { padding: 8px 17px; border-top: 1px solid #4c5147; color: #d5d2c1; font-size: .78rem; }
 .tree-navigation p { margin: 5px 0 0; min-height: 3em; }
 .tree-path, .branch-buttons { display: flex; align-items: center; gap: 5px; }

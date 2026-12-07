@@ -8,6 +8,7 @@ const actions = byId('actions');
 const ownStrategy = byId('own-strategy');
 const opponentStrategy = byId('opponent-strategy');
 const configurationList = byId('configuration-list');
+const searchArchiveList = byId('search-archive-list');
 const phaseLabels = { Draft: '开局选牌', Playing: '放骰 / 行动', RoundEnd: '轮末结算', Finished: '终局' };
 const formatter = new Intl.NumberFormat('zh-CN');
 const configurationTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
@@ -16,6 +17,7 @@ let catalog, position, edits;
 let tab = 'board', dirty = false, busy = false, searchId, connected = false, stopping = false;
 let actionRows = new Map();
 let configurations = [];
+let searchArchives = [];
 let analysisMode = 'search';
 const comparisonHelp = '均衡采样给全部合法动作追加等量样本，也可勾选动作补采样。';
 let currentTree, rootSamples = 0;
@@ -261,6 +263,10 @@ function updateControls() {
   byId('save-config').disabled = held || !position;
   configurationList.disabled = held || configurations.length === 0;
   byId('load-config').disabled = held || !position || !configurationList.value;
+  byId('search-name').disabled = held || !rootSamples;
+  byId('save-search').disabled = held || !position || !rootSamples;
+  searchArchiveList.disabled = held || !searchArchives.length;
+  byId('load-search').disabled = held || !position || !searchArchiveList.value;
   const locked = held || dirty || !position;
   const depth = currentTree?.path.length ?? 0;
   const canCompare = currentTree ? currentTree.kind === 'decision' : Boolean(position?.actions.length);
@@ -485,6 +491,74 @@ function showConfigurations(selectedId = configurations[0]?.id) {
   else configurationList.value = selectedId;
 }
 
+function showSearchArchives(selectedId = searchArchives[0]?.id) {
+  searchArchiveList.replaceChildren(...searchArchives.map(({ id, name, hand, samples, savedAt }) => {
+    const phase = hand ? '第 ' + hand + ' 手' : '开局选牌';
+    return new Option(name + ' · ' + phase + ' · ' + formatter.format(samples) + ' 样本 · '
+      + configurationTime.format(new Date(savedAt)), id);
+  }));
+  if (!searchArchives.length) searchArchiveList.add(new Option('暂无搜索存档', ''));
+  else searchArchiveList.value = selectedId;
+}
+
+function searchArchiveStatus(message, tone = 'ok') {
+  const status = byId('search-archive-status');
+  status.hidden = !message;
+  status.textContent = message;
+  status.dataset.tone = tone;
+}
+
+searchArchiveList.addEventListener('change', updateControls);
+byId('save-search-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!rootSamples || !validateSearchOptions() || !byId('samples').reportValidity() ||
+      !byId('seed').reportValidity()) return;
+  const payload = {
+    revision: position.revision, name: byId('search-name').value, path: currentTree.path,
+    setup: { seed: byId('seed').valueAsNumber, hand: position.hand },
+    settings: {
+      ownStrategy: ownStrategy.value, opponentStrategy: opponentStrategy.value,
+      options: searchOptions(), samples: byId('samples').valueAsNumber
+    }
+  };
+  runWorkspaceRequest(async () => {
+    searchArchiveStatus('正在保存…');
+    try {
+      const saved = await (await request('/api/search/archives', payload)).json();
+      searchArchives.unshift(saved);
+      showSearchArchives(saved.id);
+      searchArchiveStatus('已保存「' + saved.name + '」。');
+    } catch (error) {
+      searchArchiveStatus(error.message, 'error');
+    }
+  });
+});
+
+byId('load-search-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const selected = searchArchives.find(archive => archive.id === searchArchiveList.value);
+  if (!selected) return;
+  runWorkspaceRequest(async () => {
+    searchArchiveStatus('正在载入…');
+    try {
+      const saved = await (await request('/api/search/archives/load', { id: selected.id, revision: position.revision })).json();
+      ownStrategy.value = saved.settings.ownStrategy;
+      opponentStrategy.value = saved.settings.opponentStrategy;
+      byId('minimum-samples').value = saved.settings.options.minimumSamples;
+      byId('exploration-rate').value = +(saved.settings.options.explorationRate * 100).toPrecision(15);
+      byId('samples').value = saved.settings.samples;
+      byId('seed').value = saved.setup.seed;
+      byId('search-name').value = selected.name;
+      showPosition(saved.position);
+      showTree(saved.tree);
+      setStatus('stopped');
+      searchArchiveStatus('已载入「' + selected.name + '」，可继续搜索。');
+    } catch (error) {
+      searchArchiveStatus(error.message, 'error');
+    }
+  });
+});
+
 configurationList.addEventListener('change', updateControls);
 byId('save-configuration').addEventListener('submit', event => {
   event.preventDefault();
@@ -561,19 +635,25 @@ function analysisPayload(settings) {
   return { revision: position.revision, ownStrategy: ownStrategy.value, opponentStrategy: opponentStrategy.value, ...settings };
 }
 
+function searchOptions() {
+  return {
+    minimumSamples: byId('minimum-samples').valueAsNumber,
+    explorationRate: byId('exploration-rate').valueAsNumber / 100
+  };
+}
+
+function validateSearchOptions() {
+  const inputs = [byId('minimum-samples'), byId('exploration-rate')];
+  if (inputs.every(input => input.validity.valid)) return true;
+  document.querySelector('.tree-options').open = true;
+  return inputs.every(input => input.reportValidity());
+}
+
 async function runAnalysis(mode, settings) {
-  if (searchId || busy || dirty) return;
-  if (!byId('minimum-samples').validity.valid || !byId('exploration-rate').validity.valid) {
-    document.querySelector('.tree-options').open = true;
-    byId('minimum-samples').reportValidity();
-    byId('exploration-rate').reportValidity();
-    return;
-  }
+  if (searchId || busy || dirty || !validateSearchOptions()) return;
   analysisMode = mode;
   searchId = crypto.randomUUID();
-  const payload = analysisPayload({ id: searchId, ...settings, options: {
-    minimumSamples: byId('minimum-samples').valueAsNumber, explorationRate: byId('exploration-rate').valueAsNumber / 100
-  } });
+  const payload = analysisPayload({ id: searchId, ...settings, options: searchOptions() });
   notice();
   setStatus('running');
   updateControls();
@@ -640,6 +720,16 @@ try {
   showPosition(await positionResponse.json());
   configurations = await (await request('/api/configurations')).json();
   showConfigurations();
+  const archivesResponse = await fetch('/api/search/archives');
+  if (archivesResponse.status !== 404) {
+    byId('search-archives').hidden = false;
+    if (archivesResponse.ok) {
+      searchArchives = await archivesResponse.json();
+      showSearchArchives();
+    } else {
+      searchArchiveStatus('无法读取本机的搜索存档。', 'error');
+    }
+  }
 } catch (error) {
   notice(error.message);
 } finally {

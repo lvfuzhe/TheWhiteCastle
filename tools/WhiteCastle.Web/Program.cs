@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.FileProviders;
@@ -7,10 +8,15 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:5077");
 
 using var presetFile = typeof(Program).Assembly.GetManifestResourceStream("weak-2p.json");
+var presetSignature = Convert.ToHexString(SHA256.HashData(presetFile));
+presetFile.Position = 0;
 var preset = JsonSerializer.Deserialize<WhiteCastle.AiPreset>(presetFile, new JsonSerializerOptions { IncludeFields = true });
 var configurationDirectory = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "../../UserSettings/AnalysisConfigurations"));
+var searchDirectory = Path.Combine(Path.GetDirectoryName(configurationDirectory), "AnalysisSearches");
 builder.Services.AddSingleton(sp => new AnalysisConfigurations(configurationDirectory, sp.GetRequiredService<ILogger<AnalysisConfigurations>>()));
-builder.Services.AddSingleton(sp => new AnalysisWorkspace(preset, sp.GetRequiredService<AnalysisConfigurations>()));
+builder.Services.AddSingleton(sp => new SearchArchives(searchDirectory, presetSignature, sp.GetRequiredService<ILogger<SearchArchives>>()));
+builder.Services.AddSingleton(sp => new AnalysisWorkspace(preset, sp.GetRequiredService<AnalysisConfigurations>(),
+    sp.GetRequiredService<SearchArchives>()));
 
 var app = builder.Build();
 var wireJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -42,6 +48,11 @@ app.MapPost("/api/configurations/load", (LoadConfigurationRequest request, Analy
     Edit(() => workspace.LoadConfiguration(request)));
 app.MapPost("/api/tree", (TreeRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.Inspect(request)));
+app.MapGet("/api/search/archives", (SearchArchives archives) => Edit(archives.List));
+app.MapPost("/api/search/archives", (SaveSearchRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.SaveSearch(request)));
+app.MapPost("/api/search/archives/load", (LoadSearchRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.LoadSearch(request)));
 app.MapPost("/api/search/stop", (SearchRequest request, AnalysisWorkspace workspace) =>
 {
     workspace.Stop(request.Id);

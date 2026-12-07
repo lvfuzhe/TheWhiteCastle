@@ -1,0 +1,123 @@
+namespace WhiteCastle.Web;
+
+sealed partial class AnalysisTree
+{
+    internal sealed record Checkpoint(ulong RandomState, ulong TrialSalt, NodeCheckpoint[] Nodes);
+    internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
+    internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits, double Priority, int ChanceSeed);
+
+    internal Checkpoint CaptureCheckpoint()
+    {
+        var nodes = new NodeCheckpoint[nextNode];
+        foreach (var node in positions.Values)
+            nodes[node.Id - 1] = new NodeCheckpoint(node.Prepared, node.Samples, node.Direct,
+                node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
+                    edge.NaturalVisits, edge.Priority, edge.ChanceSeed)).ToArray());
+        return new Checkpoint(randomState, trialSalt, nodes);
+    }
+
+    internal static AnalysisTree Restore(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
+        Checkpoint checkpoint)
+    {
+        if (checkpoint?.Nodes is not { Length: > 0 })
+            throw new InvalidDataException("Missing search tree.");
+        var tree = new AnalysisTree(state, preset, ownGoal, opponentGoal, prepareRoot: false)
+        {
+            randomState = checkpoint.RandomState,
+            trialSalt = checkpoint.TrialSalt
+        };
+        var nodes = new Node[checkpoint.Nodes.Length];
+        var links = new HashSet<int>();
+        var buffers = new List<State>();
+        tree.RestoreNode(1, 0, checkpoint.Nodes, nodes, links, buffers);
+        if (tree.positions.Count != nodes.Length || links.Count != tree.nextLink)
+            throw new InvalidDataException("Disconnected checkpoint entries.");
+        tree.nextNode = nodes.Length;
+        foreach (var node in nodes.OrderByDescending(node => node.Depth)) RefreshEstimate(node);
+        return tree;
+    }
+
+    // Rebuild merged positions and parent links from the saved root and incoming moves.
+    // Reuse a state buffer at each depth instead of storing a board at every node.
+    Node RestoreNode(int id, int depth, NodeCheckpoint[] source, Node[] nodes, HashSet<int> links, List<State> buffers)
+    {
+        if (id < 1 || id > nodes.Length) throw new InvalidDataException("Invalid checkpoint node ID.");
+        var key = (depth, positionKeys.ReadPublic(simulation.State));
+        if (positions.TryGetValue(key, out var existing) && nodes[id - 1] == existing) return existing;
+        if (nodes[id - 1] != null || (existing != null && id != 1))
+            throw new InvalidDataException("Incompatible checkpoint position.");
+
+        var saved = source[id - 1] ?? throw new InvalidDataException("Missing checkpoint node.");
+        var node = existing ?? new Node(id, depth, simulation);
+        positions[key] = nodes[id - 1] = node;
+        node.Prepared = saved.Prepared;
+        node.Samples = saved.Samples;
+        node.Direct = saved.Direct;
+
+        var edges = saved.Edges ?? throw new InvalidDataException("Missing checkpoint links.");
+        bool chance = node.Kind == "chance";
+        if (node.Kind == "decision" && node.Prepared)
+        {
+            simulation.FillAnalysisChoices(choices);
+            if (choices.Count != edges.Length) throw new InvalidDataException("Incompatible legal moves.");
+            // Build all moves before recursion, which reuses the choices buffer.
+            for (int i = 0; i < edges.Length; i++)
+            {
+                var choice = choices[i];
+                var edge = edges[i];
+                if (edge?.Id != choice.id) throw new InvalidDataException("Incompatible legal move.");
+                node.Edges.Add(new Edge(edge.Link, choice.id, choice.label, choice.asset, new CastleMove(choice)));
+            }
+        }
+        else if (!chance && edges.Length > 0) throw new InvalidDataException("Unexpected checkpoint links.");
+
+        if (edges.Length > 0)
+        {
+            if (buffers.Count == depth) buffers.Add(State.CreateBuffer(2));
+            buffers[depth].CopyFrom(simulation.State);
+            if (chance) node.Outcomes = new Dictionary<Node, Edge>();
+        }
+        long remaining = saved.Samples;
+        for (int i = 0; i < edges.Length; i++)
+        {
+            var entry = edges[i];
+            if (entry == null || entry.Link < 1 || !links.Add(entry.Link) ||
+                entry.Visits < 0 || entry.Visits > remaining ||
+                entry.NaturalVisits < 0 || entry.NaturalVisits > entry.Visits || !double.IsFinite(entry.Priority) ||
+                (chance ? entry.Target == 0 : entry.NaturalVisits != 0) ||
+                (entry.Target == 0 && entry.Visits != 0))
+                throw new InvalidDataException("Invalid checkpoint link.");
+            remaining -= entry.Visits;
+            nextLink = Math.Max(nextLink, entry.Link);
+
+            simulation.State.CopyFrom(buffers[depth]);
+            Edge edge;
+            if (chance)
+            {
+                int room = simulation.State.tasks.Count == 0 ? -1 : simulation.State.tasks[0].arg;
+                simulation.ResolveChance(new Random(entry.ChanceSeed));
+                edge = DescribeChance(entry.Link, entry.Target, room, entry.ChanceSeed);
+                node.Edges.Add(edge);
+            }
+            else
+            {
+                edge = node.Edges[i];
+                if (entry.Target != 0) simulation.Apply(edge.Move);
+            }
+            edge.Visits = entry.Visits;
+            edge.NaturalVisits = entry.NaturalVisits;
+            edge.Priority = entry.Priority;
+            edge.Open = entry.Visits != 0;
+            if (entry.Target != 0)
+            {
+                edge.Target = RestoreNode(entry.Target, depth + 1, source, nodes, links, buffers);
+                if (chance && !node.Outcomes.TryAdd(edge.Target, edge))
+                    throw new InvalidDataException("Duplicate chance outcome.");
+                edge.Target.Parents.Add(node);
+            }
+        }
+        if (remaining < 0 || node.Direct.Weight != remaining || node.Direct.SampleWeightSquared != remaining)
+            throw new InvalidDataException("Inconsistent checkpoint samples.");
+        return node;
+    }
+}
