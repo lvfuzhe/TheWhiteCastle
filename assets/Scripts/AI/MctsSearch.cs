@@ -25,13 +25,15 @@ namespace PortableBoardAi
     {
         private struct Node
         {
-            public int Scope, FirstEdge, EdgeCount, Visits;
+            public int Scope, FirstEdge, EdgeCount;
+            public long Visits;
         }
 
         private struct Edge
         {
             public TMove Move;
-            public int Target, Next, Visits;
+            public int Target, Next;
+            public long Visits;
         }
 
         private readonly TState simulation;
@@ -57,7 +59,9 @@ namespace PortableBoardAi
         private Edge[] edges = Array.Empty<Edge>();
         private double[] totals = Array.Empty<double>();
         private int nodeCount, edgeCount;
-        public int CompletedIterations { get; private set; }
+        private long completedIterations;
+        private TMove[] observedMoves = Array.Empty<TMove>();
+        public int CompletedIterations => (int)Math.Min(completedIterations, int.MaxValue);
         internal int TranspositionHits { get; private set; }
         internal int MaximumDepth { get; private set; }
         internal int ChanceOutcomes => chanceChildren.Count;
@@ -109,14 +113,30 @@ namespace PortableBoardAi
 
         public bool TryFindMove(TState snapshot, int iterations, int seed, out TMove move,
             bool sampleHidden = true, int milliseconds = 0, CancellationToken cancellation = default)
+            => Run(snapshot, iterations, seed, out move, sampleHidden, milliseconds, cancellation, null);
+
+        internal void Analyze(TState snapshot, int seed, bool sampleHidden,
+            Action<long, (TMove Move, long Visits)[]> report, CancellationToken cancellation)
+        {
+            observedMoves = Array.Empty<TMove>();
+            try
+            {
+                Run(snapshot, null, seed, out _, sampleHidden, 0, cancellation, report);
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            Report(report);
+        }
+
+        private bool Run(TState snapshot, int? iterations, int seed, out TMove move, bool sampleHidden,
+            int milliseconds, CancellationToken cancellation, Action<long, (TMove Move, long Visits)[]> report)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (ReferenceEquals(snapshot, simulation)) throw new ArgumentException("Use a detached snapshot.", nameof(snapshot));
             if (iterations < 0) throw new ArgumentOutOfRangeException(nameof(iterations));
             if (milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
-            cancellation.ThrowIfCancellationRequested();
-            CompletedIterations = 0;
+            completedIterations = 0;
             TranspositionHits = MaximumDepth = nodeCount = edgeCount = 0;
+            cancellation.ThrowIfCancellationRequested();
             transpositions.Clear();
             chanceChildren.Clear();
             move = default;
@@ -129,22 +149,21 @@ namespace PortableBoardAi
             var rootPlayer = snapshot.PlayerToMove;
             simulation.CopyFrom(snapshot);
             var count = ReadMoves();
+            if (report != null) observedMoves = moves.AsSpan(0, count).ToArray();
             move = BestHeuristicMove(count, random, false);
             if (count == 1 || iterations == 0) return true;
 
-            var requiredNodes = checked(iterations + 1);
-            if (nodes.Length < requiredNodes)
-            {
-                nodes = new Node[requiredNodes];
-                edges = new Edge[requiredNodes];
-                totals = new double[checked(requiredNodes * playerCount)];
-            }
+            EnsureCapacity(checked((iterations ?? 256) + 1));
             nodeCount = 1;
             nodes[0] = default;
-            for (var iteration = 0; iteration < iterations; iteration++)
+            long nextReport = started;
+            while (!iterations.HasValue || completedIterations < iterations.Value)
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (Stopwatch.GetTimestamp() >= deadline) break;
+                // Each iteration adds at most one node and one edge.
+                if (!iterations.HasValue && Math.Max(nodeCount, edgeCount + 1) == nodes.Length)
+                    EnsureCapacity(checked(nodes.Length * 2));
 
                 simulation.CopyFrom(snapshot);
                 if (sampleHidden) simulation.SampleHidden(random);
@@ -195,7 +214,7 @@ namespace PortableBoardAi
                 }
                 if (Stopwatch.GetTimestamp() >= deadline) break;
                 if (!solved) simulation.Evaluate(utilities);
-                CompletedIterations++;
+                completedIterations++;
                 MaximumDepth = Math.Max(MaximumDepth, depth);
                 nodes[0].Visits++;
                 for (var index = 0; index < depth; index++)
@@ -211,12 +230,37 @@ namespace PortableBoardAi
                     for (var seat = 0; seat < playerCount; seat++)
                         totals[visited * playerCount + seat] += utilities[seat];
                 }
+                if (report != null && Stopwatch.GetTimestamp() >= nextReport)
+                {
+                    Report(report);
+                    nextReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
+                }
             }
 
             simulation.CopyFrom(snapshot);
             var best = PlanEdge(0, rootPlayer);
             if (best != 0) move = edges[best].Move;
             return true;
+        }
+
+        private void EnsureCapacity(int required)
+        {
+            if (nodes.Length >= required) return;
+            Array.Resize(ref nodes, required);
+            Array.Resize(ref edges, required);
+            Array.Resize(ref totals, checked(required * playerCount));
+        }
+
+        private void Report(Action<long, (TMove Move, long Visits)[]> report)
+        {
+            var frame = new (TMove Move, long Visits)[observedMoves.Length];
+            for (int i = 0; i < frame.Length; i++)
+            {
+                var move = observedMoves[i];
+                int edge = nodeCount == 0 ? 0 : FindEdge(0, move);
+                frame[i] = (move, edge == 0 ? 0 : edges[edge].Visits);
+            }
+            report(completedIterations, frame);
         }
 
         internal void AppendPlan(TState snapshot, TMove first, List<TMove> plan, Func<TMove, bool> endsTurn,

@@ -496,10 +496,7 @@ namespace WhiteCastle
             {
                 int i=int.Parse(a[1]);int resource=s.draftResources[i];
                 p.startingResource=resource;p.actionCard=s.draftActions[i];
-                p.lantern.Add(Catalog.Gain(resource<=3?Resource.Pearl:resource<=6?Resource.Iron:Resource.Food));
-                if(resource==1) p.lantern.Add(Catalog.Gain(Resource.Coin));
-                if(resource==4) p.lantern.Add(Catalog.Gain(Resource.Seal));
-                if(resource==7) p.lantern.Add(Catalog.Gain(Resource.Point));
+                p.lantern.AddRange(Catalog.StartingLantern(resource));
                 s.draftResources[i]=0;s.placed=true;Push(Catalog.Starting(resource));return;
             }
             if(a[0]=="place")

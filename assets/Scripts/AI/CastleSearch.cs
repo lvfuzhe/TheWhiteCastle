@@ -128,6 +128,14 @@ namespace WhiteCastle
             if (!preset.Omniscient) Rules.ReconstructPublicCardPools(snapshot.State);
         }
 
+        internal void AnalyzeWeakDuel(int seed, Action<long, (CastleMove Move, long Visits)[]> report,
+            CancellationToken cancellation)
+        {
+            if (preset.id != "weak-2p" || publicEndgame != null)
+                throw new InvalidOperationException("Live analysis requires the standard weak duel preset.");
+            search.Analyze(snapshot, seed, sampleHidden:false, report, cancellation);
+        }
+
         public bool TryFindMove(int seed, out CastleMove move, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null)
         {

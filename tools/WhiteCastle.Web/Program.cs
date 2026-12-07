@@ -1,0 +1,72 @@
+using System.Text.Json;
+using Microsoft.Extensions.FileProviders;
+using WhiteCastle.Web;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:5077");
+
+using var presetFile = typeof(Program).Assembly.GetManifestResourceStream("weak-2p.json");
+var preset = JsonSerializer.Deserialize<WhiteCastle.AiPreset>(presetFile, new JsonSerializerOptions { IncludeFields = true });
+builder.Services.AddSingleton(new AnalysisWorkspace(preset));
+
+var app = builder.Build();
+var wireJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var assets = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "../../assets/Resources/Bga"));
+app.UseDefaultFiles();
+app.UseStaticFiles();
+foreach (string folder in new[] { "cards", "components" })
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(Path.Combine(assets, folder, "base")),
+        RequestPath = "/art/" + folder + "/base"
+    });
+
+app.MapGet("/api/catalog", () => PositionEditor.CatalogView());
+app.MapGet("/api/position", (AnalysisWorkspace workspace) => workspace.View());
+app.MapPost("/api/setup", (SetupRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.Setup(request)));
+app.MapPost("/api/position", (PositionEdits edits, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.ApplyEdits(edits)));
+app.MapPost("/api/choice", (ChoiceRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.Choose(request)));
+app.MapPost("/api/search/stop", (SearchRequest request, AnalysisWorkspace workspace) =>
+{
+    workspace.Stop(request.Id);
+    return Results.NoContent();
+});
+app.MapPost("/api/search", async (SearchRequest request, AnalysisWorkspace workspace, HttpContext context,
+    IHostApplicationLifetime lifetime) =>
+{
+    var response = context.Response;
+    using var disconnected = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+    try
+    {
+        var frames = workspace.Start(request, disconnected.Token);
+        response.ContentType = "application/x-ndjson; charset=utf-8";
+        response.Headers.CacheControl = "no-store";
+        await response.StartAsync(disconnected.Token);
+        await foreach (var frame in frames.ReadAllAsync(disconnected.Token))
+        {
+            await response.WriteAsync(JsonSerializer.Serialize(frame, wireJson) + "\n",
+                disconnected.Token);
+            await response.Body.FlushAsync(disconnected.Token);
+        }
+    }
+    catch (OperationCanceledException) when (disconnected.IsCancellationRequested) { }
+    catch (InvalidOperationException error) when (!response.HasStarted)
+    {
+        await Results.BadRequest(new { error = error.Message }).ExecuteAsync(context);
+    }
+    finally { disconnected.Cancel(); }
+});
+
+app.Run();
+
+static IResult Edit(Func<PositionView> edit)
+{
+    try { return Results.Ok(edit()); }
+    catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = error.Message });
+    }
+}

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../assets/Scripts/Rules/*.cs" />
+    <Compile Include="../../assets/Scripts/AI/*.cs" />
+    <EmbeddedResource Include="../../assets/Resources/AI/weak-2p.json" LogicalName="weak-2p.json" />
+  </ItemGroup>
+</Project>

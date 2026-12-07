@@ -108,6 +108,14 @@ namespace WhiteCastle
                 All(Gain(Resource.Food,4),Gain(Resource.Iron,2),Gain(Resource.Coin,3),Gain(Resource.Seal,2))
             }[id-1].Copy();
         }
+        internal static List<Effect> StartingLantern(int id)
+        {
+            var effects = new List<Effect> { Gain(id <= 3 ? Resource.Pearl : id <= 6 ? Resource.Iron : Resource.Food) };
+            if (id == 1) effects.Add(Gain(Resource.Coin));
+            if (id == 4) effects.Add(Gain(Resource.Seal));
+            if (id == 7) effects.Add(Gain(Resource.Point));
+            return effects;
+        }
         public static string Describe(Effect e)
         {
             switch(e.kind)

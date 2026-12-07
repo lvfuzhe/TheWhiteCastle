@@ -19,6 +19,12 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 
 在 macOS 上运行 `python3 tools/build_project.py`，会验证工程并构建 macOS 应用。
 
+## 双人局面分析网页
+
+在仓库根目录运行 `dotnet run --project tools/WhiteCastle.Web -c Release`（需要 .NET 8），打开 [本机分析网页](http://127.0.0.1:5077)。选择开局选牌或第 1–18 手，用种子生成可编辑的示例局面。公共版图和双方玩家页可调整卡牌、骰点与占位、资源、白鹭和家族成员。点击「应用修改」后会重新列出合法动作。
+
+点击「开始搜索」以双人弱档 ISMCTS 持续分析当前决策。每个动作显示访问次数和占比，占比是该动作的访问次数除以搜索总次数。弱档筛掉的动作仍可手动执行。点击「停止」会保留最后一批结果。可以执行选中的动作并继续分析下一步。
+
 ## 功能
 
 - 2 / 3 / 4 人主页、姓名、随机先手和顺时针座位；顶排玩家版图旋转 180°。

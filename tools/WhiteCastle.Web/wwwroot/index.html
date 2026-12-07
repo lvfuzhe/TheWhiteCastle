@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>双人局面分析 · 姬路城</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <span class="brand">姬路城</span>
+      <span class="product">对局工具</span>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <div>
+        <h1>双人局面分析</h1>
+        <p class="position-caption" id="position-caption">正在载入局面…</p>
+      </div>
+      <form class="setup" id="setup">
+        <label>手数<select id="hand" aria-label="手数"></select></label>
+        <label>种子<input id="seed" type="number" value="42" min="-2147483648" max="2147483647" required></label>
+        <button class="button secondary" id="generate">生成局面</button>
+      </form>
+    </div>
+
+    <p class="notice" id="notice" role="status" hidden></p>
+    <div class="workspace">
+      <section class="editor">
+        <div class="editor-toolbar">
+          <nav id="tabs" aria-label="局面编辑">
+            <button type="button" class="tab" data-tab="board" aria-pressed="true">公共版图</button>
+            <button type="button" class="tab" data-tab="0" aria-pressed="false">玩家 1</button>
+            <button type="button" class="tab" data-tab="1" aria-pressed="false">玩家 2</button>
+          </nav>
+          <button type="button" class="button secondary" id="apply" disabled>应用修改</button>
+        </div>
+        <form id="editor-form">
+          <fieldset id="editor-fields" disabled><div id="editor-content"></div></fieldset>
+        </form>
+      </section>
+
+      <aside class="analysis" aria-label="弱 AI 搜索">
+        <div class="analysis-head">
+          <div class="analysis-title">
+            <h2>弱 AI 搜索</h2>
+            <span class="search-status" id="search-status" role="status">待开始</span>
+          </div>
+          <div class="search-controls">
+            <button class="button start" id="start" disabled>开始搜索</button>
+            <button class="button stop" id="stop" disabled>停止</button>
+          </div>
+          <div class="analysis-stats">
+            <div><span>搜索次数</span><strong id="iterations">0</strong></div>
+            <div><span>合法动作</span><strong id="action-count">0</strong></div>
+          </div>
+        </div>
+        <div class="actions-head">
+          <p>访问占比 = 动作访问次数 ÷ 总次数</p>
+          <label class="sort-label"><input id="sort" type="checkbox"> 按占比排序</label>
+        </div>
+        <div id="actions" class="actions" aria-label="合法动作"></div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

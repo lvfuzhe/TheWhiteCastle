@@ -1,0 +1,446 @@
+const byId = id => document.getElementById(id);
+const fields = byId('editor-fields');
+const editor = byId('editor-content');
+const actions = byId('actions');
+const phaseLabels = { Draft: '开局选牌', Playing: '放骰 / 行动', RoundEnd: '轮末结算', Finished: '终局' };
+const seatNames = ['玩家 1', '玩家 2'];
+const colorFiles = ['red', 'black', 'white'];
+const formatter = new Intl.NumberFormat('zh-CN');
+
+let catalog, position, edits;
+let tab = 'board', dirty = false, busy = false, searchId, connected = false, stopping = false;
+let actionRows = new Map();
+
+function element(tag, className, ...content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...content);
+  return node;
+}
+
+function option(value, label = String(value)) {
+  return [value, label];
+}
+
+function range(first, last, label) {
+  return Array.from({ length: last - first + 1 }, (_, i) => option(first + i, label?.(first + i)));
+}
+
+function select(label, options, value, update) {
+  const node = element('select');
+  node.setAttribute('aria-label', label);
+  for (const [id, description] of options) node.append(new Option(description, id));
+  node.value = value;
+  node.addEventListener('change', () => {
+    update(Number(node.value));
+    markDirty();
+  });
+  return node;
+}
+
+function number(label, value, min, max, update) {
+  const node = element('input');
+  Object.assign(node, { type: 'number', value, min, max, required: true });
+  node.setAttribute('aria-label', label);
+  node.addEventListener('input', () => {
+    update(node.valueAsNumber);
+    markDirty();
+  });
+  return node;
+}
+
+function labelled(label, input) {
+  return element('label', '', element('span', '', label), input);
+}
+
+function picture(asset, className = '') {
+  const node = element('img', className);
+  node.alt = '';
+  node.loading = 'lazy';
+  if (asset) node.src = artUrl(asset);
+  return node;
+}
+
+function artUrl(asset) {
+  return '/art/' + asset.replace(/^Bga\//, '') + '.png';
+}
+
+function card(label, list, value, update) {
+  const artwork = picture(list.find(item => item.id === value)?.asset, 'card-art');
+  const input = select(label, list.map(item => option(item.id, '#' + item.id + ' · ' + item.label)), value, id => {
+    artwork.src = artUrl(list.find(item => item.id === id).asset);
+    update(id);
+  });
+  return element('div', 'card', element('span', 'card-caption', label), artwork, input);
+}
+
+function section(title, ...content) {
+  return element('section', 'editor-section', element('h3', '', title), ...content);
+}
+
+function details(title, ...content) {
+  return element('details', 'editor-section details', element('summary', '', title), element('div', '', ...content));
+}
+
+function cardByIds(ids) {
+  return catalog.cards.filter(item => ids.includes(item.id));
+}
+
+function renderEditor() {
+  const warning = position.editable ? [] : [element('p', 'editor-warning', '结算完成后可编辑局面，也可以生成指定手数的局面。')];
+  editor.replaceChildren(...warning, ...(tab === 'board' ? renderBoard() : renderPlayer(Number(tab))));
+  for (const button of byId('tabs').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
+  }
+}
+
+function renderBoard() {
+  const b = edits.board;
+  const first = select('本轮先手', seatNames.map((name, i) => option(i, name)), b.first, value => { b.first = value; });
+  first.disabled = !position.firstEditable;
+  const lead = select('白鹭同格时领先', seatNames.map((name, i) => option(i, name)), edits.heronLeader,
+    value => { edits.heronLeader = value; });
+  const rooms = b.rooms.map((value, i) => {
+    if (!value) return element('div', 'card', catalog.spaces[i] + ' · 待补牌');
+    const item = card(catalog.spaces[i], cardByIds(i < 3 ? catalog.stewards : catalog.diplomats), value,
+      id => { b.rooms[i] = id; });
+    const start = i < 3 ? i * 3 : 9 + (i - 3) * 2;
+    const colors = range(start, start + (i < 3 ? 2 : 1)).map(([index], row) =>
+      select(catalog.spaces[i] + '第 ' + (row + 1) + ' 行骰色', catalog.colors.map((name, c) => option(c, name)),
+        b.roomColors[index], color => { b.roomColors[index] = color; }));
+    item.append(element('div', 'fields', ...colors));
+    return item;
+  });
+
+  const placementCount = element('span');
+  function updateDiceCount() {
+    placementCount.textContent = '已放置 ' + b.dice.filter(die => die.space >= 0).length + ' / 9';
+  }
+  const dice = catalog.colors.map((color, i) => {
+    const side = select(color + '桥单骰位置', [option(0, '左端'), option(1, '右端')], (b.rightBridgeMask >> i) & 1,
+      value => { b.rightBridgeMask = (b.rightBridgeMask & ~(1 << i)) | (value << i); });
+    function updateSide() {
+      side.parentElement.hidden = b.dice.filter(die => die.color === i && die.space < 0).length !== 1;
+    }
+    const heading = element('div', 'dice-color', element('strong', '', color + '骰'), labelled('单骰', side));
+    const items = b.dice.filter(die => die.color === i).map((die, index) => {
+      const icon = picture(diceAsset(i, die.value));
+      const name = color + '骰 ' + (index + 1);
+      const face = select(name + '点数', range(1, 6), die.value, value => {
+        die.value = value;
+        icon.src = artUrl(diceAsset(i, value));
+      });
+      const spots = [option(-1, '桥上'), ...catalog.spaces.map((label, id) => option(id, label)).filter(([id]) => id < 8 || (id - 8) % 3 === i)];
+      const location = select(name + '位置', spots, die.space, value => {
+        die.space = value;
+        updateDiceCount();
+        updateSide();
+      });
+      return element('div', 'die', icon, face, location);
+    });
+    updateSide();
+    return element('div', 'dice-group', heading, element('div', 'dice-grid', ...items));
+  });
+  updateDiceCount();
+
+  const gardens = b.gardens.map((value, i) => card(catalog.colors[i >> 1] + '桥 · ' + (i % 2 === 0 ? '岩石' : '植物'),
+    catalog.gardens.filter(item => (item.id > 5) === (i % 2 === 1)), value, id => { b.gardens[i] = id; }));
+  const yards = b.yards.map((value, i) => card(['1 铁训练场', '3 铁训练场', '5 铁训练场 · 左', '5 铁训练场 · 右'][i],
+    catalog.yards.filter(item => (item.id >= 8) === (i === 0 || i === 3)), value, id => { b.yards[i] = id; }));
+  const well = b.well.map((value, i) => {
+    const name = '水井板块 ' + (i + 1);
+    return labelled(name, select(name, ['钱币', '任意资源', '粮食', '珍珠', '铁'].map((label, id) => option(id, label)),
+      value, id => { b.well[i] = id; }));
+  });
+
+  const topCourtiers = edits.players.flatMap((p, seat) => p.courtiers.flatMap((room, piece) =>
+    room === 6 ? [option(seat * 5 + piece, seatNames[seat] + ' · 家臣 ' + (piece + 1))] : []));
+  const favors = b.favors.map((value, i) => {
+    const name = '恩惠 ' + (i + 1);
+    return labelled(name, select(name, [option(-1, '未领取'), ...topCourtiers], value, id => { b.favors[i] = id; }));
+  });
+  const draft = b.draftResources.flatMap((value, i) => value ? [
+    card('组合 ' + (i + 1) + ' · 资源牌', catalog.starting, value, id => { b.draftResources[i] = id; }),
+    card('组合 ' + (i + 1) + ' · 行动牌', cardByIds([301, 302, 303]), b.draftActions[i], id => { b.draftActions[i] = id; })
+  ] : []);
+
+  return [
+    section('行动顺序', element('div', 'fields', labelled('本轮先手', first), labelled('白鹭同格时领先', lead))),
+    ...(position.phase === 'Draft' ? [section('起始组合', element('div', 'card-grid', ...draft))] : []),
+    element('section', 'editor-section', element('div', 'dice-header', element('h3', '', '桥骰与落点'), placementCount), ...dice),
+    section('城堡房间', element('div', 'card-grid', ...rooms)),
+    details('花园与训练场', element('div', 'card-grid', ...gardens), element('h3', '', '训练场'), element('div', 'card-grid', ...yards)),
+    details('水井与大名房间', element('div', 'fields', ...well), element('h3', '', '大名牌'),
+      element('div', 'card-grid', card('大名牌', catalog.daimyo, b.daimyo, id => { b.daimyo = id; })),
+      element('div', 'fields', ...favors))
+  ];
+}
+
+function diceAsset(color, value) {
+  return 'Bga/components/base/dice/' + colorFiles[color] + '-' + value;
+}
+
+function renderPlayer(seat) {
+  const p = edits.players[seat];
+  const resources = p.resources.map((value, i) => {
+    const name = catalog.resources[i];
+    return labelled(name, number(name, value, 0, [7, 7, 7, 999999, 5, 999999, 20][i],
+      amount => { p.resources[i] = amount; }));
+  });
+  const members = (name, pieces, choices) => [
+    element('h3', '', name),
+    element('div', 'family-row', ...pieces.map((location, i) => {
+      const label = name + ' ' + (i + 1);
+      return labelled(label, select(label, choices, location, id => {
+        pieces[i] = id;
+        if (name === '家臣' && id !== 6) {
+          edits.board.favors = edits.board.favors.map(favor => favor === seat * 5 + i ? -1 : favor);
+        }
+      }));
+    }))
+  ];
+  const family = element('section', 'editor-section',
+    ...members('家臣', p.courtiers, [option(-1, '个人版图'), option(0, '城门'),
+      ...catalog.spaces.slice(0, 5).map((name, i) => option(i + 1, name)), option(6, '大名房间')]),
+    ...members('园丁', p.gardeners, [option(-1, '个人版图'), ...range(0, 5, i => '花园 ' + (i + 1))]),
+    ...members('武士', p.warriors, [option(-1, '个人版图'), ...range(0, 2, i => '训练场 ' + (i + 1))]));
+
+  const cards = [];
+  if (position.phase !== 'Draft' && p.actionCard) {
+    cards.push(section('个人卡牌', element('div', 'card-grid',
+      card('行动牌', catalog.cards, p.actionCard, id => { p.actionCard = id; }),
+      card('起始资源牌', catalog.starting, p.startingResource, id => { p.startingResource = id; }))));
+    const options = catalog.cards.map(item => option(item.id, '#' + item.id + ' · ' + item.label));
+    const lanternRows = element('div');
+    function renderLantern() {
+      lanternRows.replaceChildren(...p.lanternCards.map((id, i) => {
+        const remove = element('button', 'button secondary', '移除');
+        remove.type = 'button';
+        remove.addEventListener('click', () => {
+          p.lanternCards.splice(i, 1);
+          markDirty();
+          renderLantern();
+        });
+        return element('div', 'lantern-row', select('灯笼牌 ' + (i + 1), options, id, value => { p.lanternCards[i] = value; }), remove);
+      }));
+    }
+    renderLantern();
+    const add = element('button', 'button secondary', '添加灯笼牌');
+    add.type = 'button';
+    add.addEventListener('click', () => {
+      p.lanternCards.push(301);
+      markDirty();
+      renderLantern();
+    });
+    cards.push(details('灯笼牌（起始牌由起始资源决定）', lanternRows, add));
+  }
+  return [section('资源与分数', element('div', 'fields', ...resources)), ...cards, family];
+}
+
+function markDirty() {
+  dirty = true;
+  updateControls();
+}
+
+function updateControls() {
+  const held = busy || Boolean(searchId);
+  fields.disabled = held || !position?.editable;
+  byId('apply').disabled = held || !position?.editable || !dirty;
+  byId('generate').disabled = held;
+  byId('hand').disabled = held;
+  byId('seed').disabled = held;
+  byId('start').disabled = held || dirty || !position?.actions.length;
+  byId('stop').disabled = !connected || stopping;
+  for (const row of actionRows.values()) row.execute.disabled = held || dirty;
+}
+
+function renderActions() {
+  actionRows = new Map();
+  actions.replaceChildren();
+  byId('action-count').textContent = position.actions.length;
+  for (const action of position.actions) {
+    let asset = action.asset;
+    if (action.id.startsWith('draft:')) {
+      const slot = Number(action.id.split(':')[1]);
+      asset = position.board.draftResources[slot] ? catalog.starting.find(item => item.id === position.board.draftResources[slot])?.asset : null;
+    }
+    const text = element('div', 'action-description', ...(asset ? [picture(asset)] : []), element('span', '', action.label));
+    const percent = element('strong', '', '—');
+    const count = element('small');
+    const meter = element('meter');
+    meter.max = 1;
+    meter.setAttribute('aria-label', action.label + '的访问占比');
+    const execute = element('button', 'button execute', '执行');
+    execute.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
+    const card = element('div', 'action', text, element('div', 'action-number', percent, count), meter, execute);
+    card.dataset.action = action.id;
+    actionRows.set(action.id, { card, percent, count, meter, execute, visits: 0 });
+    actions.append(card);
+  }
+  if (!actionRows.size) actions.append(element('p', 'empty', '当前局面没有合法动作。'));
+}
+
+function orderRows() {
+  const rows = [...actionRows.values()];
+  if (byId('sort').checked) rows.sort((a, b) => b.visits - a.visits);
+  rows.forEach((row, index) => {
+    if (actions.children[index] !== row.card) actions.insertBefore(row.card, actions.children[index]);
+  });
+}
+
+function showFrame(frame) {
+  const iterations = frame.iterations;
+  const counts = new Map(frame.actions.map(action => [action.id, action.visits]));
+  const forced = frame.status === 'complete' && frame.actions.length === 1 && iterations === 0;
+  byId('iterations').textContent = formatter.format(iterations);
+  for (const [id, row] of actionRows) {
+    const visits = counts.get(id) ?? 0;
+    const ratio = forced && counts.has(id) ? 1 : iterations ? visits / iterations : 0;
+    row.visits = visits;
+    row.percent.textContent = iterations || forced ? (ratio * 100).toFixed(1) + '%' : '—';
+    row.count.textContent = forced && counts.has(id) ? '唯一搜索分支' :
+      !counts.has(id) && (iterations || forced) ? '弱档过滤' : iterations ? formatter.format(visits) + ' 次' : '';
+    row.meter.value = ratio;
+  }
+  orderRows();
+  setStatus(stopping && frame.status === 'running' ? 'stopping' : frame.status);
+  if (frame.error) notice(frame.error);
+}
+
+function setStatus(state) {
+  const status = byId('search-status');
+  status.dataset.state = state;
+  status.textContent = {
+    idle: '待开始', running: '搜索中', stopping: '正在停止', stopped: '已停止', complete: '已完成', error: '搜索中断'
+  }[state];
+}
+
+function notice(message = '') {
+  const node = byId('notice');
+  node.textContent = message;
+  node.hidden = !message;
+}
+
+async function request(path, payload) {
+  const response = await fetch(path, payload === undefined ? {} : {
+    method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' }
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw new Error(problem.error || '请求失败（' + response.status + '）');
+  }
+  return response;
+}
+
+function showPosition(next) {
+  position = next;
+  edits = structuredClone({ revision: next.revision, board: next.board, players: next.players, heronLeader: next.heronLeader });
+  dirty = false;
+  const stamp = next.phase === 'Draft' ? '' : '第 ' + next.round + ' 轮 · 第 ' + next.hand + ' 手 · ';
+  const actor = next.phase === 'Finished' ? '' : ' · ' + seatNames[next.active] + '行动';
+  byId('position-caption').textContent = stamp + phaseLabels[next.phase] + actor;
+  byId('hand').value = next.hand;
+  byId('iterations').textContent = '0';
+  setStatus('idle');
+  renderEditor();
+  renderActions();
+}
+
+async function changePosition(path, payload) {
+  if (busy || searchId) return;
+  busy = true;
+  notice();
+  updateControls();
+  try {
+    const response = await request(path, payload);
+    showPosition(await response.json());
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+byId('setup').addEventListener('submit', event => {
+  event.preventDefault();
+  changePosition('/api/setup', { seed: byId('seed').valueAsNumber, hand: Number(byId('hand').value) });
+});
+byId('editor-form').addEventListener('submit', event => event.preventDefault());
+byId('apply').addEventListener('click', () => {
+  if (byId('editor-form').reportValidity()) changePosition('/api/position', edits);
+});
+byId('tabs').addEventListener('click', event => {
+  if (event.target.dataset.tab === undefined) return;
+  tab = event.target.dataset.tab;
+  renderEditor();
+});
+byId('sort').addEventListener('change', orderRows);
+byId('start').addEventListener('click', async () => {
+  searchId = crypto.randomUUID();
+  const payload = { id: searchId, revision: position.revision };
+  notice();
+  showFrame({ iterations: 0, actions: [], status: 'running' });
+  updateControls();
+  let final = false;
+  try {
+    const response = await request('/api/search', payload);
+    connected = true;
+    updateControls();
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += value;
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) {
+        const frame = JSON.parse(line);
+        final = frame.status !== 'running';
+        showFrame(frame);
+      }
+    }
+    if (!final) throw new Error('搜索连接已断开。');
+  } catch (error) {
+    setStatus('error');
+    notice(error.message);
+  } finally {
+    searchId = undefined;
+    connected = false;
+    stopping = false;
+    updateControls();
+  }
+});
+byId('stop').addEventListener('click', async () => {
+  const id = searchId;
+  stopping = true;
+  setStatus('stopping');
+  updateControls();
+  try {
+    await request('/api/search/stop', { id, revision: position.revision });
+  } catch (error) {
+    if (searchId === id) {
+      stopping = false;
+      setStatus('running');
+      notice(error.message);
+      updateControls();
+    }
+  }
+});
+
+for (const [id, name] of [option(0, '开局选牌'), ...range(1, 18, i => '第 ' + i + ' 手')]) {
+  byId('hand').append(new Option(name, id));
+}
+busy = true;
+updateControls();
+try {
+  const [catalogResponse, positionResponse] = await Promise.all([request('/api/catalog'), request('/api/position')]);
+  catalog = await catalogResponse.json();
+  showPosition(await positionResponse.json());
+} catch (error) {
+  notice(error.message);
+} finally {
+  busy = false;
+  updateControls();
+}

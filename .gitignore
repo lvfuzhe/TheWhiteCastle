@@ -13,6 +13,7 @@ Builds/
 *.app
 tests/**/bin/
 tools/WhiteCastle.Ai/bin/
+tools/WhiteCastle.Web/bin/
 tests/**/obj/
 tools/*-contact.jpg
 tools/rules-*.html
