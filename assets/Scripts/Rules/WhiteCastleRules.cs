@@ -229,7 +229,7 @@ namespace WhiteCastle
             options.Clear();
             var s=State;var p=Current;
             if(s.phase==Phase.Finished) return;
-            if(SimplifyActions && s.tasks.Count>0 && IsFlexibleGain(s.tasks[0]) && s.tasks[0].amount>1)
+            if(SimplifyActions && s.tasks.Count>0 && IsFlexibleGain(s.tasks[0]))
                 FillResourceAllocations(options,s.tasks[0].amount);
             else if(s.tasks.Count>0) FillTaskChoices(options,s.tasks[0]);
             else if(s.phase==Phase.Draft)
@@ -389,13 +389,23 @@ namespace WhiteCastle
 
         void FillResourceAllocations(List<Choice> options, int amount)
         {
-            int food = ResourceLimit(Resource.Food) - Current.Get(Resource.Food);
-            int iron = ResourceLimit(Resource.Iron) - Current.Get(Resource.Iron);
-            int pearl = ResourceLimit(Resource.Pearl) - Current.Get(Resource.Pearl);
+            Span<int> room = stackalloc int[3];
+            for (int resource = 0; resource < room.Length; resource++)
+                room[resource] = ResourceLimit((Resource)resource) - Current.resources[resource];
+            if (State.tasks.Count > 1) ReservePendingResourceGains(room,amount);
+
+            int food = room[(int)Resource.Food], iron = room[(int)Resource.Iron], pearl = room[(int)Resource.Pearl];
             int count = Math.Min(amount, food + iron + pearl);
             if (count == 0)
             {
                 options.Add(new Choice("skip", "资源已满"));
+                return;
+            }
+            if (amount == 1)
+            {
+                for (int resource = 0; resource < room.Length; resource++)
+                    if (room[resource] > 0)
+                        options.Add(new Choice("resource:"+resource,"获得 1 "+Catalog.ResourceName((Resource)resource)));
                 return;
             }
 
@@ -405,6 +415,58 @@ namespace WhiteCastle
                     int p = count - f - i;
                     options.Add(new Choice($"resources:{f}:{i}:{p}", DescribeResourceGains(f, i, p)));
                 }
+        }
+
+        void ReservePendingResourceGains(Span<int> room, int amount)
+        {
+            Span<int> fixedGains = stackalloc int[3];
+            Span<int> nextGains = stackalloc int[3];
+            fixedGains.Clear();
+            int flexible = amount;
+            for (int index = 1; index < State.tasks.Count; index++)
+            {
+                fixedGains.CopyTo(nextGains);
+                int nextFlexible = flexible;
+                if (!CountRewardOnlyTask(State.tasks[index],nextGains,ref nextFlexible)) break;
+                nextGains.CopyTo(fixedGains);
+                flexible = nextFlexible;
+            }
+
+            int totalRoom = 0;
+            for (int resource = 0; resource < room.Length; resource++)
+            {
+                if (fixedGains[resource] > room[resource]) return;
+                totalRoom += room[resource] - fixedGains[resource];
+            }
+            if (totalRoom < flexible) return;
+            for (int resource = 0; resource < room.Length; resource++)
+                room[resource] -= fixedGains[resource];
+        }
+
+        bool CountRewardOnlyTask(Effect task, Span<int> fixedGains, ref int flexible)
+        {
+            foreach (var reward in ExpandRewards(task))
+            {
+                if (reward.kind == "gain" && reward.amount >= 0)
+                {
+                    if (reward.arg <= (int)Resource.Pearl) fixedGains[reward.arg] += reward.amount;
+                    else if (reward.arg == (int)Resource.Any) flexible += reward.amount;
+                    continue;
+                }
+                if (reward.kind == "yard-reward" || reward.kind == "claim-favor")
+                {
+                    var next = reward.kind == "yard-reward" ? Catalog.Yard(State.yards[reward.arg]) :
+                        Catalog.Favors(State.daimyo)[reward.amount];
+                    if (!CountRewardOnlyTask(next,fixedGains,ref flexible)) return false;
+                    continue;
+                }
+                // Paid actions or uncertain rewards may change the available inventory space.
+                if (reward.kind is not ("sequence" or "order" or "card-actions" or "card-row" or "round-gardens"))
+                    return false;
+                foreach (var child in reward.children)
+                    if (!CountRewardOnlyTask(child,fixedGains,ref flexible)) return false;
+            }
+            return true;
         }
 
         internal void FillTaskChoices(List<Choice> options,Effect task)

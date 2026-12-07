@@ -318,6 +318,41 @@ static class Checks
         Require(capped.State.tasks.Count == 0 && capped.Current.Get(Resource.Pearl) == 7,
             "Any remaining reward must be lost when all inventories reach their caps.");
 
+        var pendingReward = state.Copy();
+        var pendingStock = pendingReward.players[pendingReward.active].resources;
+        pendingStock[(int)Resource.Food] = pendingStock[(int)Resource.Iron] = 6;
+        pendingStock[(int)Resource.Pearl] = 4;
+        pendingReward.tasks.Clear();
+        pendingReward.tasks.Add(Catalog.Gain(Resource.Any));
+        pendingReward.tasks.Add(new Effect("card-actions",110,0,
+            new Effect("card-row",2,110,Catalog.Cards[110].rows[2])));
+        var avoidsOverflow = new Rules(pendingReward,resume:false,simplifyActions:true);
+        Require(avoidsOverflow.Choices().Single().id == "resource:2",
+            "A flexible reward must leave room for food and iron from a mandatory card row.");
+        simulation.State.CopyFrom(pendingReward);
+        Require(simulation.WriteMoves(moves) == 1 && moves[0].Id == "resource:2",
+            "Search must omit allocations that would waste a mandatory reward.");
+        avoidsOverflow.Apply("resource:2");
+        avoidsOverflow.Apply("card-row:2");
+        Require(avoidsOverflow.Current.resources.Take(3).SequenceEqual(new[] { 7,7,5 }),
+            "The retained allocation must collect the full flexible and fixed rewards.");
+        pendingReward.tasks[0] = Catalog.Gain(Resource.Any,2);
+        Require(new Rules(pendingReward,resume:false,simplifyActions:true).Choices().Single().id == "resources:0:0:2",
+            "A bundled allocation must also reserve room for the mandatory rewards.");
+        pendingReward.tasks[0] = Catalog.Gain(Resource.Any);
+        pendingStock[(int)Resource.Pearl] = 7;
+        Require(new Rules(pendingReward,resume:false,simplifyActions:true).Choices().Count == 2,
+            "Allocations must remain selectable when some later overflow is unavoidable.");
+        pendingStock[(int)Resource.Pearl] = 4;
+        pendingReward.tasks.Insert(1,Catalog.Do("warrior"));
+        Require(new Rules(pendingReward,resume:false,simplifyActions:true).Choices().Count == 3,
+            "Do not reserve capacity across a deployment that can spend resources.");
+        pendingStock[(int)Resource.Food] = 3;
+        pendingReward.yards[3] = 10;
+        pendingReward.tasks[1] = new Effect("yard-reward",1,3);
+        Require(new Rules(pendingReward,resume:false,simplifyActions:true).Choices().Single().id == "resource:2",
+            "A mandatory yard reward must also reserve capacity before an earlier flexible gain.");
+
         var search = new CastleSearch(preset, 2, mergePositions:true, simplifyActions:true);
         state.tasks.Clear();
         state.tasks.Add(Catalog.Do("warrior"));
