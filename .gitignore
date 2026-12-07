@@ -5,7 +5,9 @@ __pycache__/
 [Tt]emp/
 [Oo]bj/
 [Ll]ogs/
-[Uu]ser[Ss]ettings/
+[Uu]ser[Ss]ettings/*
+!/UserSettings/AnalysisConfigurations/
+!/UserSettings/AnalysisSearches/
 Builds/
 .vs/
 *.csproj.user

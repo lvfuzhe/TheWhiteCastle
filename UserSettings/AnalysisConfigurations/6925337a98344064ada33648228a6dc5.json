@@ -1,0 +1,361 @@
+{
+  "version": 1,
+  "info": {
+    "id": "6925337a-9834-4064-ada3-3648228a6dc5",
+    "name": "临时窗口",
+    "savedAt": "2026-12-07T16:58:53.375118+00:00",
+    "hand": 0
+  },
+  "state": {
+    "version": 6,
+    "random": 4000578235,
+    "upcomingDice": [
+      1,
+      5,
+      4,
+      3,
+      3,
+      3,
+      4,
+      5,
+      1,
+      2,
+      6,
+      4,
+      4,
+      5,
+      5,
+      2,
+      5,
+      2
+    ],
+    "phase": 0,
+    "round": 1,
+    "turn": 0,
+    "active": 0,
+    "draftIndex": 0,
+    "stamp": 2,
+    "nextDie": 9,
+    "domainBonusMask": 0,
+    "placed": false,
+    "players": [
+      {
+        "name": "玩家 1",
+        "control": 0,
+        "resources": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "courtiers": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "gardeners": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "warriors": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "actionCard": 0,
+        "startingResource": 0,
+        "lantern": [],
+        "lanternCards": [],
+        "influenceStamp": 1
+      },
+      {
+        "name": "玩家 2",
+        "control": 0,
+        "resources": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "courtiers": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "gardeners": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "warriors": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "actionCard": 0,
+        "startingResource": 0,
+        "lantern": [],
+        "lanternCards": [],
+        "influenceStamp": 2
+      }
+    ],
+    "order": [
+      1,
+      0
+    ],
+    "bridge": [
+      {
+        "id": 0,
+        "color": 0,
+        "value": 1
+      },
+      {
+        "id": 1,
+        "color": 0,
+        "value": 2
+      },
+      {
+        "id": 2,
+        "color": 0,
+        "value": 5
+      },
+      {
+        "id": 3,
+        "color": 1,
+        "value": 4
+      },
+      {
+        "id": 4,
+        "color": 1,
+        "value": 6
+      },
+      {
+        "id": 5,
+        "color": 1,
+        "value": 6
+      },
+      {
+        "id": 6,
+        "color": 2,
+        "value": 3
+      },
+      {
+        "id": 7,
+        "color": 2,
+        "value": 5
+      },
+      {
+        "id": 8,
+        "color": 2,
+        "value": 6
+      }
+    ],
+    "rightBridgeMask": 0,
+    "spaces": [
+      {
+        "id": 0,
+        "value": 3,
+        "owner": -1,
+        "name": "一层房间 1",
+        "dice": []
+      },
+      {
+        "id": 1,
+        "value": 3,
+        "owner": -1,
+        "name": "一层房间 2",
+        "dice": []
+      },
+      {
+        "id": 2,
+        "value": 3,
+        "owner": -1,
+        "name": "一层房间 3",
+        "dice": []
+      },
+      {
+        "id": 3,
+        "value": 4,
+        "owner": -1,
+        "name": "二层房间 1",
+        "dice": []
+      },
+      {
+        "id": 4,
+        "value": 4,
+        "owner": -1,
+        "name": "二层房间 2",
+        "dice": []
+      },
+      {
+        "id": 5,
+        "value": 5,
+        "owner": -1,
+        "name": "城外 · 园丁 / 家臣",
+        "dice": []
+      },
+      {
+        "id": 6,
+        "value": 5,
+        "owner": -1,
+        "name": "城外 · 家臣 / 武士",
+        "dice": []
+      },
+      {
+        "id": 7,
+        "value": 1,
+        "owner": -1,
+        "name": "水井",
+        "dice": []
+      },
+      {
+        "id": 8,
+        "value": 6,
+        "owner": 0,
+        "name": "玩家 1 · 红色领地",
+        "dice": []
+      },
+      {
+        "id": 9,
+        "value": 6,
+        "owner": 0,
+        "name": "玩家 1 · 黑色领地",
+        "dice": []
+      },
+      {
+        "id": 10,
+        "value": 6,
+        "owner": 0,
+        "name": "玩家 1 · 白色领地",
+        "dice": []
+      },
+      {
+        "id": 11,
+        "value": 6,
+        "owner": 1,
+        "name": "玩家 2 · 红色领地",
+        "dice": []
+      },
+      {
+        "id": 12,
+        "value": 6,
+        "owner": 1,
+        "name": "玩家 2 · 黑色领地",
+        "dice": []
+      },
+      {
+        "id": 13,
+        "value": 6,
+        "owner": 1,
+        "name": "玩家 2 · 白色领地",
+        "dice": []
+      }
+    ],
+    "stewardDeck": [
+      110,
+      109,
+      107,
+      113,
+      104,
+      105
+    ],
+    "diplomatDeck": [
+      202,
+      203,
+      210,
+      206,
+      211,
+      205,
+      207
+    ],
+    "rooms": [
+      112,
+      115,
+      102,
+      204,
+      208
+    ],
+    "roomColors": [
+      2,
+      0,
+      0,
+      1,
+      1,
+      2,
+      0,
+      1,
+      0,
+      2,
+      1,
+      0,
+      1
+    ],
+    "well": [
+      2,
+      1
+    ],
+    "gardens": [
+      2,
+      10,
+      1,
+      9,
+      4,
+      8
+    ],
+    "yards": [
+      11,
+      7,
+      4,
+      13
+    ],
+    "daimyo": 5,
+    "favorOwners": [
+      -1,
+      -1,
+      -1
+    ],
+    "favorPieces": [
+      -1,
+      -1,
+      -1
+    ],
+    "daimyoArrivals": [],
+    "draftResources": [
+      9,
+      1,
+      3
+    ],
+    "draftActions": [
+      303,
+      301,
+      301
+    ],
+    "tasks": [],
+    "roundGardeners": [],
+    "last": ""
+  },
+  "bridgeBeforePlacement": null,
+  "setup": {
+    "seed": 42,
+    "hand": 0
+  }
+}
