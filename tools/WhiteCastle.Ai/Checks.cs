@@ -212,6 +212,18 @@ static class Checks
                 Require(runs.TryPlan(state.State,moves,long.MaxValue,default,true,1,3,softStop:0) &&
                     runs.Stats().Passes==1 && runs.Stats().RootWidth==1 && runs.Stats().FirstAction>=0,
                     "Soft stop did not retain the first completed duel pass.");
+                var mcts=new CastleDuelMcts(preset,runs.BoundaryValue,DuelOrdering.Diverse);
+                round.Rank(state.State,preset.DuelPolicy,placements,DuelOrdering.Diverse);
+                var shortlist=new[]{placements[1]};
+                Require(mcts.TryPlan(state.State,moves,long.MaxValue,long.MaxValue,default,true,2,1,16,shortlist) &&
+                    mcts.CompletedIterations==16 && moves.Find(move=>move.Is("place")).Equals(shortlist[0].Move),
+                    "Candidate MCTS did not search the supplied root shortlist to the value boundary.");
+                var mctsReplay=new Rules(state.State.Copy());
+                foreach (var move in moves) mctsReplay.Apply(move.Id);
+                var mctsPlan=moves.ToArray();
+                Require(CastleDuelTurn.Hand(mctsReplay.State)==7 && moves[^1].Is("confirm") &&
+                    !mcts.TryPlan(state.State,moves,0,0,default,true,2,1,16,shortlist) && moves.SequenceEqual(mctsPlan),
+                    "Candidate MCTS must settle the turn and preserve the fallback if no rollout completes.");
             }
             if (target==7 || target==10 || target==11 || target==12 && preset.duelSelfishPrior)
             {
@@ -556,6 +568,12 @@ static class Checks
         Require(engine.TryFindMove(75,out var first,milliseconds:0) && first.Equals(plan[0]) &&
             engine.EndgameAlgorithm=="duel-anchor-exact","Single-move requests bypassed the exact boundary solve.");
         engine.Capture(gardener.State);
+        engine.PlanTurn(75,plan,iterations:16,milliseconds:1,capDuelBoundary:true);
+        Require(engine.EndgameAlgorithm=="duel-boundary-mcts" && plan[^1].Is("confirm"),
+            "A capped boundary proof did not return a complete fallback plan.");
+        var fallback=new Rules(gardener.State.Copy());
+        foreach (var move in plan) fallback.Apply(move.Id);
+        Require(CastleDuelTurn.AtValueBoundary(fallback.State),"The capped fallback did not settle the gardener.");
         engine.PlanTurn(75,plan,milliseconds:1);
         Require(engine.EndgameAlgorithm=="duel-anchor-exact" && engine.EndgameDepth==0 && plan[^1].Is("confirm"),
             "The second-round gardener decision did not use the boundary proof.");

@@ -33,6 +33,19 @@ namespace WhiteCastle
         internal static int Hand(State state) => 6*(state.round-1)+state.turn+1;
         internal static bool AtValueBoundary(State state) => state.round==3 && state.turn==0 && AtPlacement(state);
 
+        internal void RankCandidates(State state,CastleDuelModel policy,List<Placement> placements,DuelOrdering ordering,
+            IReadOnlyList<Placement> prior)
+        {
+            if (prior==null && AtPlacement(state))
+            {
+                Rank(state,policy,placements,ordering);
+                return;
+            }
+            placements.Clear();
+            if (prior==null) placements.Add(default);
+            else placements.AddRange(prior);
+        }
+
         internal void Rank(State state,CastleDuelModel policy,List<Placement> placements,
             DuelOrdering ordering=DuelOrdering.Mixed)
         {

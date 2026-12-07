@@ -186,18 +186,7 @@ namespace WhiteCastle
                 return evaluation;
             }
 
-            bool placement=CastleDuelTurn.AtPlacement(state);
-            if (index==0 && rootPrior!=null)
-            {
-                level.Moves.Clear();
-                level.Moves.AddRange(rootPrior);
-            }
-            else if (placement) turns.Rank(state,policy,level.Moves,ordering);
-            else
-            {
-                level.Moves.Clear();
-                level.Moves.Add(default);
-            }
+            turns.RankCandidates(state,policy,level.Moves,ordering,index==0 ? rootPrior : null);
             int count=Math.Min(level.Moves.Count,index==0 ? rootWidth : width);
             bool referenceRoot=index==0 && referenceValues!=null;
             if (preferred.Id!=null)

@@ -78,15 +78,11 @@ namespace WhiteCastle
             return levels[index];
         }
 
-        internal void PlanToValueBoundary(State state, List<CastleMove> plan, CastleDuelValue value,
+        internal bool TryPlanToValueBoundary(State state,List<CastleMove> plan,CastleDuelValue value,long stop,
             CancellationToken token)
         {
             boundaryValue = value;
-            try
-            {
-                if (!TryPlan(state,plan,true,int.MaxValue,long.MaxValue,token))
-                    throw new InvalidOperationException("Could not complete the exact third-round boundary plan.");
-            }
+            try { return TryPlan(state,plan,true,int.MaxValue,stop,token); }
             finally { boundaryValue = null; }
         }
 

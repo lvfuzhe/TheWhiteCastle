@@ -140,7 +140,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
             nameof(AiPreset.duelMidgameMilliseconds) or nameof(AiPreset.duelWidenMilliseconds) or
             nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or
-            nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.publicDuelSearch) or
+            nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelCandidateMcts) or nameof(AiPreset.publicDuelSearch) or
             nameof(AiPreset.publicDuelPolicy) or nameof(AiPreset.publicDuelValue));
         if (preset.version == 1)
         {
@@ -202,7 +202,7 @@ sealed class Arguments
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
     static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","wide-policy","hard-value",
-        "win-value","unlimited-duel" };
+        "win-value","unlimited-duel","cap-duel-boundary" };
     public string Command { get; }
     public Arguments(string[] args)
     {

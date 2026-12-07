@@ -46,6 +46,27 @@
 
 双人擂台用 `--budget unlimited-duel` 取消候选搜索的时间上限，局面评测用 `--unlimited-duel`。原有的 `--milliseconds 0` 仍用于历史固定迭代回放。强双人调优和晋级按独立种子换座后的实际胜率排序，晋级仍需至少 48 对，且胜率区间下界超过 50%。混合回报和分差继续记录。
 
+### 候选 MCTS 对照
+
+擂台预设 `duel-candidate-mcts` 从当前双人强档派生。它复用候选落点、备选结算路线、第三轮起点估值和终局回报。树按真实行动席位用 UCT 选路线，新增节点用贪心策略模拟到同一估值边界，根节点采用访问最多的路线。先验和候选搜索共用单手限时，开局选牌、第二轮轮末求解、第 17–18 手求解和超时回退沿用当前强档。
+
+以下命令在同一批 8 个种子上各跑 16 局，每个种子交换席位。两边共享每次候选决策的墙钟时间上限，MCTS 另设 20,000 次迭代上限。`--cap-duel-boundary` 给第二轮轮末求解应用同一限时，预留八分之一给两边共用的常规 MCTS 回退。第 17–18 手仍精确求解。规则回放校验通过后逐局保存记录。
+
+```powershell
+foreach ($ms in 1500, 6000) {
+    dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --players 2 --budget live --iterations 20000 --milliseconds $ms --cap-duel-boundary --pairs 8 --jobs 4 --seed 174192313 --preset current --preset duel-candidate-mcts --checkpoints "Logs/duel-candidate-mcts/capped-checkpoints-$ms" --output "Logs/duel-candidate-mcts/paired-$ms.json"
+}
+```
+
+| 候选决策限时 | MCTS 对 αβ | MCTS 配对胜率及 95% 区间 | MCTS 平均分差 | 候选搜索回退 αβ / MCTS | 候选决策平均耗时 αβ / MCTS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.5 秒 | 12 胜 4 负 | 75.0%（48.8%–100%） | +5.88 | 98/141 · 8/141 | 1.27 / 1.41 秒 |
+| 6 秒 | 9 胜 7 负 | 56.3%（34.0%–78.5%） | +3.63 | 58/137 · 9/140 | 4.21 / 4.79 秒 |
+
+1.5 秒组有 5 对双胜、2 对各胜一局、1 对双负。6 秒组有 2 对双胜、5 对各胜一局、1 对双负。MCTS 在这两组各有 16 和 45 次候选决策触及迭代上限，多数发生在第三轮。第 17–18 手精确求解的最长单次耗时分别为 26.94 秒和 1.00 秒。完整记录在 `Logs/duel-candidate-mcts/paired-1500.json` 和 `Logs/duel-candidate-mcts/paired-6000.json`。
+
+短预算下 MCTS 更常完成候选搜索，并取得较高胜率。两组胜率区间均跨过 50%，正式强档的 100/300 秒预算尚待验证。正式强档继续使用候选 αβ。
+
 ### 已归档的分步扩宽实验
 
 分步扩宽与限时筛选候选的实验预设和搜索实现归档于提交 `99b4c97`。该预设保留 100 秒候选搜索硬上限，30 秒后停止继续扩宽已完成的搜索，并为候选筛选分配 35% 的硬预算。

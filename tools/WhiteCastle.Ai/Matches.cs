@@ -4,7 +4,7 @@ using WhiteCastle;
 
 namespace WhiteCastle.AiTools;
 
-sealed record Budget(int? Iterations,int? Milliseconds,bool UnlimitedDuel=false);
+sealed record Budget(int? Iterations,int? Milliseconds,bool UnlimitedDuel=false,bool CapDuelBoundary=false);
 sealed record MatchPlan(int Players,int Seed,int FirstSeat,int SecondSeat);
 sealed record Turn(int Seat,string Move,double Milliseconds,int Iterations,bool PlannedContinuation=false,
     string EndgameAlgorithm=null,int EndgameNodes=0,int EndgameDepth=0,DuelSearchStats Duel=null,string Stage=null,
@@ -116,7 +116,7 @@ static class Matches
             int decisionSeed=unchecked(presets[seat].publicDuelSearch ?
                 turns.Count*1640531527 + seat*7919 : plan.Seed*397 + turns.Count*7919 + seat);
             search.PlanTurn(decisionSeed,moves,Program.Stop.Token,
-                budget.Iterations,budget.Milliseconds,budget.UnlimitedDuel);
+                budget.Iterations,budget.Milliseconds,budget.UnlimitedDuel,budget.CapDuelBoundary);
             if (moves.Count==0)
                 throw new InvalidOperationException("No action at a match decision.");
             double elapsed=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -159,7 +159,7 @@ static class Matches
             {
                 var durations=group.Select(turn=>turn.Milliseconds).Order().ToArray();
                 double Percentile(double fraction) => durations[(int)Math.Ceiling(fraction*durations.Length)-1];
-                int fallbacks=group.Count(turn=>turn.EndgameAlgorithm is "duel-prior" or "duel-mcts");
+                int fallbacks=group.Count(turn=>turn.EndgameAlgorithm is "duel-prior" or "duel-mcts" or "duel-boundary-mcts");
                 var algorithms=group.GroupBy(turn=>turn.EndgameAlgorithm ?? "mcts")
                     .ToDictionary(algorithm=>algorithm.Key,algorithm=>algorithm.Count());
                 return new SearchTiming(group.Key,durations.Length,fallbacks,Percentile(.50),Percentile(.95),algorithms);
@@ -259,7 +259,10 @@ static class Matches
         bool live=profile is "live" or "unlimited-duel";
         if ((!live && profile!="fixed") || unlimited && (!counts.SequenceEqual(new[]{2}) || ms>=0))
             throw new ArgumentException("--budget fixed|live|unlimited-duel (unlimited-duel requires --players 2 and no --milliseconds).");
-        var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms,unlimited);
+        bool capDuelBoundary=args.Flag("cap-duel-boundary");
+        if (capDuelBoundary && (ms<=0 || !counts.SequenceEqual(new[]{2})))
+            throw new ArgumentException("--cap-duel-boundary requires --players 2 and a positive --milliseconds budget.");
+        var budget=new Budget(iterations<0 ? (live ? null : 64) : iterations,ms<0 ? (live ? null : 0) : ms,unlimited,capDuelBoundary);
         var refs=args.Many("preset");
         string mode=args.Text("mode","strong"), otherRef=args.Text("others","weak");
         string output=args.Text("output"), replay=args.Text("replay"), checkpoints=args.Text("checkpoints");
@@ -322,6 +325,13 @@ static class Matches
     internal static AiPreset Resolve(string reference,int count,string mode)
     {
         string suffix=count==2?"-2p":"-multi";
+        if (reference=="duel-candidate-mcts")
+        {
+            var preset=CheckCount(Program.Current("strong-2p"),count);
+            preset.duelCandidateMcts=true;
+            preset.Validate("strong-2p");
+            return preset;
+        }
         if (reference == "current") return Program.Current(mode+suffix);
         if (reference is "strong" or "weak") return Program.Current(reference+suffix);
         if (reference is "weak-2p" or "weak-multi" or "strong-2p" or "strong-multi")

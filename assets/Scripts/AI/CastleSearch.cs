@@ -65,6 +65,7 @@ namespace WhiteCastle
         readonly CastleTurnReview turnReview;
         readonly CastleEndgameSearch endgame;
         readonly CastleDuelSearch duelSearch;
+        readonly CastleDuelMcts duelMcts;
         readonly CastleDuelPrior duelPrior;
         readonly CastlePublicEndgame publicEndgame;
         readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(CastleDuelPrior.CandidateCount);
@@ -94,6 +95,7 @@ namespace WhiteCastle
                     preset.duelOrdering=="diverse" ? DuelOrdering.Diverse : DuelOrdering.Mixed;
                 duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,
                     preset.duelHeuristicLeaves ? null : preset.DuelValue,ordering);
+                if (preset.duelCandidateMcts) duelMcts=new CastleDuelMcts(this.preset,duelSearch.BoundaryValue,ordering);
                 if (preset.duelSelfishPrior) duelPrior=new CastleDuelPrior(this.preset);
             }
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
@@ -165,7 +167,7 @@ namespace WhiteCastle
         }
 
         public void PlanTurn(int seed, List<CastleMove> plan, CancellationToken cancellation = default,
-            int? iterations = null, int? milliseconds = null, bool unlimitedDuel = false)
+            int? iterations = null, int? milliseconds = null, bool unlimitedDuel = false, bool capDuelBoundary = false)
         {
             cancellation.ThrowIfCancellationRequested();
             var state = snapshot.State;
@@ -185,8 +187,15 @@ namespace WhiteCastle
             }
             bool stagedEndgame=(unlimitedDuel || milliseconds != 0) && (UsesMidgameSearch(state) ||
                 UsesSelfishPriorPhase(state) && CastleDuelTurn.AtPlacement(state));
-            if (!stagedEndgame && UsesEndgameSearch() && TryPlanEndgame(plan,visits,ref time,cancellation))
-                return;
+            if (!stagedEndgame && UsesEndgameSearch())
+            {
+                if (state.round==2)
+                {
+                    PlanDuelBoundary(seed,plan,visits,capDuelBoundary ? time : 0,cancellation);
+                    return;
+                }
+                if (TryPlanEndgame(plan,visits,ref time,cancellation)) return;
+            }
 
             if (UsesDuelSearch(unlimitedDuel ? null : milliseconds))
             {
@@ -306,8 +315,25 @@ namespace WhiteCastle
                 priorScoredRoots=duelPrior.ScoredRoots;
             }
             double fallback=0;
-            if (duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth,softStop,firstStop:firstStop,prior:prior))
-                EndgameAlgorithm=anchor ? "duel-anchor" : "duel-terminal";
+            bool completed;
+            if (duelMcts==null)
+            {
+                completed=duelSearch.TryPlan(state,plan,deadline,cancellation,anchor,width,rootWidth,softStop,
+                    firstStop:firstStop,prior:prior);
+                EndgameNodes=duelSearch.Nodes;
+                EndgameDepth=duelSearch.CompletedDepth;
+                DuelStats=duelSearch.Stats();
+            }
+            else
+            {
+                completed=duelMcts.TryPlan(state,plan,deadline,firstStop,cancellation,anchor,width,rootWidth,visits,prior);
+                CompletedIterations=duelMcts.CompletedIterations;
+                EndgameNodes=duelMcts.Nodes;
+                EndgameDepth=completed ? (anchor ? 13 : 19)-hand : 0;
+                DuelStats=duelMcts.Stats;
+            }
+            if (completed)
+                EndgameAlgorithm=duelMcts!=null ? "duel-candidate-mcts" : anchor ? "duel-anchor" : "duel-terminal";
             else if (plan.Count>0) EndgameAlgorithm="duel-prior";
             else
             {
@@ -317,14 +343,12 @@ namespace WhiteCastle
                 fallback=CastleDuelSearch.Elapsed(fallbackStart);
                 EndgameAlgorithm="duel-mcts";
             }
-            EndgameNodes=duelSearch.Nodes;
-            EndgameDepth=duelSearch.CompletedDepth;
-            DuelStats=duelSearch.Stats(fallback);
+            DuelStats.FallbackMilliseconds=fallback;
             DuelStats.PriorMilliseconds=priorMilliseconds;
             DuelStats.PriorNodes=priorNodes;
             DuelStats.PriorCandidates=prior?.Count ?? 0;
             DuelStats.PriorScoredRoots=priorScoredRoots;
-            if (DuelStats.Passes>0) DuelStats.FirstMilliseconds+=priorMilliseconds;
+            if (completed) DuelStats.FirstMilliseconds+=priorMilliseconds;
         }
 
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)
@@ -384,22 +408,33 @@ namespace WhiteCastle
         static bool CanProveEndgame(State state) =>
             state.turn >= (state.round == 2 ? 3*state.players.Length-1 : 2*state.players.Length);
 
+        void PlanDuelBoundary(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
+        {
+            var state=snapshot.State;
+            long start=Stopwatch.GetTimestamp();
+            int exactTime=time-Math.Max(1,time/8);
+            long stop=time==0 ? long.MaxValue : start+(long)(Stopwatch.Frequency*(exactTime/1000.0));
+            bool solved=endgame.TryPlanToValueBoundary(state,plan,duelSearch.BoundaryValue,stop,cancellation);
+            EndgameNodes=endgame.Nodes;
+            if (solved)
+            {
+                EndgameDepth=13-CastleDuelTurn.Hand(state);
+                EndgameAlgorithm="duel-anchor-exact";
+                return;
+            }
+            if (time==0) throw new InvalidOperationException("Could not complete the exact third-round boundary plan.");
+            int remaining=Math.Max(1,(int)(time-CastleDuelSearch.Elapsed(start)));
+            PlanMctsTurn(seed,plan,cancellation,visits,remaining);
+            EndgameAlgorithm="duel-boundary-mcts";
+        }
+
         bool TryPlanEndgame(List<CastleMove> plan, int visits, ref int time, CancellationToken cancellation)
         {
             var state = snapshot.State;
             if (preset.finalRoundSearch == "placement")
             {
-                if (state.round == 2)
-                {
-                    endgame.PlanToValueBoundary(state,plan,duelSearch.BoundaryValue,cancellation);
-                    EndgameDepth = 13-CastleDuelTurn.Hand(state);
-                    EndgameAlgorithm = "duel-anchor-exact";
-                }
-                else
-                {
-                    endgame.PlanByPlacement(state,plan,cancellation);
-                    EndgameAlgorithm = "placement-minimax";
-                }
+                endgame.PlanByPlacement(state,plan,cancellation);
+                EndgameAlgorithm = "placement-minimax";
                 EndgameNodes = endgame.Nodes;
                 return true;
             }
