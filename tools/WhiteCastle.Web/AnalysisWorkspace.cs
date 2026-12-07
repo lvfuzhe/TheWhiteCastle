@@ -9,7 +9,7 @@ sealed record SearchVisit(string Id, long Visits);
 sealed record AnalysisFrame(string Status = "running", long Iterations = 0, SearchVisit[] Actions = null,
     TerminalResult[] Comparison = null, string Error = null);
 
-sealed class AnalysisWorkspace(AiPreset preset)
+sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configurations)
 {
     readonly object gate = new();
     Rules rules = PositionEditor.Generate(42, 1);
@@ -56,6 +56,44 @@ sealed class AnalysisWorkspace(AiPreset preset)
             if (rules.State.phase != Phase.Playing || !rules.State.placed) bridgeBeforePlacement = null;
             else if (previousBridge != null) bridgeBeforePlacement = previousBridge;
             return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
+        }
+    }
+
+    public ConfigurationInfo SaveConfiguration(SaveConfigurationRequest request)
+    {
+        if (request.Setup == null || request.Setup.Hand is < 0 or > 18)
+            throw new ArgumentException("无效的局面手数。");
+        State state;
+        int[] bridgeLayout;
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            var source = request.Edits == null ? rules : PositionEditor.Apply(rules, request.Edits);
+            state = source.State.Copy();
+            bridgeLayout = request.Edits == null ? bridgeBeforePlacement : null;
+        }
+        return configurations.Save(request.Name, state, bridgeLayout, request.Setup);
+    }
+
+    public LoadedConfiguration LoadConfiguration(LoadConfigurationRequest request)
+    {
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            var saved = configurations.Load(request.Id);
+            try
+            {
+                var restored = new Rules(saved.State, resume:false, simplifyActions:true);
+                var view = PositionEditor.View(restored, revision + 1, saved.BridgeBeforePlacement);
+                rules = restored;
+                bridgeBeforePlacement = saved.BridgeBeforePlacement;
+                revision++;
+                return new LoadedConfiguration(view, saved.Setup);
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or NullReferenceException or KeyNotFoundException)
+            {
+                throw new InvalidOperationException("配置中的局面无效。", error);
+            }
         }
     }
 

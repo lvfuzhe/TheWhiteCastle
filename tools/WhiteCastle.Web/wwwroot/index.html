@@ -30,6 +30,21 @@
     <p class="notice" id="notice" role="status" hidden></p>
     <div class="workspace">
       <section class="editor">
+        <details class="configurations" open>
+          <summary>保存与载入局面</summary>
+          <div class="configuration-controls">
+            <form id="save-configuration">
+              <label for="configuration-name">配置名称</label>
+              <input id="configuration-name" type="text" maxlength="64" placeholder="例如：第 12 手 · 抢黑骰" required>
+              <button class="button secondary" id="save-config" disabled>保存局面</button>
+            </form>
+            <form id="load-configuration">
+              <label for="configuration-list">已保存的局面</label>
+              <select id="configuration-list" required disabled><option value="">暂无配置</option></select>
+              <button class="button secondary" id="load-config" disabled>载入局面</button>
+            </form>
+          </div>
+        </details>
         <section class="tabletop" aria-labelledby="tabletop-title">
           <div class="tabletop-heading">
             <h2 id="tabletop-title">主版图</h2>

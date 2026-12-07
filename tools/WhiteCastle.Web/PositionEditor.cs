@@ -195,7 +195,7 @@ static class PositionEditor
 
     static bool FirstEditable(State s) => s.phase != Phase.Draft || s.draftIndex == 0;
 
-    static int Hand(State s) => s.phase == Phase.Draft ? 0 : (s.round - 1) * 6 + Math.Min(6, s.turn + 1);
+    public static int Hand(State s) => s.phase == Phase.Draft ? 0 : (s.round - 1) * 6 + Math.Min(6, s.turn + 1);
 
     static void Check(bool valid, string message)
     {

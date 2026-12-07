@@ -8,7 +8,9 @@ builder.WebHost.UseUrls("http://127.0.0.1:5077");
 
 using var presetFile = typeof(Program).Assembly.GetManifestResourceStream("weak-2p.json");
 var preset = JsonSerializer.Deserialize<WhiteCastle.AiPreset>(presetFile, new JsonSerializerOptions { IncludeFields = true });
-builder.Services.AddSingleton(new AnalysisWorkspace(preset));
+var configurationDirectory = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "../../UserSettings/AnalysisConfigurations"));
+builder.Services.AddSingleton(sp => new AnalysisConfigurations(configurationDirectory, sp.GetRequiredService<ILogger<AnalysisConfigurations>>()));
+builder.Services.AddSingleton(sp => new AnalysisWorkspace(preset, sp.GetRequiredService<AnalysisConfigurations>()));
 
 var app = builder.Build();
 var wireJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -33,6 +35,11 @@ app.MapPost("/api/position", (PositionEdits edits, AnalysisWorkspace workspace) 
     Edit(() => workspace.ApplyEdits(edits)));
 app.MapPost("/api/choice", (ChoiceRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.Choose(request)));
+app.MapGet("/api/configurations", (AnalysisConfigurations configurations) => Edit(configurations.List));
+app.MapPost("/api/configurations", (SaveConfigurationRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.SaveConfiguration(request)));
+app.MapPost("/api/configurations/load", (LoadConfigurationRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.LoadConfiguration(request)));
 app.MapPost("/api/search/stop", (SearchRequest request, AnalysisWorkspace workspace) =>
 {
     workspace.Stop(request.Id);
@@ -71,7 +78,7 @@ async Task Stream(HttpContext context, IHostApplicationLifetime lifetime,
     finally { disconnected.Cancel(); }
 }
 
-static IResult Edit(Func<PositionView> edit)
+static IResult Edit<T>(Func<T> edit)
 {
     try { return Results.Ok(edit()); }
     catch (Exception error) when (error is ArgumentException or InvalidOperationException)

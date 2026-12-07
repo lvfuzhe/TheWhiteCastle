@@ -7,12 +7,15 @@ const editor = byId('editor-content');
 const actions = byId('actions');
 const ownStrategy = byId('own-strategy');
 const opponentStrategy = byId('opponent-strategy');
+const configurationList = byId('configuration-list');
 const phaseLabels = { Draft: '开局选牌', Playing: '放骰 / 行动', RoundEnd: '轮末结算', Finished: '终局' };
 const formatter = new Intl.NumberFormat('zh-CN');
+const configurationTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 
 let catalog, position, edits;
 let tab = 'board', dirty = false, busy = false, searchId, connected = false, stopping = false;
 let actionRows = new Map();
+let configurations = [];
 let analysisMode = 'search';
 const comparisonHelp = '开始搜索会自动估算均分，也可勾选动作单独比较。';
 const terminalLabels = ['己方终局均分', '对手终局均分', '平均分差', '模拟胜率', '分差标准差'];
@@ -253,6 +256,10 @@ function updateControls() {
   byId('generate').disabled = held;
   byId('hand').disabled = held;
   byId('seed').disabled = held;
+  byId('configuration-name').disabled = held || !position;
+  byId('save-config').disabled = held || !position;
+  configurationList.disabled = held || configurations.length === 0;
+  byId('load-config').disabled = held || !position || !configurationList.value;
   byId('start').disabled = held || dirty || !position?.actions.length;
   byId('stop').disabled = !connected || stopping;
   ownStrategy.disabled = opponentStrategy.disabled = held || !position;
@@ -363,9 +370,10 @@ function resetAnalysis() {
   setStatus('idle');
 }
 
-function notice(message = '') {
+function notice(message = '', tone = 'error') {
   const node = byId('notice');
   node.textContent = message;
+  node.dataset.tone = tone;
   node.hidden = !message;
 }
 
@@ -394,14 +402,13 @@ function showPosition(next) {
   resetAnalysis();
 }
 
-async function changePosition(path, payload) {
+async function runWorkspaceRequest(action) {
   if (busy || searchId) return;
   busy = true;
   notice();
   updateControls();
   try {
-    const response = await request(path, payload);
-    showPosition(await response.json());
+    await action();
   } catch (error) {
     notice(error.message);
   } finally {
@@ -409,6 +416,51 @@ async function changePosition(path, payload) {
     updateControls();
   }
 }
+
+function changePosition(path, payload) {
+  return runWorkspaceRequest(async () => {
+    const response = await request(path, payload);
+    showPosition(await response.json());
+  });
+}
+
+function showConfigurations(selectedId = configurations[0]?.id) {
+  configurationList.replaceChildren(...configurations.map(({ id, name, hand, savedAt }) => {
+    const phase = hand ? '第 ' + hand + ' 手' : '开局选牌';
+    return new Option(name + ' · ' + phase + ' · ' + configurationTime.format(new Date(savedAt)), id);
+  }));
+  if (!configurations.length) configurationList.add(new Option('暂无配置', ''));
+  else configurationList.value = selectedId;
+}
+
+configurationList.addEventListener('change', updateControls);
+byId('save-configuration').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!byId('setup').reportValidity() || dirty && !byId('editor-form').reportValidity()) return;
+  const name = byId('configuration-name').value;
+  const setup = { seed: byId('seed').valueAsNumber, hand: Number(byId('hand').value) };
+  runWorkspaceRequest(async () => {
+    const response = await request('/api/configurations', { revision: position.revision, name, setup, edits: dirty ? edits : null });
+    const saved = await response.json();
+    configurations.unshift(saved);
+    showConfigurations(saved.id);
+    notice('已保存「' + saved.name + '」。', 'success');
+  });
+});
+
+byId('load-configuration').addEventListener('submit', event => {
+  event.preventDefault();
+  const selected = configurations.find(configuration => configuration.id === configurationList.value);
+  if (!selected) return;
+  runWorkspaceRequest(async () => {
+    const response = await request('/api/configurations/load', { id: selected.id, revision: position.revision });
+    const saved = await response.json();
+    byId('seed').value = saved.setup.seed;
+    showPosition(saved.position);
+    byId('hand').value = saved.setup.hand;
+    notice('已载入「' + selected.name + '」。', 'success');
+  });
+});
 
 byId('setup').addEventListener('submit', event => {
   event.preventDefault();
@@ -514,6 +566,8 @@ try {
   const [catalogResponse, positionResponse] = await Promise.all([request('/api/catalog'), request('/api/position')]);
   catalog = await catalogResponse.json();
   showPosition(await positionResponse.json());
+  configurations = await (await request('/api/configurations')).json();
+  showConfigurations();
 } catch (error) {
   notice(error.message);
 } finally {
