@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 - 钱币与红扇子分数按 BGA 坐标并排显示在大名印图标右侧，姓名显示在右上角旗帜区域；个人区移除灯笼弹窗、成员数量、大名印计数及顶部时间流逝轨文字。
 - 独立确定性规则层、深拷贝快照、合法命令校验、JSON 刷盘写入与备份恢复。
 - 默认按 **65 寸、16:9** 换算实体毫米尺寸：先按 1:1 排入全部版图和工具区，只有放不下时才整桌统一等比缩小；更大屏幕不自动放大。
-- 在公共或个人版图上以双指捏合、张开或转动，可独立调整该区块的尺寸与朝向。放大到相邻区块或屏幕边界时停止。通过“设置 → 恢复桌面布局”还原所有区块。见 [版图手势](docs/PHYSICAL_LAYOUT.md)。
+- 在公共或个人版图上以双指捏合、张开或转动，可独立调整该区块的尺寸与朝向。放大到相邻区块或屏幕边界时停止。通过“设置 → 恢复桌面布局”还原所有区块。
 
 ## 素材迁移
 
@@ -61,4 +61,4 @@ powershell -ExecutionPolicy Bypass -File tools/smoke_project.ps1
 | `assets/Editor/WhiteCastleProject.cs` | 场景、导入设置、原生验证与构建 |
 | `tests/WhiteCastle.Rules.Tests/` | .NET 8 回归测试与 240 局完整模拟 |
 
-规则映射、存档位置、测试范围见 [实现说明](docs/IMPLEMENTATION.md)。AI 席位与调参命令见 [AI 搜索与评测](docs/AI.md)。
+对局存档位于 `Application.persistentDataPath/WhiteCastleMatches`。AI 席位、调参命令和历史工程文档入口见 [AI 搜索与评测](docs/AI.md)。

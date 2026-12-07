@@ -48,7 +48,7 @@
 
 第 12 手的候选排序从放骰前开始。载入已经放骰的第 12 手盘面时，从当前子行动开始搜索终局。第一轮轮末结算独立使用 100 秒。第二轮轮末结算盘面直接精确搜索到第 13 手边界。第 17–18 手用终局计分专用求解器，持续到完成或取消。
 
-版本 `da0e194` 在正式预算下从选牌到第 18 手的固定盘面实测见 [双人强档逐手计时](AI-DUEL-TIMING.md)。
+版本 `da0e194` 在正式预算下测了从选牌到第 18 手的 23 个固定决策点，累计搜索耗时 26 分 12 秒。逐手耗时和后续复测见[实验归档](#实验归档)，本机原始报告位于 `Logs/duel-wide-timing/report.json`。
 
 ### 正式预算自对弈终局得分
 
@@ -104,7 +104,7 @@ foreach ($ms in 1500, 6000) {
 
 整局筛选使用 `--cap-duel-boundary`，末两手仍精确求解。候选留在评测预设。数据位于 `Logs/duel-search-tuning/paired-5s.json`、`fixed/fixed.json` 和 `continuations/report.json`。
 
-前中局可继续改进第 13 手起点的价值模型。`1233944215` 的第 1 手联合搜索中，宽度 5 的 10 条路线有 8 条得到上限 `1.0`，导致最高分路线只能按候选顺序取舍。模型验证应同时检查同一盘面候选的排序和实际对打胜率。 [开局计时与估值复测](AI-DUEL-TIMING.md)
+`1233944215` 的第 1 手联合搜索中，宽度 5 的 10 条路线有 8 条得到上限 `1.0`，导致最高分路线只能按候选顺序取舍。后续工作见[第 13 手价值模型训练计划](#第-13-手价值模型训练计划)。
 
 ### 已归档的分步扩宽实验
 
@@ -125,14 +125,89 @@ python tools/train_duel_models.py
 
 随附权重使用 960 个种子，生成 14,400 条策略样本及 1,838 条价值样本。留出集上，单独策略模型的前 3 和前 8 候选召回率为 37.1% 和 60.6%。价值模型的终局回报符号准确率为 81.6%，30 组有明显结果差异的同种子分叉中排序正确率为 70.0%。
 
-训练胜率候选时，`--win-value` 在第 13、14、16–18 手采集已证明的规则胜负，并以续弈分差作为辅助标签。`--proof-ms 0` 可取消单局面的证明时限。同种子分叉一起划入训练集或留出集。训练报告按手数列出胜负准确率和样本数，并检查同种子胜负分叉的排序。价值模型 v2 的首个输出估计胜率，第二个输出在训练时学习分差。用独立输出目录训练候选，再用 `duel-eval --value-model` 在固定盘面验证。
+采用窄搜再扩宽前，正式预算的 4 局换座对局对旧强档为 2 胜 2 负。本地报告为 `Logs/duel-training/paired-live.json`。其中前段 7 个和中段 4 个超时放骰局面，用最终搜索在单手 15 秒预算下复测，11 个均完成到对应边界的搜索。复测只比较这些局面的搜索完成情况。
+
+### 第 13 手价值模型训练计划
+
+闭合第二轮结算并揭示第三轮骰值后，第 13 手放骰前的盘面是价值模型的评估边界。模型服务于选牌、第 1–10 手和第二轮轮末。现役 `duel-value.json` 为 201 输入、160 隐藏单元、单输出。训练以同局可选路线的排序为主，比较时固定策略网、规则启发式和搜索预算。
+
+使用 .NET 8 的 `duel-data` 采集和标注局面，Python、NumPy 和 CPU 版 PyTorch 训练，`duel-eval` 对照固定盘面。Windows 环境已跑通这条流程。24 个宽搜种子得到 86 条第 13 手样本，16 个精确证明种子在每局面 1 秒预算下得到第 16–18 手标签，第 13、14 手覆盖为零。冒烟数据位于 `Logs/duel-value-plan/`。以下待执行命令均从仓库根目录运行。 [采集工具](../tools/WhiteCastle.Ai/DuelTraining.cs) · [训练脚本](../tools/train_duel_models.py)
+
+**1. 采集宽搜基线并训练两套 v1 候选**
+
+先用 240 个种子。`--hard-value` 从第 12 手分叉，用候选终局搜索给第 13 手打标签，并在部分局面扩大教师宽度。两种训练方式使用同一批二进制数据和训练种子。脚本按对局种子分组切分，两条分叉和双方视角留在同一组。候选权重写到 `Logs` 下。
 
 ```powershell
-dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-data --win-value --seeds 960 --jobs 5 --proof-ms 10000 --out Logs/duel-win-training
-python tools/train_duel_models.py --value-only --data Logs/duel-win-training --out Logs/duel-win-training --baseline assets/Resources/AI --initialize
+$study = 'Logs/duel-value-h13'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-data --hard-value --seeds 240 --jobs 4 --seed 11675022 --out "$study/data-240"
+python tools/train_duel_models.py --value-only --data "$study/data-240" --out "$study/v1-240-finetuned" --baseline assets/Resources/AI --seed 27651 --initialize
+python tools/train_duel_models.py --value-only --data "$study/data-240" --out "$study/v1-240-scratch" --baseline assets/Resources/AI --seed 27651
 ```
 
-采用窄搜再扩宽前，正式预算的 4 局换座对局对旧强档为 2 胜 2 负。本地报告为 `Logs/duel-training/paired-live.json`。其中前段 7 个和中段 4 个超时放骰局面，用最终搜索在单手 15 秒预算下复测，11 个均完成到对应边界的搜索。复测只比较这些局面的搜索完成情况。
+**2. 固定评测盘面，对照现役和候选**
+
+用独立种子生成一次评测盘面，然后给三套模型逐次传入同一盘面文件和限时。`--value-model` 会替换单次命令中所有被测预设的价值网，因此每条命令只评一套模型。`duel-eval` 采集的是放骰前盘面，其参考值来自最多三手的宽候选搜索。选牌联合决策和第二轮轮末另用完整对局或回放对照。
+
+```powershell
+$study = 'Logs/duel-value-h13'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-eval --seeds 16 --seed 11675023 --jobs 4 --reference-ms 10000 --output "$study/atlas.json"
+python -c "import json; from pathlib import Path; p=Path('Logs/duel-value-h13'); rows=json.loads((p/'atlas.json').read_text(encoding='utf-8')); (p/'positions.json').write_text(json.dumps([r['Sample'] for r in rows if r['Sample']['Hand'] <= 10]), encoding='utf-8')"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-eval --positions "$study/positions.json" --preset current --jobs 4 --timed-count 4 --milliseconds 30000 --output "$study/eval-current.json"
+foreach ($variant in 'v1-240-finetuned', 'v1-240-scratch') {
+    dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-eval --positions "$study/positions.json" --preset current --value-model "$study/$variant/duel-value.json" --jobs 4 --timed-count 4 --milliseconds 30000 --output "$study/eval-$variant.json"
+}
+```
+
+在同种子分叉上统计排序正确率、并列率和选中路线相对教师最优的效用损失，另记 MAE、参考搜索完成率和回退次数。比较 `ReferenceLoss` 时取双方均有有效参考值的盘面，并记录实际完成样本数。
+
+**3. 扩大训练集，补足最高分并列的局面**
+
+先让 960 种子的宽搜基线覆盖更多局面。随后补采现行搜索里旧模型同评为 `1.0`、宽教师能分出优劣的路线。待补工具为第 13 手叶局面导出、按原始种子归并多条分叉、以及在 `train_duel_models.py` 中加入同盘面成对排序损失和并列率统计。对照组继续使用现有的回归损失。下面是用现有工具先执行的扩样和回归基线命令。
+
+```powershell
+$study = 'Logs/duel-value-h13'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-data --hard-value --seeds 960 --jobs 4 --seed 11675024 --out "$study/data-960"
+python tools/train_duel_models.py --value-only --data "$study/data-960" --out "$study/v1-960-finetuned" --baseline assets/Resources/AI --seed 27651 --initialize
+python tools/train_duel_models.py --value-only --data "$study/data-960" --out "$study/v1-960-scratch" --baseline assets/Resources/AI --seed 27651
+```
+
+**4. 小批试采精确胜负标签**
+
+先用同一批 32 个种子比较每局面 10 秒和 30 秒的证明覆盖率。`--win-value` 在第 13、14、16–18 手写入已证明的规则胜负，超时局面跳过。分差辅助标签来自续弈。按手数检查覆盖率与胜负分布，确认第 13 手样本足够并分手数报告留出效果。v2 的首个输出估计胜率，第二个输出在训练时学习分差。
+
+```powershell
+$study = 'Logs/duel-value-h13'
+foreach ($ms in 10000, 30000) {
+    dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-data --win-value --seeds 32 --jobs 4 --seed 11675025 --proof-ms $ms --out "$study/proof-$ms"
+}
+```
+
+覆盖率达标后扩大对应证明预算下的样本。以下示例使用 30 秒预算和 240 个新种子。v1 初始化 v2 时只复用隐藏层。按第 13 手的排序、胜负准确率和 Brier 分数与 v1 比较。
+
+```powershell
+$study = 'Logs/duel-value-h13'
+dotnet run --project tools/WhiteCastle.Ai -c Release -- duel-data --win-value --seeds 240 --jobs 4 --seed 11675028 --proof-ms 30000 --out "$study/proof-240"
+python tools/train_duel_models.py --value-only --data "$study/proof-240" --out "$study/v2-240-finetuned" --baseline assets/Resources/AI --seed 27651 --initialize
+python tools/train_duel_models.py --value-only --data "$study/proof-240" --out "$study/v2-240-scratch" --baseline assets/Resources/AI --seed 27651
+```
+
+**5. 独立种子换座和正式验收**
+
+待补 `preset-match` 的逐方模型入口，使基线和候选分别读取自己的价值权重，并在报告保存模型路径和哈希。现有预设解析只加载游戏内模型。入口完成后，先做 8 对短预算换座筛选，筛过后用独立种子跑至少 48 对正式预算对局。以下命令中的 `--second-value-model` 为待实现参数。示例以 v1 微调候选为参赛模型；实际使用固定盘面评测选出的权重。
+
+```powershell
+$study = 'Logs/duel-value-h13'
+$valueModel = "$study/v1-960-finetuned/duel-value.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --players 2 --budget live --milliseconds 30000 --cap-duel-boundary --pairs 8 --jobs 4 --seed 11675026 --preset current --preset current --second-value-model $valueModel --checkpoints "$study/checkpoints-screen" --output "$study/paired-screen.json"
+dotnet run --project tools/WhiteCastle.Ai -c Release -- preset-match --players 2 --budget live --pairs 48 --jobs 4 --seed 11675027 --preset current --preset current --second-value-model $valueModel --checkpoints "$study/checkpoints-final" --output "$study/paired-final.json"
+```
+
+候选在正式对局的配对胜率区间下界超过 50% 后，再替换游戏权重并运行 AI 回归及本机构建。 [固定盘面评测](../tools/WhiteCastle.Ai/DuelEvaluation.cs) · [换座擂台](../tools/WhiteCastle.Ai/Matches.cs)
+
+```powershell
+dotnet run --project tools/WhiteCastle.Ai -c Release -- check
+python tools/build_project.py
+```
 
 ### 候选排序与叶值对照
 
@@ -414,4 +489,12 @@ python tools/fetch_bga_replays.py --stats-url 'https://boardgamearena.com/gamest
 
 ## 实验归档
 
-近期 BGA 先验和第 4 手搜索实验已结束。收尾结果、回归局面、历史报告路径和复现版本见 [AI 实验收尾](AI-HANDOFF.md)。查看历史对局用 `autotune trace`，重新搜索实验候选使用归档版本。
+历史逐手计时、BGA 先验收尾和原工程记录保留在 Git 提交 `edd2f55`。查看历史对局用 `autotune trace`，重跑历史候选使用对应的源代码版本。BGA 实验冻结分组存于[评测数据](../tools/WhiteCastle.Ai/bga-multiplayer-split.json)。
+
+```powershell
+git show edd2f55:docs/AI-DUEL-TIMING.md
+git show edd2f55:docs/AI-HANDOFF.md
+git show edd2f55:docs/IMPLEMENTATION.md
+git show edd2f55:docs/PHYSICAL_LAYOUT.md
+git show edd2f55:docs/VALIDATION.md
+```
