@@ -83,7 +83,11 @@ namespace WhiteCastle
                 if (id != null && choices.Any(choice => choice.id == id))
                 {
                     CommitChoice(id,true);
-                    if (Recording.frames.Count == aiFrame + 1) aiFrame++;
+                    if (Recording.frames.Count == aiFrame + 1)
+                    {
+                        aiFrame++;
+                        aiPhase=Game.State.phase;
+                    }
                     else aiPlan = null;
                     return;
                 }

@@ -123,7 +123,7 @@ static class Matches
             int iterations=search.CompletedIterations;
             string stage=plan.Players==2 ? game.State.phase switch
             {
-                Phase.Draft => "draft",
+                Phase.Draft => moves.Any(move=>move.Is("place")) ? "hand-01" : "draft",
                 Phase.RoundEnd => $"round-{game.State.round}-settlement",
                 _ => $"hand-{CastleDuelTurn.Hand(game.State):D2}"
             } : null;

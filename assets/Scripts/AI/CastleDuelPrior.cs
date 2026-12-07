@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 
 namespace WhiteCastle
@@ -10,6 +11,7 @@ namespace WhiteCastle
         internal const int CandidateCount=5;
         internal const int SearchWidth=10;
         const int CacheLimit=32768;
+        static readonly int[] DraftWidths={1,3,SearchWidth};
         sealed class SearchLimit : Exception { }
 
         sealed class Level
@@ -26,6 +28,7 @@ namespace WhiteCastle
         readonly List<Level> levels=new List<Level>();
         readonly List<(CastleDuelTurn.Placement Move,double Value)> ranking=new List<(CastleDuelTurn.Placement,double)>(66);
         readonly List<CastleMove> rootPlan=new List<CastleMove>();
+        readonly CastleMove[] draftMoves=new CastleMove[512];
         readonly Score score=new Score();
         CancellationToken cancellation;
         CastleDuelValue boundaryValue;
@@ -40,7 +43,86 @@ namespace WhiteCastle
         }
 
         internal int Nodes { get; private set; }
-        internal int ScoredRoots => ranking.Count;
+        internal int ScoredRoots { get; private set; }
+
+        internal int PlanDraft(State state,List<CastleMove> plan,bool includeFirstHand,long stop,CancellationToken token,
+            CastleDuelValue value)
+        {
+            Nodes=ScoredRoots=0;
+            seat=state.active;
+            limitPlacements=true;
+            deadline=stop;
+            cancellation=token;
+            var root=At(0);
+            var next=At(1).Position;
+            root.Position.State.CopyFrom(state);
+            int count=root.Position.WriteMoves(draftMoves,pruneRewards:false);
+            var choices=draftMoves.Take(count).Where(move=>move.Is("draft")).ToArray();
+            if (choices.Length==0) choices=new[]{default(CastleMove)};
+            var options=new List<(State Position,CastleMove[] Prefix,CastleDuelTurn.Placement Placement,double Rank,bool First)>(20);
+            foreach (var choice in choices)
+            {
+                turns.SettleDraft(state,choice,next,rootPlan,token);
+                var position=next.State.Copy();
+                var prefix=rootPlan.ToArray();
+                if (!includeFirstHand)
+                {
+                    options.Add((position,prefix,default,choice.Id==null ? 0 : root.Position.MoveValue(choice),true));
+                    continue;
+                }
+                turns.Rank(position,null,root.Moves,DuelOrdering.Heuristic);
+                for (int i=0; i<Math.Min(SearchWidth,root.Moves.Count); i++)
+                {
+                    var placement=root.Moves[i];
+                    options.Add((position,prefix,placement,placement.Rank,i==0));
+                }
+            }
+            // Keep a placement for each available draft pair before filling the remaining shortlist by rank.
+            var candidates=options.OrderByDescending(option=>option.First).ThenByDescending(option=>option.Rank)
+                .Take(SearchWidth).ToArray();
+            var tail=new List<CastleMove>();
+            ReadPlan(0,plan);
+            if (!includeFirstHand && candidates.Length==1) return candidates.Length;
+            var bestPlan=new List<CastleMove>();
+            boundaryValue=value;
+            try
+            {
+                foreach (int width in DraftWidths)
+                {
+                    cache.Clear();
+                    double best=double.NegativeInfinity;
+                    for (int index=0; index<candidates.Length; index++)
+                    {
+                        CheckBudget();
+                        ReadPlan(index,rootPlan);
+                        double score=Search(1,width);
+                        if (width==1) ScoredRoots++;
+                        if (score<=best) continue;
+                        best=score;
+                        bestPlan.Clear();
+                        bestPlan.AddRange(rootPlan);
+                    }
+                    plan.Clear();
+                    plan.AddRange(bestPlan);
+                }
+            }
+            catch (SearchLimit) { }
+            finally { cache.Clear(); boundaryValue=null; }
+            return candidates.Length;
+
+            void ReadPlan(int index,List<CastleMove> destination)
+            {
+                var option=candidates[index];
+                destination.Clear();
+                destination.AddRange(option.Prefix);
+                if (includeFirstHand)
+                {
+                    turns.Settle(option.Position,option.Placement,next,false,tail,token,detectAlternative:false);
+                    destination.AddRange(tail);
+                }
+                else next.State.CopyFrom(option.Position);
+            }
+        }
 
         internal void PlanOpening(State state,List<CastleMove> plan,long stop,CancellationToken token,CastleDuelValue value)
         {
@@ -49,7 +131,7 @@ namespace WhiteCastle
                 TryRank(state,null,plan,stop,token,value);
                 return;
             }
-            Nodes=0;
+            Nodes=ScoredRoots=0;
             ranking.Clear();
             turns.Settle(state,default,At(0).Position,false,plan,token,detectAlternative:false);
         }
@@ -60,7 +142,7 @@ namespace WhiteCastle
             candidates?.Clear();
             bestPlan.Clear();
             ranking.Clear();
-            Nodes=0;
+            Nodes=ScoredRoots=0;
             seat=state.active;
             limitPlacements=CastleDuelTurn.Hand(state)<=15;
             deadline=stop;
@@ -97,6 +179,7 @@ namespace WhiteCastle
                         bestPlan.AddRange(rootPlan);
                     }
                     ranking.Add(result);
+                    ScoredRoots++;
                 }
                 if (candidates==null) return true;
                 ranking.Sort(Compare);
@@ -118,7 +201,7 @@ namespace WhiteCastle
             return rank!=0 ? rank : left.Move.Move.ActionIndex.CompareTo(right.Move.Move.ActionIndex);
         }
 
-        double Search(int index)
+        double Search(int index,int placementWidth=SearchWidth)
         {
             CheckBudget();
             Nodes++;
@@ -138,17 +221,17 @@ namespace WhiteCastle
             else
             {
                 var next=At(index+1).Position;
-                if (!CastleDuelTurn.AtPlacement(state)) best=After(state,default,next,index+1);
+                if (!CastleDuelTurn.AtPlacement(state)) best=After(state,default,next,index+1,placementWidth);
                 else
                 {
                     turns.Rank(state,null,level.Moves,DuelOrdering.Heuristic);
-                    if (state.active!=seat) best=After(state,level.Moves[0],next,index+1);
+                    if (state.active!=seat) best=After(state,level.Moves[0],next,index+1,placementWidth);
                     else
                     {
                         best=double.NegativeInfinity;
-                        int width=limitPlacements ? Math.Min(SearchWidth,level.Moves.Count) : level.Moves.Count;
+                        int width=limitPlacements ? Math.Min(placementWidth,level.Moves.Count) : level.Moves.Count;
                         for (int i=0; i<width; i++)
-                            best=Math.Max(best,After(state,level.Moves[i],next,index+1));
+                            best=Math.Max(best,After(state,level.Moves[i],next,index+1,placementWidth));
                     }
                 }
             }
@@ -156,11 +239,11 @@ namespace WhiteCastle
             return best;
         }
 
-        double After(State state,CastleDuelTurn.Placement move,CastleSimulation next,int index)
+        double After(State state,CastleDuelTurn.Placement move,CastleSimulation next,int index,int width)
         {
             CheckBudget();
             turns.Settle(state,move,next,false,null,cancellation,detectAlternative:false);
-            return Search(index);
+            return Search(index,width);
         }
 
         void CheckBudget()

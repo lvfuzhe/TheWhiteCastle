@@ -95,7 +95,8 @@ namespace WhiteCastle
                 duelSearch=new CastleDuelSearch(this.preset,preset.DuelPolicy,
                     preset.duelHeuristicLeaves ? null : preset.DuelValue,ordering);
                 if (preset.duelCandidateMcts) duelMcts=new CastleDuelMcts(this.preset,duelSearch.BoundaryValue,ordering);
-                if (preset.duelOpeningPriorOnly || preset.duelSelfishPrior) duelPrior=new CastleDuelPrior(this.preset);
+                if (preset.duelOpeningPriorOnly || preset.duelSelfishPrior || preset.duelDraftSearch)
+                    duelPrior=new CastleDuelPrior(this.preset);
             }
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
@@ -249,7 +250,8 @@ namespace WhiteCastle
             if (unlimited) return 0;
             var state=snapshot.State;
             int limit=UsesMidgameSearch(state) ? preset.duelMidgameMilliseconds : preset.duelSearchMilliseconds;
-            if (state.phase==Phase.RoundEnd && preset.duelRoundEndMilliseconds>0)
+            if (state.phase==Phase.Draft && !FinalDraftChoice(state)) limit=preset.MillisecondsFor(state.round);
+            else if (state.phase==Phase.RoundEnd && preset.duelRoundEndMilliseconds>0)
                 limit=preset.duelRoundEndMilliseconds;
             return Math.Min(milliseconds ?? limit,limit);
         }
@@ -263,8 +265,10 @@ namespace WhiteCastle
             return duelSearch!=null && (!milliseconds.HasValue || milliseconds.Value>0) &&
                 (CastleDuelTurn.AtPlacement(state) && CastleDuelTurn.Hand(state)<=15 ||
                     state.phase==Phase.RoundEnd && !snapshot.IsChance || UsesSelfishPriorPhase(state) ||
-                    UsesMidgameSearch(state) || UsesOpeningPrior(state));
+                    UsesMidgameSearch(state) || UsesOpeningPrior(state) || preset.duelDraftSearch && state.phase==Phase.Draft);
         }
+
+        static bool FinalDraftChoice(State state) => state.draftIndex==state.players.Length-1;
 
         bool UsesOpeningPrior(State state) => preset.duelOpeningPriorOnly && state.phase==Phase.Playing &&
             CastleDuelTurn.Hand(state)<=3 && !snapshot.IsChance;
@@ -281,6 +285,20 @@ namespace WhiteCastle
             int hand=CastleDuelTurn.Hand(state);
             long start=Stopwatch.GetTimestamp();
             long deadline=time==0 ? long.MaxValue : start+(long)(Stopwatch.Frequency*(time/1000.0));
+            if (state.phase==Phase.Draft)
+            {
+                bool combined=FinalDraftChoice(state);
+                int candidates=duelPrior.PlanDraft(state,plan,combined,deadline,cancellation,duelSearch.BoundaryValue);
+                EndgameAlgorithm=combined ? "duel-draft-first-hand" : "duel-draft";
+                EndgameNodes=duelPrior.Nodes;
+                EndgameDepth=duelPrior.ScoredRoots>0 ? 12 : 0;
+                DuelStats=new DuelSearchStats
+                {
+                    FirstAction=-1, PriorMilliseconds=CastleDuelSearch.Elapsed(start), PriorNodes=duelPrior.Nodes,
+                    PriorCandidates=candidates, PriorScoredRoots=duelPrior.ScoredRoots
+                };
+                return;
+            }
             if (UsesOpeningPrior(state))
             {
                 duelPrior.PlanOpening(state,plan,deadline,cancellation,duelSearch.BoundaryValue);

@@ -40,6 +40,7 @@ static class Checks
         CheckCompleteChains();
         CheckLanternPlacementAndFinalWarriors();
         CheckEndgameSearch();
+        CheckDuelDraftSearch();
         CheckDuelSearch();
         CheckFullDuelWinProof();
         CheckPromotionEndgame();
@@ -166,6 +167,56 @@ static class Checks
         MeasureCopy(benchmark);
         Console.WriteLine($"PASS check: {movesChecked} legal/transition checks, {rolls} repeatable rolls, {draws} repeatable refills, "+
             "2/3/4 seats, fixed opening rolls, old-save migration, hidden-order invariance, score tiebreak, cancellation and MCTS.");
+    }
+
+    static void CheckDuelDraftSearch()
+    {
+        var preset=Program.Current("strong-2p");
+        var engine=new CastleSearch(preset,2);
+        var game=Rules.NewGame(2,71039);
+        var plan=new List<CastleMove>();
+        int firstChooser=game.State.active;
+        engine.Capture(game.State);
+        Require(engine.DuelTime(null,false)==30000,"The first draft has an incorrect decision budget.");
+        engine.PlanTurn(75,plan,milliseconds:3000);
+        Require(engine.EndgameAlgorithm=="duel-draft" && engine.CompletedIterations==0 && engine.EndgameDepth==12 &&
+            engine.DuelStats.PriorCandidates==3 && engine.DuelStats.PriorScoredRoots==3 &&
+            plan[0].Is("draft") && plan[^1].Is("confirm") && plan.Count(move=>move.Is("confirm"))==1,
+            "The first draft did not compare all three starting pairs and stop at its own confirmation.");
+        foreach (var move in plan)
+        {
+            Require(game.State.active==firstChooser && game.State.phase==Phase.Draft,"The first draft crossed seats.");
+            game.Apply(move.Id);
+        }
+
+        int firstPlayer=game.State.active;
+        Require(firstPlayer!=firstChooser && firstPlayer==game.State.order[0],"Unexpected duel draft order.");
+        engine.Capture(game.State);
+        Require(engine.DuelTime(null,false)==300000,"The final draft did not use the first hand's budget.");
+        engine.PlanTurn(75,plan,milliseconds:2000);
+        var combined=plan.ToArray();
+        int confirm=Array.FindIndex(combined,move=>move.Is("confirm"));
+        Require(engine.EndgameAlgorithm=="duel-draft-first-hand" && engine.CompletedIterations==0 &&
+            engine.DuelStats.PriorCandidates==CastleDuelPrior.SearchWidth &&
+            engine.DuelStats.PriorScoredRoots==CastleDuelPrior.SearchWidth && combined[0].Is("draft") &&
+            confirm>0 && combined.Take(confirm).All(move=>!move.Is("place")) &&
+            combined.Skip(confirm+1).Count(move=>move.Is("place"))==1 && combined[^1].Is("confirm"),
+            "The final draft and first placement were not scored as a combined decision.");
+        var resumed=new Rules(game.State.Copy());
+        resumed.Apply(combined[0].Id);
+        engine.Capture(resumed.State);
+        engine.PlanTurn(75,plan,milliseconds:1);
+        Require(plan.All(move=>!move.Is("draft")) && plan.Any(move=>move.Is("place")),
+            "Resuming after the final draft restarted the choice or dropped the first placement.");
+        foreach (var move in plan) resumed.Apply(move.Id);
+        foreach (var move in combined)
+        {
+            Require(game.State.active==firstPlayer,"The combined draft and placement crossed seats.");
+            game.Apply(move.Id);
+        }
+        Require(CastleDuelTurn.Hand(game.State)==2 && CastleDuelTurn.Hand(resumed.State)==2,
+            "The combined plan did not finish the first hand.");
+        Console.WriteLine("PASS duel draft: all three opening pairs, shared first-hand plan, and save continuation.");
     }
 
     static void CheckDuelSearch()
@@ -1571,6 +1622,7 @@ static class Checks
         var minimax = preset.Copy();
         minimax.duelSearchMilliseconds = 0;
         minimax.duelOpeningPriorOnly = false;
+        minimax.duelDraftSearch = false;
         minimax.duelMidgameMilliseconds = 0;
         minimax.duelRoundEndMilliseconds = 0;
         minimax.duelWidenMilliseconds = 0;

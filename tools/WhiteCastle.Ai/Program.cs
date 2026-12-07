@@ -140,6 +140,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
             nameof(AiPreset.duelMidgameMilliseconds) or nameof(AiPreset.duelRoundEndMilliseconds) or nameof(AiPreset.duelWidenMilliseconds) or
             nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or nameof(AiPreset.duelOpeningPriorOnly) or
+            nameof(AiPreset.duelDraftSearch) or
             nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelSelfishPriorStartHand) or
             nameof(AiPreset.duelCandidateMcts) or nameof(AiPreset.publicDuelSearch) or
             nameof(AiPreset.publicDuelPolicy) or nameof(AiPreset.publicDuelValue));

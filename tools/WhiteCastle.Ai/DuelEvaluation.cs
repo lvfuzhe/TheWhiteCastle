@@ -131,6 +131,7 @@ static class DuelEvaluation
         baseline.duelOrdering=null;
         baseline.duelHeuristicLeaves=false;
         baseline.duelOpeningPriorOnly=false;
+        baseline.duelDraftSearch=false;
         baseline.duelSelfishPrior=false;
         var samples=new Sample[count][];
         Parallel.For(0,count,new ParallelOptions { MaxDegreeOfParallelism=jobs,CancellationToken=Program.Stop.Token },index=>
@@ -152,7 +153,13 @@ static class DuelEvaluation
                 search.Capture(game.State);
                 search.PlanTurn(unchecked(gameSeed*397+7963*serial++),plan,Program.Stop.Token,iterations:256,
                     milliseconds:index%2==0 ? 0 : 350);
-                foreach (var move in plan) game.Apply(move.Id);
+                foreach (var move in plan)
+                {
+                    bool lastDraftChoice=game.State.phase==Phase.Draft && move.Is("confirm");
+                    game.Apply(move.Id);
+                    if (lastDraftChoice && CastleDuelTurn.AtPlacement(game.State) && plan.Any(action=>action.Is("place")))
+                        result.Add(new Sample(gameSeed,"duel",1,game.State.Copy()));
+                }
             }
             samples[index]=result.ToArray();
         });

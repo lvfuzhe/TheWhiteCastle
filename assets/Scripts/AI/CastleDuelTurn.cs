@@ -123,14 +123,21 @@ namespace WhiteCastle
 
         // The second line changes at most one choice before continuing greedily.
         internal bool Settle(State state,Placement placement,CastleSimulation destination,bool alternate,
-            List<CastleMove> plan,CancellationToken cancellation,bool detectAlternative=true)
+            List<CastleMove> plan,CancellationToken cancellation,bool detectAlternative=true) =>
+            Settle(state,placement.Move,placement.Coins,destination,alternate,plan,cancellation,detectAlternative);
+
+        internal void SettleDraft(State state,CastleMove choice,CastleSimulation destination,List<CastleMove> plan,
+            CancellationToken cancellation) => Settle(state,choice,0,destination,false,plan,cancellation,false);
+
+        bool Settle(State state,CastleMove first,int coins,CastleSimulation destination,bool alternate,
+            List<CastleMove> plan,CancellationToken cancellation,bool detectAlternative)
         {
             destination.State.CopyFrom(state);
             plan?.Clear();
             bool changed=false;
             bool hasAlternative=false;
-            for (int i=0; i<placement.Coins; i++) Apply(CoinTrade);
-            if (placement.Move.Id!=null) Apply(placement.Move);
+            for (int i=0; i<coins; i++) Apply(CoinTrade);
+            if (first.Id!=null) Apply(first);
             for (int step=0; step<124; step++)
             {
                 cancellation.ThrowIfCancellationRequested();

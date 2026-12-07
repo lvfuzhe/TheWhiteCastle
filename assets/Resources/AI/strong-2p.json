@@ -8,6 +8,7 @@
   "duelRoundEndMilliseconds": 100000,
   "duelOrdering": "diverse",
   "duelOpeningPriorOnly": true,
+  "duelDraftSearch": true,
   "duelSelfishPrior": true,
   "duelSelfishPriorStartHand": 4,
   "finalRoundSearch": "placement",
