@@ -432,8 +432,9 @@ namespace WhiteCastle
                 case "gain":
                     if(task.arg==(int)Resource.Seal)
                     {
-                        add("claim-seals","领取 "+task.amount+" 大名印",null,-1);
                         if (SimplifyActions) FillOverflowExchanges(options,task.amount);
+                        if (!options.Exists(choice => choice.exchange.Coins > 0))
+                            add("claim-seals","领取 "+task.amount+" 大名印",null,-1);
                         return;
                     }
                     for(int i=0;i<3;i++) if(p.resources[i]<7) add("resource:"+i,"获得 1 "+Catalog.ResourceName((Resource)i),null,-1);

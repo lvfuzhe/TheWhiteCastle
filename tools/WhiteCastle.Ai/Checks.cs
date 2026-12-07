@@ -198,22 +198,21 @@ static class Checks
         state.tasks.Add(Catalog.Gain(Resource.Seal));
         var overflow = new Rules(state, resume:false, simplifyActions:true);
         var overflowChoices = overflow.Choices().Select(choice => choice.id).ToArray();
-        Require(overflowChoices.Length == 5 && overflowChoices.ToHashSet().SetEquals(new[] { "claim-seals",
+        Require(overflowChoices.Length == 4 && overflowChoices.ToHashSet().SetEquals(new[] {
                 "trade-claim:0:0:0:1", "trade-claim:1:0:0:0", "trade-claim:0:1:0:0", "trade-claim:0:0:1:0" }),
-            "An overflowing reward must offer direct claim, exact overflow coins and only one resource per exchange.");
+            "An overflowing reward must offer exact overflow coins and only one resource per exchange.");
         simulation.State.CopyFrom(state);
         int count = simulation.WriteMoves(moves);
         Require(moves.Take(count).Select(move => move.Id).SequenceEqual(overflowChoices),
             "The search must retain all overflow choices as separate moves.");
 
-        var directClaim = new Rules(state,resume:false,simplifyActions:true);
+        var directClaim = new Rules(state,resume:false);
         directClaim.Apply("claim-seals");
-        Require(directClaim.Current.Get(Resource.Seal) == 5 && directClaim.Current.Get(Resource.Coin) == 0 &&
-            directClaim.Choices().Single().id == "confirm","Confirmation must not offer an exchange.");
         var coinClaim = new Rules(state,resume:false,simplifyActions:true);
         coinClaim.Apply("trade-claim:0:0:0:1");
-        Require(coinClaim.Current.Get(Resource.Coin) == 1 && coinClaim.Current.Get(Resource.Seal) == 5,
-            "An exchange before claiming must make space for the incoming seal.");
+        Require(coinClaim.Current.Get(Resource.Coin) == directClaim.Current.Get(Resource.Coin) + 1 &&
+            coinClaim.Current.Get(Resource.Seal) == directClaim.Current.Get(Resource.Seal),
+            "Converting the overflow to coins must keep as many seals as a direct claim.");
         overflow.Apply("trade-claim:1:0:0:0");
         var foodExchange = new Rules(state,resume:false);
         foodExchange.Apply("trade:0");
@@ -235,6 +234,12 @@ static class Checks
         state.tasks[0] = Catalog.Gain(Resource.Seal);
         resources[(int)Resource.Seal] = 5;
 
+        resources[(int)Resource.Coin] = Rules.ResourceLimit(Resource.Coin);
+        var cappedCoins = new Rules(state,resume:false,simplifyActions:true);
+        Require(cappedCoins.Choices().Any(choice => choice.id == "claim-seals") &&
+            cappedCoins.Choices().All(choice => choice.exchange.Coins == 0),
+            "Direct claim must remain available when no additional coins can be received.");
+        resources[(int)Resource.Coin] = 0;
         resources[(int)Resource.Food] = 7;
         Require(new Rules(state,resume:false,simplifyActions:true).Choices().All(choice => choice.exchange.Food == 0),
             "Overflow exchanges cannot add a resource at capacity.");
