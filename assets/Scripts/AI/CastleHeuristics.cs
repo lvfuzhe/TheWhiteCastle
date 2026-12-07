@@ -38,6 +38,20 @@ namespace WhiteCastle
 
             var player = rules.Current;
             var weights = preset.ForRound(S.round);
+            if (move.Is("trade-claim"))
+            {
+                int seals = player.Get(Resource.Seal);
+                int change = Math.Min(Rules.SealLimit,seals-exchange.Seals+S.tasks[0].amount)-seals;
+                gain = InventoryReward(player,Resource.Food,exchange.Food,player.Get(Resource.Food)) +
+                    InventoryReward(player,Resource.Iron,exchange.Iron,player.Get(Resource.Iron)) +
+                    InventoryReward(player,Resource.Pearl,exchange.Pearl,player.Get(Resource.Pearl)) +
+                    InventoryReward(player,Resource.Coin,exchange.Coins,player.Get(Resource.Coin)) +
+                    change * (Unit(player,Resource.Seal) + weights.sealRetention) + .1;
+                development = 0;
+                double heron = assessHeron && weights.heron > 0 ? HeronChange(player,0,change,false) : 0;
+                return weights.immediate * gain + weights.heron * heron;
+            }
+
             var stock = player.resources.AsSpan(0,(int)Resource.Seal+1);
             Span<int> original = stackalloc int[stock.Length];
             stock.CopyTo(original);
@@ -169,7 +183,7 @@ namespace WhiteCastle
                 gain = InventoryReward(p,Resource.Food,a,p.Get(Resource.Food)) +
                     InventoryReward(p,Resource.Iron,b,p.Get(Resource.Iron)) +
                     InventoryReward(p,Resource.Pearl,move.Third,p.Get(Resource.Pearl));
-            else if (move.Is("claim-seals")) gain = Math.Min(task.amount,5-p.Get(Resource.Seal))*Unit(p,Resource.Seal)+.1;
+            else if (move.Is("claim-seals")) gain = Math.Min(task.amount,Rules.SealLimit-p.Get(Resource.Seal))*Unit(p,Resource.Seal)+.1;
             else if (move.Is("domain")) gain = Destination(p,a,8+S.active*3+a);
             else if (move.Is("favor")) gain = Reward(Favors[S.daimyo-1][a],p);
             else if (move.Is("light"))

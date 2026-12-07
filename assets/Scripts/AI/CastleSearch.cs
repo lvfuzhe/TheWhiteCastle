@@ -15,7 +15,7 @@ namespace WhiteCastle
         public readonly string Id;
         readonly int first, second, third, length;
         readonly int indexPlusOne;
-        internal readonly PaymentExchange Exchange;
+        internal readonly SealExchange Exchange;
 
         public CastleMove(string id) : this()
         {

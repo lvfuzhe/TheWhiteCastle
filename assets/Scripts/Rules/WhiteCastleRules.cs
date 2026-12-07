@@ -275,7 +275,7 @@ namespace WhiteCastle
 
         internal static bool IsFlexibleGain(Effect task) => task.kind == "gain" && task.arg == (int)Resource.Any;
 
-        bool TryPayment(Resource resource, int amount, out PaymentExchange exchange,
+        bool TryPayment(Resource resource, int amount, out SealExchange exchange,
             Resource second = Resource.Any, int secondAmount = 0)
         {
             exchange = default;
@@ -286,7 +286,7 @@ namespace WhiteCastle
             if (!SimplifyActions || missing > 0 && (resource > Resource.Coin || amount > ResourceLimit(resource)) ||
                 secondMissing > 0 && (second > Resource.Coin || secondAmount > ResourceLimit(second))) return false;
 
-            exchange = new PaymentExchange(
+            exchange = new SealExchange(
                 (resource == Resource.Food ? missing : 0) + (second == Resource.Food ? secondMissing : 0),
                 (resource == Resource.Iron ? missing : 0) + (second == Resource.Iron ? secondMissing : 0),
                 (resource == Resource.Pearl ? missing : 0) + (second == Resource.Pearl ? secondMissing : 0),
@@ -295,7 +295,7 @@ namespace WhiteCastle
             return exchange.Seals + reservedSeals <= Current.Get(Resource.Seal);
         }
 
-        static void AddChoice(List<Choice> options, Choice choice, PaymentExchange exchange)
+        static void AddChoice(List<Choice> options, Choice choice, SealExchange exchange)
         {
             if (exchange.Seals > 0)
             {
@@ -318,6 +318,28 @@ namespace WhiteCastle
             var gains = new[] { food, iron, pearl, coins }.Select((units, resource) =>
                 units == 0 ? null : Catalog.ResourceName((Resource)resource) + " +" + units);
             return string.Join(" · ", gains.Where(gain => gain != null));
+        }
+
+        void FillOverflowExchanges(List<Choice> options, int reward)
+        {
+            int seals = Current.Get(Resource.Seal);
+            if (seals + reward <= SealLimit) return;
+
+            int food = Math.Min(seals / 2, ResourceLimit(Resource.Food) - Current.Get(Resource.Food));
+            int iron = Math.Min(seals / 2, ResourceLimit(Resource.Iron) - Current.Get(Resource.Iron));
+            int pearl = Math.Min(seals / 2, ResourceLimit(Resource.Pearl) - Current.Get(Resource.Pearl));
+            int coins = Math.Min(seals, ResourceLimit(Resource.Coin) - Current.Get(Resource.Coin));
+            for (int f = 0; f <= food; f++)
+                for (int i = 0; i <= Math.Min(iron, seals / 2 - f); i++)
+                    for (int p = 0; p <= Math.Min(pearl, seals / 2 - f - i); p++)
+                        for (int c = 0; c <= Math.Min(coins, seals - 2 * (f + i + p)); c++)
+                        {
+                            var exchange = new SealExchange(f,i,p,c);
+                            if (exchange.Seals == 0) continue;
+                            options.Add(new Choice($"trade-claim:{f}:{i}:{p}:{c}",
+                                $"兑换 {exchange.Seals} 大名印 · {DescribeResourceGains(f,i,p,c)} · 领取 {reward} 大名印")
+                                { exchange = exchange });
+                        }
         }
 
         void FillResourceAllocations(List<Choice> options, int amount)
@@ -366,6 +388,7 @@ namespace WhiteCastle
                     if(task.arg==(int)Resource.Seal)
                     {
                         add("claim-seals","领取 "+task.amount+" 大名印",null,-1);
+                        if (SimplifyActions) FillOverflowExchanges(options,task.amount);
                         return;
                     }
                     for(int i=0;i<3;i++) if(p.resources[i]<7) add("resource:"+i,"获得 1 "+Catalog.ResourceName((Resource)i),null,-1);
@@ -653,6 +676,9 @@ namespace WhiteCastle
                         if (amount > 0) Gain((Resource)resource,amount);
                     }
                     break;
+                case "trade-claim":
+                    ApplyExchange(new SealExchange(int.Parse(a[1]),int.Parse(a[2]),int.Parse(a[3]),int.Parse(a[4])));
+                    goto case "claim-seals";
                 case "claim-seals": Gain(Resource.Seal,task.amount);break;
                 case "effect": case "pay-effect":
                     int index=int.Parse(a[1]);var chosen=task.children[index];task.children.RemoveAt(index);
@@ -762,7 +788,7 @@ namespace WhiteCastle
             Push(payment.children[0]);
         }
 
-        bool TryActionPayment(Effect effect, out PaymentExchange exchange, Effect source = null)
+        bool TryActionPayment(Effect effect, out SealExchange exchange, Effect source = null)
         {
             exchange = default;
             bool paid = effect.kind == "pay";
@@ -781,7 +807,7 @@ namespace WhiteCastle
             Spend(resource,amount);
         }
 
-        void ApplyExchange(PaymentExchange exchange)
+        void ApplyExchange(SealExchange exchange)
         {
             if (exchange.Seals == 0) return;
             Spend(Resource.Seal,exchange.Seals);

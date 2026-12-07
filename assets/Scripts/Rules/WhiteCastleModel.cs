@@ -260,17 +260,17 @@ namespace WhiteCastle
         public string id, label, asset;
         public int target = -1;
         internal int bridgeEndpoint = -1;
-        internal PaymentExchange exchange;
+        internal SealExchange exchange;
         public Choice(string id, string label, string asset = null, int target = -1)
         { this.id = id; this.label = label; this.asset = asset; this.target = target; }
     }
 
-    internal readonly struct PaymentExchange
+    internal readonly struct SealExchange
     {
         internal readonly int Food, Iron, Pearl, Coins;
         internal int Seals => 2 * (Food + Iron + Pearl) + Coins;
 
-        internal PaymentExchange(int food, int iron, int pearl, int coins)
+        internal SealExchange(int food, int iron, int pearl, int coins)
         { Food = food; Iron = iron; Pearl = pearl; Coins = coins; }
     }
 

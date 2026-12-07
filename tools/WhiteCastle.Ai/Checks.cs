@@ -173,6 +173,9 @@ static class Checks
             game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
         var state = game.State;
         var resources = state.players[state.active].resources;
+        var preset = Program.Current("weak-2p");
+        var simulation = new CastleSimulation(2, preset, simplifyActions:true);
+        var moves = new CastleMove[512];
         resources[(int)Resource.Seal] = 5;
         var opening = new Rules(state, resume:false, simplifyActions:true);
         Require(!opening.Choices().Any(choice => choice.id.StartsWith("trade")) &&
@@ -193,10 +196,44 @@ static class Checks
         state.tasks.Clear();
         state.tasks.Add(Catalog.Gain(Resource.Seal));
         var overflow = new Rules(state, resume:false, simplifyActions:true);
-        Require(overflow.Choices().Single().id == "claim-seals", "Taking a reward cannot fund a purchase by itself.");
-        overflow.Apply("claim-seals");
-        Require(overflow.Current.Get(Resource.Seal) == 5 && overflow.Current.Get(Resource.Coin) == 0 &&
-            overflow.Choices().Single().id == "confirm", "An overflowing reward and confirmation must offer no exchange.");
+        var overflowChoices = overflow.Choices().Select(choice => choice.id).ToArray();
+        Require(overflowChoices.Length == 30 && overflowChoices.Distinct().Count() == overflowChoices.Length &&
+            new[] { "claim-seals", "trade-claim:0:0:0:1", "trade-claim:1:0:0:0", "trade-claim:0:1:0:0",
+                "trade-claim:0:0:1:0", "trade-claim:1:1:0:0" }.All(overflowChoices.Contains),
+            "An overflowing reward must offer direct claim and one action per affordable exchange bundle.");
+        simulation.State.CopyFrom(state);
+        int count = simulation.WriteMoves(moves);
+        Require(moves.Take(count).Select(move => move.Id).SequenceEqual(overflowChoices),
+            "The search must retain all overflow choices as separate moves.");
+
+        var directClaim = new Rules(state,resume:false,simplifyActions:true);
+        directClaim.Apply("claim-seals");
+        Require(directClaim.Current.Get(Resource.Seal) == 5 && directClaim.Current.Get(Resource.Coin) == 0 &&
+            directClaim.Choices().Single().id == "confirm","Confirmation must not offer an exchange.");
+        var coinClaim = new Rules(state,resume:false,simplifyActions:true);
+        coinClaim.Apply("trade-claim:0:0:0:1");
+        Require(coinClaim.Current.Get(Resource.Coin) == 1 && coinClaim.Current.Get(Resource.Seal) == 5,
+            "An exchange before claiming must make space for the incoming seal.");
+        overflow.Apply("trade-claim:1:1:0:0");
+        var foodFirst = new Rules(state,resume:false);
+        foodFirst.Apply("trade:0");
+        foodFirst.Apply("trade:1");
+        var ironFirst = new Rules(state,resume:false);
+        ironFirst.Apply("trade:1");
+        ironFirst.Apply("trade:0");
+        EqualPosition(overflow.State,foodFirst.State);
+        EqualPosition(overflow.State,ironFirst.State);
+        Require(overflow.Current.Get(Resource.Seal) == 2 && overflow.Choices().Single().id == "confirm",
+            "A bundle spends its full cost, claims once and leaves no second exchange menu.");
+
+        resources[(int)Resource.Food] = 7;
+        Require(new Rules(state,resume:false,simplifyActions:true).Choices().All(choice => choice.exchange.Food == 0),
+            "Overflow exchanges cannot add a resource at capacity.");
+        resources[(int)Resource.Food] = 0;
+        resources[(int)Resource.Seal] = 4;
+        var fits = new Rules(state,resume:true,simplifyActions:true);
+        Require(fits.Current.Get(Resource.Seal) == 5 && fits.Choices().Single().id == "confirm",
+            "A reward which exactly fits is credited without an exchange choice.");
 
         state.tasks[0] = Catalog.Do("warrior");
         resources[(int)Resource.Seal] = 4;
@@ -267,17 +304,14 @@ static class Checks
         Require(capped.State.tasks.Count == 0 && capped.Current.Get(Resource.Pearl) == 7,
             "Any remaining reward must be lost when all inventories reach their caps.");
 
-        var preset = Program.Current("weak-2p");
         var search = new CastleSearch(preset, 2, mergePositions:true, simplifyActions:true);
-        var simulation = new CastleSimulation(2, preset, simplifyActions:true);
         state.tasks.Clear();
         state.tasks.Add(Catalog.Do("warrior"));
         resources[(int)Resource.Iron] = 2;
         resources[(int)Resource.Seal] = 4;
         simulation.State.CopyFrom(state);
         var legal = new Rules(state,resume:false,simplifyActions:true);
-        var moves = new CastleMove[512];
-        int count = simulation.WriteMoves(moves);
+        count = simulation.WriteMoves(moves);
         Require(moves.Take(count).Select(move => move.Id).SequenceEqual(legal.Choices().Select(choice => choice.id)) &&
             moves.Take(count).Single(move => move.Id == "yard:1").Exchange.Iron == 1,
             "Search must retain the exact funded move and its payment.");
@@ -291,7 +325,7 @@ static class Checks
         search.Capture(new Rules(state, resume:true, simplifyActions:true).State);
         var final = search.RolloutWeakDuel(new CastleMove("resources:0:0:1"), 42, CancellationToken.None);
         Require(final.Own >= 0 && final.Opponent >= 0, "Grouped rewards must work in terminal simulations.");
-        Console.WriteLine("PASS analysis actions: exact payment exchanges and equivalent resource allocations in rules and search.");
+        Console.WriteLine("PASS analysis actions: bundled overflow exchanges, exact payment exchanges and equivalent resource allocations in rules and search.");
     }
 
     static void CheckDuelDraftSearch()
