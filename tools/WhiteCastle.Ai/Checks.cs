@@ -206,8 +206,9 @@ static class Checks
         resumed.Apply(combined[0].Id);
         engine.Capture(resumed.State);
         engine.PlanTurn(75,plan,milliseconds:1);
-        Require(plan.All(move=>!move.Is("draft")) && plan.Any(move=>move.Is("place")),
-            "Resuming after the final draft restarted the choice or dropped the first placement.");
+        Require(plan.All(move=>!move.Is("draft")) && plan.Any(move=>move.Is("place")) &&
+            engine.DuelStats.PriorCandidates==5,
+            "Resuming after the final draft did not use the five-placement first hand.");
         foreach (var move in plan) resumed.Apply(move.Id);
         foreach (var move in combined)
         {
@@ -249,15 +250,18 @@ static class Checks
             Require(engine.DuelTime(null,false)==300_000 && engine.DuelTime(6000,false)==6000 &&
                 engine.DuelTime(null,true)==0,
                 $"Hand {target} did not use the shared duel budget.");
-            if (target<=3)
+            if (target<=4)
             {
+                int expectedWidth=target<=2 ? 5 : CastleDuelPrior.SearchWidth;
+                Require(preset.DuelOpeningWidth(target)==expectedWidth,"Unexpected opening placement width.");
                 round.Rank(state.State,null,placements,DuelOrdering.Heuristic);
                 engine.PlanTurn(75,moves,milliseconds:1);
                 var openingStats=engine.DuelStats;
                 var placement=moves.Find(move=>move.Is("place"));
                 Require(engine.EndgameAlgorithm=="duel-opening-prior" && engine.CompletedIterations==0 &&
-                    openingStats.Passes==0 && openingStats.PriorScoredRoots<=CastleDuelPrior.SearchWidth &&
-                    placements.Take(CastleDuelPrior.SearchWidth).Any(move=>move.Move.Equals(placement)),
+                    openingStats.Passes==0 && openingStats.PriorCandidates==Math.Min(expectedWidth,placements.Count) &&
+                    openingStats.PriorScoredRoots<=openingStats.PriorCandidates &&
+                    placements.Take(expectedWidth).Any(move=>move.Move.Equals(placement)),
                     $"Hand {target} did not choose directly from the opening prior.");
                 var saved=new Rules(state.State.Copy());
                 foreach (var move in moves.TakeWhile(move=>!move.Is("confirm"))) saved.Apply(move.Id);
@@ -274,7 +278,7 @@ static class Checks
                 var quickStats=engine.DuelStats;
                 Require(quickStats?.PriorCandidates is >0 and <=CastleDuelPrior.CandidateCount && moves[^1].Is("confirm") &&
                     (engine.EndgameAlgorithm=="duel-prior" || quickStats.ReplyWidth==5 &&
-                        engine.EndgameAlgorithm==(target<=9 ? "duel-anchor" : "duel-terminal")),
+                        engine.EndgameAlgorithm==(target<=10 ? "duel-anchor" : "duel-terminal")),
                     $"Hand {target} did not use the five-placement prior and candidate search.");
             }
             bool anchor=target<=12;
@@ -308,9 +312,9 @@ static class Checks
                     !mcts.TryPlan(state.State,moves,0,0,default,true,2,1,16,shortlist) && moves.SequenceEqual(mctsPlan),
                     "Candidate MCTS must settle the turn and preserve the fallback if no rollout completes.");
             }
-            if (target==7 || target==10 || target==11 || target==12 && preset.duelSelfishPrior)
+            if (target is 7 or 9 or 10 or 11 || target==12 && preset.duelSelfishPrior)
             {
-                bool terminal=preset.duelMidgameMilliseconds>0 && target>=10;
+                bool terminal=preset.duelMidgameMilliseconds>0 && target>=11;
                 engine.Capture(state.State);
                 engine.PlanTurn(75,moves,milliseconds:terminal && target<12 ? 2000 : 12000);
                 var stats=engine.DuelStats;

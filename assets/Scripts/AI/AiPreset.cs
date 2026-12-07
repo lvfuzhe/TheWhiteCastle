@@ -38,11 +38,14 @@ namespace WhiteCastle
         public int finalRoundIterations, finalRoundMilliseconds;
         public int duelSearchMilliseconds;
         public int duelMidgameMilliseconds;
+        public int duelMidgameStartHand;
         public int duelRoundEndMilliseconds;
         public int duelWidenMilliseconds;
         public string duelOrdering;
         public bool duelHeuristicLeaves;
         public bool duelOpeningPriorOnly;
+        public int duelOpeningPriorLastHand;
+        public int duelEarlyPlacementWidth;
         public bool duelDraftSearch;
         public bool duelSelfishPrior;
         public int duelSelfishPriorStartHand;
@@ -88,6 +91,10 @@ namespace WhiteCastle
 
         internal AiRoundWeights ForRound(int round) => rounds[round-1];
         internal int DuelPriorStartHand => duelSelfishPriorStartHand==0 ? 7 : duelSelfishPriorStartHand;
+        internal int DuelOpeningPriorLastHand => duelOpeningPriorLastHand==0 ? 3 : duelOpeningPriorLastHand;
+        internal int DuelMidgameStartHand => duelMidgameStartHand==0 ? 10 : duelMidgameStartHand;
+        internal int DuelOpeningWidth(int hand) => hand<=2 && duelEarlyPlacementWidth>0 ?
+            duelEarlyPlacementWidth : CastleDuelPrior.SearchWidth;
         internal int IterationsFor(int round) => round == State.RoundCount && finalRoundIterations > 0 ? finalRoundIterations : iterations;
         internal int MillisecondsFor(int round) => round == State.RoundCount && finalRoundMilliseconds > 0 ? finalRoundMilliseconds : milliseconds;
         internal bool PlansResourceUse(AiRoundWeights weights) => Duel && Omniscient &&
@@ -111,8 +118,11 @@ namespace WhiteCastle
                 duelSearchMilliseconds != 0 && (id != "strong-2p" || finalRoundSearch != "placement") ||
                 duelMidgameMilliseconds < 0 || duelMidgameMilliseconds > MaxDuelSearchMilliseconds ||
                 duelMidgameMilliseconds > 0 && duelSearchMilliseconds == 0 ||
+                duelMidgameStartHand != 0 && (duelMidgameStartHand < 7 || duelMidgameStartHand > 12) ||
                 duelRoundEndMilliseconds < 0 || duelRoundEndMilliseconds > duelSearchMilliseconds ||
                 duelSelfishPriorStartHand < 0 || duelSelfishPriorStartHand > 7 ||
+                duelOpeningPriorLastHand < 0 || duelOpeningPriorLastHand > 6 ||
+                duelEarlyPlacementWidth < 0 || duelEarlyPlacementWidth > CastleDuelPrior.SearchWidth ||
                 duelWidenMilliseconds < 0 || duelWidenMilliseconds > duelSearchMilliseconds ||
                 (!string.IsNullOrEmpty(duelOrdering) && duelOrdering != "heuristic" && duelOrdering != "diverse") ||
                 duelSearchMilliseconds==0 && (duelHeuristicLeaves || duelOpeningPriorOnly || duelDraftSearch || duelSelfishPrior ||

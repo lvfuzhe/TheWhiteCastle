@@ -139,6 +139,7 @@ sealed class PresetJsonConverter : JsonConverter<AiPreset>
         RequireFields<AiPreset>(record,name=>name is nameof(AiPreset.rounds) or nameof(AiPreset.finalRoundIterations) or
             nameof(AiPreset.finalRoundMilliseconds) or nameof(AiPreset.finalRoundSearch) or nameof(AiPreset.duelSearchMilliseconds) or
             nameof(AiPreset.duelMidgameMilliseconds) or nameof(AiPreset.duelRoundEndMilliseconds) or nameof(AiPreset.duelWidenMilliseconds) or
+            nameof(AiPreset.duelMidgameStartHand) or nameof(AiPreset.duelOpeningPriorLastHand) or nameof(AiPreset.duelEarlyPlacementWidth) or
             nameof(AiPreset.duelOrdering) or nameof(AiPreset.duelHeuristicLeaves) or nameof(AiPreset.duelOpeningPriorOnly) or
             nameof(AiPreset.duelDraftSearch) or
             nameof(AiPreset.duelSelfishPrior) or nameof(AiPreset.duelSelfishPriorStartHand) or

@@ -271,10 +271,10 @@ namespace WhiteCastle
         static bool FinalDraftChoice(State state) => state.draftIndex==state.players.Length-1;
 
         bool UsesOpeningPrior(State state) => preset.duelOpeningPriorOnly && state.phase==Phase.Playing &&
-            CastleDuelTurn.Hand(state)<=3 && !snapshot.IsChance;
+            CastleDuelTurn.Hand(state)<=preset.DuelOpeningPriorLastHand && !snapshot.IsChance;
 
         bool UsesMidgameSearch(State state) => preset.duelMidgameMilliseconds>0 &&
-            state.phase==Phase.Playing && CastleDuelTurn.Hand(state) is >=10 and <=12;
+            state.phase==Phase.Playing && CastleDuelTurn.Hand(state)>=preset.DuelMidgameStartHand && CastleDuelTurn.Hand(state)<=12;
 
         bool UsesSelfishPriorPhase(State state) => preset.duelSelfishPrior && state.phase==Phase.Playing &&
             CastleDuelTurn.Hand(state)>=preset.DuelPriorStartHand && CastleDuelTurn.Hand(state)<=16 && !snapshot.IsChance;
@@ -308,7 +308,7 @@ namespace WhiteCastle
                 DuelStats=new DuelSearchStats
                 {
                     FirstAction=-1, PriorMilliseconds=CastleDuelSearch.Elapsed(start), PriorNodes=duelPrior.Nodes,
-                    PriorScoredRoots=duelPrior.ScoredRoots
+                    PriorCandidates=duelPrior.RootCandidates, PriorScoredRoots=duelPrior.ScoredRoots
                 };
                 return;
             }
@@ -328,7 +328,7 @@ namespace WhiteCastle
             if (usePrior && CastleDuelTurn.AtPlacement(state))
             {
                 duelPrior.TryRank(state,duelCandidates,plan,deadline,cancellation,
-                    hand<=9 ? duelSearch.BoundaryValue : null);
+                    hand<preset.DuelMidgameStartHand ? duelSearch.BoundaryValue : null);
                 if (duelCandidates.Count>0)
                 {
                     prior=duelCandidates;
