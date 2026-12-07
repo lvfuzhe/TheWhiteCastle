@@ -39,7 +39,7 @@
       "inventoryUse": 0.9,
       "lanternGrowth": 0.85,
       "chainPaymentPenalty": 4,
-      "heron": 1
+      "heron": 1.15
     },
     {
       "score": 1,
@@ -59,7 +59,7 @@
       "inventoryUse": 1,
       "lanternGrowth": 0.65,
       "chainPaymentPenalty": 4,
-      "heron": 1
+      "heron": 1.05
     },
     {
       "score": 1.25,
@@ -79,7 +79,7 @@
       "inventoryUse": 1,
       "lanternGrowth": 0.15,
       "chainPaymentPenalty": 4,
-      "heron": 1
+      "heron": 0.8
     }
   ]
 }
