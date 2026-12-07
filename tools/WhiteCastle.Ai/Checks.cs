@@ -345,7 +345,11 @@ static class Checks
             {
                 var search = new CastleSearch(preset,2);
                 Check(search,2,0,0,4,1,"trade:0","confirm");
-                Check(search,1,0,0,4,0,"confirm");
+                Check(search,1,2,0,4,1,"trade:1","confirm");
+                Check(search,1,0,0,4,1,"trade:0","trade:0","confirm");
+                Check(search,5,0,0,4,1,"trade:0","trade:0","confirm");
+                Check(search,1,0,1,4,0,"confirm");
+                Check(search,1,0,0,3,0,"confirm");
                 Check(search,2,2,0,4,2,"trade:0","trade:1","confirm");
                 Check(search,2,2,3,4,1,"trade:0","trade:1","confirm");
                 Check(search,2,2,1,4,1,"trade:0","trade:1","confirm");

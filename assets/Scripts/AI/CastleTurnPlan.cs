@@ -26,7 +26,7 @@ namespace WhiteCastle
                 if (id.StartsWith("trade-final:",StringComparison.Ordinal))
                 {
                     choices.Clear();
-                    choices.Add(new Choice(id,"终局兑换两种资源"));
+                    choices.Add(new Choice(id,"终局兑换两份资源"));
                 }
                 else choices.RemoveAll(choice => choice.id != id);
             }
@@ -51,22 +51,30 @@ namespace WhiteCastle
         {
             int coins = player.Get(Resource.Coin), seals = player.Get(Resource.Seal);
             if (seals < 2) return "confirm";
-            int first = -1, second = -1;
+            int first = -1, second = -1, same = -1;
             for (int resource = (int)Resource.Food; resource <= (int)Resource.Pearl; resource++)
             {
                 int amount = player.resources[resource];
-                if (Rules.BasicResourcePoints(amount+1) <= Rules.BasicResourcePoints(amount)) continue;
-                if (first < 0) first = resource;
-                else { second = resource; break; }
+                int points = Rules.BasicResourcePoints(amount);
+                if (Rules.BasicResourcePoints(amount+1) > points)
+                {
+                    if (first < 0) first = resource;
+                    else { second = resource; break; }
+                }
+                else if (same < 0 && amount+2 <= Rules.ResourceLimit((Resource)resource) &&
+                    Rules.BasicResourcePoints(amount+2) > points) same = resource;
             }
-            if (first < 0) return "confirm";
 
             // Two different resources take priority even when their cost
             // drops the shared coin/seal score by one point.
-            int points = Rules.CoinAndSealPoints(coins,seals);
-            if (second >= 0 && seals >= 4 && 2 + Rules.CoinAndSealPoints(coins,seals-4) > points)
+            int coinAndSealPoints = Rules.CoinAndSealPoints(coins,seals);
+            if (second >= 0 && seals >= 4 && 2 + Rules.CoinAndSealPoints(coins,seals-4) > coinAndSealPoints)
                 return $"trade-final:{first}:{second}";
-            return 1 + Rules.CoinAndSealPoints(coins,seals-2) > points ? "trade:"+first : "confirm";
+            if (first >= 0 && 1 + Rules.CoinAndSealPoints(coins,seals-2) > coinAndSealPoints)
+                return "trade:"+first;
+            if (same >= 0 && seals >= 4 && 1 + Rules.CoinAndSealPoints(coins,seals-4) > coinAndSealPoints)
+                return $"trade-final:{same}:{same}";
+            return "confirm";
         }
 
         internal void DeferExchanges(CastleSimulation root, List<CastleMove> plan, CancellationToken cancellation)
