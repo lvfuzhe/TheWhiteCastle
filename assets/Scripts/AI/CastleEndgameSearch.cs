@@ -224,7 +224,7 @@ namespace WhiteCastle
                 return estimate;
             }
 
-            rules.FillChoices(level.Choices);
+            CastleTurnPlan.FillSearchChoices(rules, level.Choices);
             int count = level.Choices.Count;
             if (depth != Exact)
             {
@@ -330,7 +330,7 @@ namespace WhiteCastle
                 }
                 if (id == null)
                 {
-                    rules.FillChoices(line.Choices);
+                    CastleTurnPlan.FillSearchChoices(rules, line.Choices);
                     RankChoices(line);
                     id = line.Ranked[0].Choice.id;
                 }

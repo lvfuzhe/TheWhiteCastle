@@ -611,6 +611,13 @@ namespace WhiteCastle
         {
             var s=State;var p=Current;var a=id.Split(':');
             if(a[0]=="trade") { int r=int.Parse(a[1]);Spend(Resource.Seal,r==3?1:2);Gain((Resource)r,1);return; }
+            if (a[0]=="trade-final")
+            {
+                Spend(Resource.Seal,4);
+                Gain((Resource)int.Parse(a[1]),1);
+                Gain((Resource)int.Parse(a[2]),1);
+                return;
+            }
             if(a[0]=="draft")
             {
                 int i=int.Parse(a[1]);int resource=s.draftResources[i];
@@ -1012,6 +1019,7 @@ namespace WhiteCastle
         }
         public static int InfluencePoints(int influence) => influence < 6 ? 0 : influence < 11 ? 3 : influence < 15 ? 6 : influence-5;
         internal static int BasicResourcePoints(int amount) => amount == 7 ? 2 : amount >= 3 ? 1 : 0;
+        internal static int CoinAndSealPoints(int coins, int seals) => (coins+seals)/5;
         static readonly int[] CastlePoints = { 1,3,6,10 };
         internal static int CourtierPoints(int room) => room < 0 ? 0 : CastlePoints[Floor(room)];
 
@@ -1019,7 +1027,7 @@ namespace WhiteCastle
         {
             var p=State.players[seat];
             score.player=seat; score.earned=p.Get(Resource.Point);
-            score.resources=(p.Get(Resource.Coin)+p.Get(Resource.Seal))/5;
+            score.resources=CoinAndSealPoints(p.Get(Resource.Coin),p.Get(Resource.Seal));
             score.influence=InfluencePoints(p.Get(Resource.Influence));
             score.castle=score.garden=score.warrior=0;
             for(int r=0;r<3;r++) score.resources+=BasicResourcePoints(p.resources[r]);

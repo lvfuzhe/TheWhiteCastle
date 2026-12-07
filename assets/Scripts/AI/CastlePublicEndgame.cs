@@ -175,7 +175,7 @@ namespace WhiteCastle
                 return Store(key,new Entry(sum/count,Bound.Exact));
             }
 
-            rules.FillChoices(level.Choices);
+            CastleTurnPlan.FillSearchChoices(rules, level.Choices);
             level.Heuristics.ResetOpponentChoices();
             level.Ranked.Clear();
             foreach (var choice in level.Choices)

@@ -171,7 +171,7 @@ namespace WhiteCastle
             foreach (var move in reply)
             {
                 CheckSettlementBudget();
-                level.Rules.FillChoices(level.Choices);
+                CastleTurnPlan.FillSearchChoices(level.Rules, level.Choices);
                 if (!level.Choices.Exists(choice=>choice.id == move.Id)) return false;
                 level.Rules.ApplySimulation(move.Id,stopAtChance:false);
             }

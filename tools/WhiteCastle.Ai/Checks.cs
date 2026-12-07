@@ -30,6 +30,7 @@ static class Checks
         CheckTurnPlans();
         CheckActionMaskAndTrades();
         CheckAnalysisActions();
+        CheckFinalDuelExchanges();
         CheckExchangeDeferral();
         CheckSealRetention();
         CheckWellRewards();
@@ -326,6 +327,55 @@ static class Checks
         var final = search.RolloutWeakDuel(new CastleMove("resources:0:0:1"), 42, CancellationToken.None);
         Require(final.Own >= 0 && final.Opponent >= 0, "Grouped rewards must work in terminal simulations.");
         Console.WriteLine("PASS analysis actions: bundled overflow exchanges, exact payment exchanges and equivalent resource allocations in rules and search.");
+    }
+
+    static void CheckFinalDuelExchanges()
+    {
+        var game = Rules.NewGame(2,42);
+        var weak = Program.Current("weak-2p");
+        var strong = Program.Current("strong-2p");
+        var plan = new List<CastleMove>();
+        for (int turn = 4; turn <= 5; turn++)
+        {
+            while (game.State.round != State.RoundCount || game.State.turn != turn ||
+                !game.State.placed || game.State.tasks.Count != 0)
+                game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+
+            foreach (var preset in new[] { weak, strong })
+            {
+                var search = new CastleSearch(preset,2);
+                Check(search,2,0,0,4,1,"trade:0","confirm");
+                Check(search,1,0,0,4,0,"confirm");
+                Check(search,2,2,0,4,2,"trade:0","trade:1","confirm");
+                Check(search,2,2,3,4,1,"trade:0","trade:1","confirm");
+                Check(search,2,2,1,4,1,"trade:0","trade:1","confirm");
+                Check(search,2,2,0,5,1,"trade:0","trade:1","confirm");
+                Check(search,2,0,1,4,0,"confirm");
+            }
+            game.Apply("confirm");
+        }
+        Console.WriteLine("PASS final duel exchanges: hands 17 and 18, weak and strong plans, combined gains and net score thresholds.");
+
+        void Check(CastleSearch search, int food, int iron, int coins, int seals, int gain, params string[] expected)
+        {
+            var live = new Rules(game.State);
+            int seat = live.State.active;
+            var p = live.Current;
+            p.resources[(int)Resource.Food] = food;
+            p.resources[(int)Resource.Iron] = iron;
+            p.resources[(int)Resource.Pearl] = 7;
+            p.resources[(int)Resource.Coin] = coins;
+            p.resources[(int)Resource.Seal] = seals;
+            int before = live.Scores().Single(score => score.player == seat).total;
+            search.Capture(live.State);
+            search.PlanTurn(42,plan,iterations:32,milliseconds:0);
+            var ids = plan.Select(move => move.Id).ToArray();
+            Require(ids.SequenceEqual(expected),
+                "The AI did not follow the final exchange priority: "+string.Join(",",ids));
+            foreach (var move in plan) live.Apply(move.Id);
+            Require(live.Scores().Single(score => score.player == seat).total == before+gain,
+                "The chosen final exchange must improve the actual rule score by the expected amount.");
+        }
     }
 
     static void CheckDuelDraftSearch()
@@ -2645,7 +2695,12 @@ static class Checks
                 {
                     int player=game.State.active;
                     search.Capture(game.State);
-                    search.PlanTurn(7919+plannedMoves,moves,iterations:16,milliseconds:0);
+                    // The third-round boundary can invoke an unlimited proof, regardless
+                    // of the MCTS iteration limit. Use a bounded plan for this smoke match.
+                    bool boundary = count == 2 && control == SeatControl.Strong && game.State.round == 2 &&
+                        (game.State.turn == 5 || game.State.phase == Phase.RoundEnd);
+                    search.PlanTurn(7919+plannedMoves,moves,iterations:16,milliseconds:boundary ? 500 : 0,
+                        capDuelBoundary:boundary);
                     Require(moves.Count>0 && search.CompletedIterations<=16,"A turn plan exceeded its search budget.");
                     if (control==SeatControl.Weak && game.State.round==State.RoundCount && game.State.phase==Phase.Playing &&
                         game.State.turn>=3*count-2 && !game.State.placed && game.State.tasks.Count==0)

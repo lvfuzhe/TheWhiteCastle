@@ -118,7 +118,7 @@ namespace WhiteCastle
             var level = At(index);
             var state = level.Rules.State;
             if (!seen.Add(keys.Read(state,includeHidden:true))) return true;
-            level.Rules.FillChoices(level.Choices);
+            CastleTurnPlan.FillSearchChoices(level.Rules, level.Choices);
             var next = At(index+1);
             foreach (var choice in level.Choices)
             {
@@ -148,7 +148,7 @@ namespace WhiteCastle
             var key = keys.ReadLastHand(state);
             if (TryRead(key,Exact,out var cached) && (cached.Bound == Bound.Exact || cached.Value >= cutoff))
                 return (int)cached.Value;
-            rules.FillChoices(level.Choices);
+            CastleTurnPlan.FillSearchChoices(rules, level.Choices);
             var next = At(index+1);
             int best = int.MinValue;
             string bestMove = null;
