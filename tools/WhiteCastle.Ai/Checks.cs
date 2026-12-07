@@ -175,9 +175,17 @@ static class Checks
         var resources = state.players[state.active].resources;
         resources[(int)Resource.Seal] = 5;
         var opening = new Rules(state, resume:false, simplifyActions:true);
-        Require(!opening.Choices().Any(choice => choice.id.StartsWith("trade:")) &&
+        Require(!opening.Choices().Any(choice => choice.id.StartsWith("trade")) &&
             new Rules(state).Choices().Any(choice => choice.id == "trade:3"),
-            "Only the analysis tool should block a non-overflow exchange before settlement.");
+            "Only the analysis tool should block standalone trades.");
+        resources[(int)Resource.Coin] = 0;
+        var coinPayment = new Rules(state, resume:false, simplifyActions:true);
+        var placement = coinPayment.Choices().First(choice => choice.exchange.Coins > 0);
+        var originalPlacement = new Rules(state, resume:false);
+        for (int i = 0; i < placement.exchange.Coins; i++) originalPlacement.Apply("trade:3");
+        originalPlacement.Apply(placement.id);
+        coinPayment.Apply(placement.id);
+        EqualPosition(coinPayment.State,originalPlacement.State);
 
         game.Apply(game.Choices().First(choice => choice.id.StartsWith("place:") && choice.target == 7).id);
         Array.Clear(resources, 0, resources.Length);
@@ -185,16 +193,56 @@ static class Checks
         state.tasks.Clear();
         state.tasks.Add(Catalog.Gain(Resource.Seal));
         var overflow = new Rules(state, resume:false, simplifyActions:true);
-        Require(overflow.Choices().Select(choice => choice.id).SequenceEqual(new[] { "claim-seals", "trade:3" }),
-            "A single overflowing seal can only be exchanged for a coin.");
-        overflow.Apply("trade:3");
-        Require(overflow.Current.Get(Resource.Seal) == 5 && overflow.Current.Get(Resource.Coin) == 1 &&
-            overflow.Choices().Any(choice => choice.id == "trade:0"),
-            "After claiming the pending seal, unrestricted exchanges should be available before confirmation.");
-        state.tasks[0].amount = 2;
-        var twoOverflow = new Rules(state, resume:false, simplifyActions:true);
-        Require(twoOverflow.Choices().Any(choice => choice.id == "trade:1"),
-            "Two overflowing seals can be spent on a basic resource.");
+        Require(overflow.Choices().Single().id == "claim-seals", "Taking a reward cannot fund a purchase by itself.");
+        overflow.Apply("claim-seals");
+        Require(overflow.Current.Get(Resource.Seal) == 5 && overflow.Current.Get(Resource.Coin) == 0 &&
+            overflow.Choices().Single().id == "confirm", "An overflowing reward and confirmation must offer no exchange.");
+
+        state.tasks[0] = Catalog.Do("warrior");
+        resources[(int)Resource.Seal] = 4;
+        resources[(int)Resource.Iron] = 2;
+        state.yards[1] = 7;
+        var shortIron = new Rules(state, resume:false, simplifyActions:true);
+        var funded = shortIron.Choices().Single(choice => choice.id == "yard:1");
+        Require(funded.exchange.Iron == 1 && funded.exchange.Seals == 2 && funded.label.Contains("大名印") &&
+            shortIron.Choices().Count(choice => choice.exchange.Seals > 0) == 1,
+            "Only the missing iron may be exchanged when buying a three-iron deployment with two iron.");
+        var originalYard = new Rules(state, resume:false);
+        originalYard.Apply("trade:1");
+        originalYard.Apply(funded.id);
+        shortIron.Apply(funded.id);
+        EqualPosition(shortIron.State,originalYard.State);
+        Require(shortIron.Current.Get(Resource.Seal) == 2 && shortIron.Current.Get(Resource.Iron) == 0,
+            "The funded action pays in one step and preserves the two unused seals.");
+
+        resources[(int)Resource.Iron] = 3;
+        var sufficient = new Rules(state,resume:false,simplifyActions:true);
+        Require(sufficient.Choices().Single(choice => choice.id == "yard:1").exchange.Seals == 0,
+            "An affordable action must not offer an exchange.");
+        sufficient.Apply("yard:1");
+        Require(sufficient.Current.Get(Resource.Seal) == 4,"An affordable action must not spend any seals.");
+        resources[(int)Resource.Seal] = 1;
+        resources[(int)Resource.Iron] = 2;
+        Require(new Rules(state,resume:false,simplifyActions:true).Choices().All(choice => choice.id != "yard:1"),
+            "An action stays unavailable when the shortfall cannot be funded.");
+
+        // Each room row selected here pays one coin fee plus the seal shown on the selected card.
+        var tilePayment = state.Copy();
+        tilePayment.tasks[0] = Catalog.Pay(Resource.Coin,2,Catalog.Do("tile-any"));
+        int room = Array.FindIndex(tilePayment.rooms,card => Catalog.Cards[card].rows.Any(effect => effect.kind == "pay"));
+        int row = Array.FindIndex(Catalog.Cards[tilePayment.rooms[room]].rows,effect => effect.kind == "pay");
+        string tileId = $"tile:{room}:{row}";
+        var tileStock = tilePayment.players[tilePayment.active].resources;
+        tileStock[(int)Resource.Coin] = 1;
+        Require(new Rules(tilePayment,resume:false,simplifyActions:true).Choices().All(choice => choice.id != tileId),
+            "A seal reserved for the tile row must not also fund the outer coin fee.");
+        tileStock[(int)Resource.Seal] = 2;
+        var fundedTile = new Rules(tilePayment,resume:false,simplifyActions:true);
+        Require(fundedTile.Choices().Single(choice => choice.id == tileId).exchange.Coins == 1,
+            "Tile selection must account for both fees before choosing an exchange.");
+        fundedTile.Apply(tileId);
+        Require(fundedTile.Current.Get(Resource.Seal) == 0 && fundedTile.Current.Get(Resource.Coin) == 0,
+            "Selecting a paid tile row must settle both fees.");
 
         state.tasks.Clear();
         state.tasks.Add(Catalog.All(Catalog.Gain(Resource.Food), Catalog.Gain(Resource.Any, 2)));
@@ -221,10 +269,29 @@ static class Checks
 
         var preset = Program.Current("weak-2p");
         var search = new CastleSearch(preset, 2, mergePositions:true, simplifyActions:true);
+        var simulation = new CastleSimulation(2, preset, simplifyActions:true);
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Do("warrior"));
+        resources[(int)Resource.Iron] = 2;
+        resources[(int)Resource.Seal] = 4;
+        simulation.State.CopyFrom(state);
+        var legal = new Rules(state,resume:false,simplifyActions:true);
+        var moves = new CastleMove[512];
+        int count = simulation.WriteMoves(moves);
+        Require(moves.Take(count).Select(move => move.Id).SequenceEqual(legal.Choices().Select(choice => choice.id)) &&
+            moves.Take(count).Single(move => move.Id == "yard:1").Exchange.Iron == 1,
+            "Search must retain the exact funded move and its payment.");
+        search.Capture(legal.State);
+        var fundedFinal = search.RolloutWeakDuel(new CastleMove("yard:1"),42,CancellationToken.None);
+        Require(fundedFinal.Own >= 0 && fundedFinal.Opponent >= 0,"Funded actions must work in terminal simulations.");
+        resources[0] = resources[1] = 7;
+        resources[2] = 6;
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Gain(Resource.Any, 2));
         search.Capture(new Rules(state, resume:true, simplifyActions:true).State);
         var final = search.RolloutWeakDuel(new CastleMove("resources:0:0:1"), 42, CancellationToken.None);
         Require(final.Own >= 0 && final.Opponent >= 0, "Grouped rewards must work in terminal simulations.");
-        Console.WriteLine("PASS analysis actions: seal overflow gate and equivalent resource allocations in rules and terminal simulations.");
+        Console.WriteLine("PASS analysis actions: exact payment exchanges and equivalent resource allocations in rules and search.");
     }
 
     static void CheckDuelDraftSearch()

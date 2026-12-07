@@ -136,7 +136,7 @@ namespace WhiteCastle
             static void Estimate(CastleHeuristics source, CastleMove move, AiRoundWeights weights,
                 out double gain, out double development)
             {
-                if (!move.Is("place"))
+                if (!move.Is("place") || move.Exchange.Seals > 0)
                 {
                     source.MoveValue(move, out gain, out development, assessHeron:false);
                     return;
@@ -461,7 +461,8 @@ namespace WhiteCastle
 
         internal void Filter(List<Choice> choices, bool addFundingTrades = false)
         {
-            if (rules.State.tasks.Count == 0) return;
+            if (rules.State.tasks.Count == 0 ||
+                rules.SimplifyActions && choices.Exists(choice => choice.exchange.Seals > 0)) return;
             var task = rules.State.tasks[0];
             int requiredTrades = 0;
             protectedActions.Clear();
@@ -560,14 +561,15 @@ namespace WhiteCastle
             var stock = rules.Current.resources;
             int resource = action.arg;
             int missing = Math.Max(0,action.amount-stock[resource]);
+            int budget = rules.SimplifyActions ? stock[(int)Resource.Seal] : rules.ExchangeBudget;
             if (missing > 0 && (resource == (int)Resource.Seal ||
-                rules.ExchangeBudget < missing*ExchangeCost(resource))) return Unavailable;
+                budget < missing*ExchangeCost(resource))) return Unavailable;
             stock[resource] += missing-action.amount;
             stock[(int)Resource.Seal] -= missing*ExchangeCost(resource);
             try
             {
                 if (DeploymentFunding(action.children[0]) == Unavailable) return Unavailable;
-                return missing == 0 ? 0 : 1 << resource;
+                return missing == 0 || rules.SimplifyActions ? 0 : 1 << resource;
             }
             finally
             {

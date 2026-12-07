@@ -15,6 +15,7 @@ namespace WhiteCastle
         public readonly string Id;
         readonly int first, second, third, length;
         readonly int indexPlusOne;
+        internal readonly PaymentExchange Exchange;
 
         public CastleMove(string id) : this()
         {
@@ -30,6 +31,7 @@ namespace WhiteCastle
 
         internal CastleMove(Choice choice) : this(choice.id)
         {
+            Exchange = choice.exchange;
             if (choice.bridgeEndpoint < 0) return;
             int slot = choice.target < 8 ? choice.target : 8 + (choice.target - 8) % 3;
             indexPlusOne = choice.bridgeEndpoint * PlacementSlots + slot + 1;
@@ -629,7 +631,8 @@ namespace WhiteCastle
             {
                 deploymentChoices.Filter(choices);
                 bool keepSimplifiedChoices = rules.SimplifyActions &&
-                    (rules.ExchangeBudget > 0 || State.tasks.Count > 0 && Rules.IsFlexibleGain(State.tasks[0]));
+                    (choices.Exists(choice => choice.exchange.Seals > 0) ||
+                        State.tasks.Count > 0 && Rules.IsFlexibleGain(State.tasks[0]));
                 if (pruneRewards && !keepSimplifiedChoices) estimates.PruneRewardChoices(choices);
             }
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");

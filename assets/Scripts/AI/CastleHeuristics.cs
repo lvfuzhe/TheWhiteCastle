@@ -33,6 +33,33 @@ namespace WhiteCastle
         internal double MoveValue(CastleMove move, out double gain, out double development, bool assessOpponent = true,
             bool assessHeron = true)
         {
+            var exchange = move.Exchange;
+            if (exchange.Seals == 0) return EstimateMove(move,out gain,out development,assessOpponent,assessHeron);
+
+            var player = rules.Current;
+            var weights = preset.ForRound(S.round);
+            var stock = player.resources.AsSpan(0,(int)Resource.Seal+1);
+            Span<int> original = stackalloc int[stock.Length];
+            stock.CopyTo(original);
+            double cost = exchange.Food * Unit(player,Resource.Food) + exchange.Iron * Unit(player,Resource.Iron) +
+                exchange.Pearl * Unit(player,Resource.Pearl) + exchange.Coins * Unit(player,Resource.Coin) -
+                exchange.Seals * (Unit(player,Resource.Seal) + weights.sealRetention);
+            try
+            {
+                stock[(int)Resource.Food] += exchange.Food;
+                stock[(int)Resource.Iron] += exchange.Iron;
+                stock[(int)Resource.Pearl] += exchange.Pearl;
+                stock[(int)Resource.Coin] += exchange.Coins;
+                stock[(int)Resource.Seal] -= exchange.Seals;
+                double value = EstimateMove(move,out gain,out development,assessOpponent,assessHeron);
+                gain += cost;
+                return value + weights.immediate * cost;
+            }
+            finally { original.CopyTo(stock); }
+        }
+
+        double EstimateMove(CastleMove move, out double gain, out double development, bool assessOpponent, bool assessHeron)
+        {
             var weights = preset.ForRound(S.round);
             var p = rules.Current;
             int a = move.First, b = move.Second;

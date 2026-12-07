@@ -246,13 +246,16 @@ namespace WhiteCastle
                     foreach(var die in Ends())
                     {
                         bool left=IsLow(die);
-                        foreach(var space in s.spaces) if(CanPlace(die,space))
+                        foreach(var space in s.spaces)
                         {
                             int diff=Difference(die,space);
-                            options.Add(new Choice("place:"+die.id+":"+space.id,Catalog.ColorNames[die.color]+" "+die.value+" → "+space.name+
+                            if (!TryPayment(Resource.Coin,Math.Max(0,-diff),out var exchange) ||
+                                !CanPlace(die,space,p.Get(Resource.Coin)+exchange.Coins)) continue;
+                            var choice = new Choice("place:"+die.id+":"+space.id,Catalog.ColorNames[die.color]+" "+die.value+" → "+space.name+
                                 (diff==0?"":diff>0?" · 钱币 +"+diff:" · 支付 "+(-diff)+" 钱币")+(left?" · 灯笼":""),
                                 "Bga/components/base/dice/"+Catalog.Colors[die.color]+"-"+die.value,space.id)
-                            { bridgeEndpoint=2*die.color+(left?0:1) });
+                            { bridgeEndpoint=2*die.color+(left?0:1) };
+                            AddChoice(options,choice,exchange);
                         }
                     }
                 }
@@ -260,26 +263,62 @@ namespace WhiteCastle
             }
             else if(s.phase==Phase.RoundEnd && s.placed) options.Add(new Choice("confirm","确定轮末收益"));
             int seals=ExchangeBudget;
-            if(seals>=1) options.Add(new Choice("trade:3","1 大名印 → 1 钱币"));
-            if(seals>=2) for(int i=0;i<3;i++) if(p.resources[i]<7)
-                options.Add(new Choice("trade:"+i,"2 大名印 → 1 "+Catalog.ResourceName((Resource)i)));
-        }
-
-        internal int ExchangeBudget
-        {
-            get
+            if (seals > 0)
             {
-                int seals = Current.Get(Resource.Seal);
-                if (!SimplifyActions) return seals;
-                if (State.phase == Phase.Finished) return 0;
-                if (State.tasks.Count == 0) return State.placed ? seals : 0;
-                var next = State.tasks[0];
-                return next.kind == "gain" && next.arg == (int)Resource.Seal
-                    ? Math.Min(seals, Math.Max(0, seals + next.amount - SealLimit)) : 0;
+                if(seals>=1) options.Add(new Choice("trade:3","1 大名印 → 1 钱币"));
+                if(seals>=2) for(int i=0;i<3;i++) if(p.resources[i]<7)
+                    options.Add(new Choice("trade:"+i,"2 大名印 → 1 "+Catalog.ResourceName((Resource)i)));
             }
         }
 
+        internal int ExchangeBudget => SimplifyActions ? 0 : Current.Get(Resource.Seal);
+
         internal static bool IsFlexibleGain(Effect task) => task.kind == "gain" && task.arg == (int)Resource.Any;
+
+        bool TryPayment(Resource resource, int amount, out PaymentExchange exchange,
+            Resource second = Resource.Any, int secondAmount = 0)
+        {
+            exchange = default;
+            if (resource == second) { amount += secondAmount; secondAmount = 0; }
+            int missing = amount == 0 ? 0 : Math.Max(0,amount - Current.Get(resource));
+            int secondMissing = secondAmount == 0 ? 0 : Math.Max(0,secondAmount - Current.Get(second));
+            if (missing == 0 && secondMissing == 0) return true;
+            if (!SimplifyActions || missing > 0 && (resource > Resource.Coin || amount > ResourceLimit(resource)) ||
+                secondMissing > 0 && (second > Resource.Coin || secondAmount > ResourceLimit(second))) return false;
+
+            exchange = new PaymentExchange(
+                (resource == Resource.Food ? missing : 0) + (second == Resource.Food ? secondMissing : 0),
+                (resource == Resource.Iron ? missing : 0) + (second == Resource.Iron ? secondMissing : 0),
+                (resource == Resource.Pearl ? missing : 0) + (second == Resource.Pearl ? secondMissing : 0),
+                (resource == Resource.Coin ? missing : 0) + (second == Resource.Coin ? secondMissing : 0));
+            int reservedSeals = resource == Resource.Seal ? amount : second == Resource.Seal ? secondAmount : 0;
+            return exchange.Seals + reservedSeals <= Current.Get(Resource.Seal);
+        }
+
+        static void AddChoice(List<Choice> options, Choice choice, PaymentExchange exchange)
+        {
+            if (exchange.Seals > 0)
+            {
+                choice.exchange = exchange;
+                choice.label += $" · 补足费用：{exchange.Seals} 大名印 → " +
+                    DescribeResourceGains(exchange.Food,exchange.Iron,exchange.Pearl,exchange.Coins);
+            }
+            options.Add(choice);
+        }
+
+        void AddPaidChoice(List<Choice> options, string id, string label, Resource resource, int amount,
+            string asset = null, int target = -1)
+        {
+            if (TryPayment(resource,amount,out var exchange))
+                AddChoice(options,new Choice(id,label,asset,target),exchange);
+        }
+
+        static string DescribeResourceGains(int food, int iron, int pearl, int coins = 0)
+        {
+            var gains = new[] { food, iron, pearl, coins }.Select((units, resource) =>
+                units == 0 ? null : Catalog.ResourceName((Resource)resource) + " +" + units);
+            return string.Join(" · ", gains.Where(gain => gain != null));
+        }
 
         void FillResourceAllocations(List<Choice> options, int amount)
         {
@@ -297,9 +336,7 @@ namespace WhiteCastle
                 for (int i = Math.Min(iron, count - f); i >= Math.Max(0, count - f - pearl); i--)
                 {
                     int p = count - f - i;
-                    var gains = new[] { f, i, p }.Select((units, resource) =>
-                        units == 0 ? null : Catalog.ResourceName((Resource)resource) + " +" + units);
-                    options.Add(new Choice($"resources:{f}:{i}:{p}", string.Join(" · ", gains.Where(gain => gain != null))));
+                    options.Add(new Choice($"resources:{f}:{i}:{p}", DescribeResourceGains(f, i, p)));
                 }
         }
 
@@ -314,8 +351,9 @@ namespace WhiteCastle
                     foreach(var row in task.children)
                     {
                         var effect=row.children[0];
-                        if(effect.kind=="pay" && !CanPayForAction(effect)) continue;
-                        add("card-row:"+row.amount,Catalog.Describe(effect),Catalog.Cards[task.amount].Asset,task.arg);
+                        if (TryActionPayment(effect,out var exchange))
+                            AddChoice(options,new Choice("card-row:"+row.amount,Catalog.Describe(effect),
+                                Catalog.Cards[task.amount].Asset,task.arg),exchange);
                     }
                     if(options.Count==0 || (task.children.Count==1 && task.children[0].children[0].kind=="pay"))
                         add("skip","放弃这项行动",null,-1);
@@ -344,8 +382,8 @@ namespace WhiteCastle
                         }
                         else if (child.kind == "pay")
                         {
-                            if (CanPayForAction(child))
-                                add("pay-effect:" + i, Catalog.Describe(child), null, -1);
+                            if (TryActionPayment(child,out var exchange))
+                                AddChoice(options,new Choice("pay-effect:"+i,Catalog.Describe(child)),exchange);
                             add("skip-effect:" + i, "放弃 " + Catalog.Describe(child.children[0]), null, -1);
                         }
                         else if(IsDomainBonus(child) && !HasAvailableDomainBonus)
@@ -361,8 +399,8 @@ namespace WhiteCastle
                         var reward = Catalog.Garden(cardId);
                         if (reward.kind == "pay" && CastleTileEffect(reward) == null)
                         {
-                            if (CanPayForAction(reward))
-                                add("pay-effect:"+i, Catalog.Describe(reward), null, -1);
+                            if (TryActionPayment(reward,out var exchange))
+                                AddChoice(options,new Choice("pay-effect:"+i,Catalog.Describe(reward)),exchange);
                             add("skip-effect:"+i, "放弃 "+Catalog.Describe(reward.children[0]), null, -1);
                         }
                         else add("round-garden:"+location, Catalog.Describe(reward), Catalog.GardenAsset(cardId), location);
@@ -370,50 +408,60 @@ namespace WhiteCastle
                     return;
                 case "pay":
                     if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
-                    else if(CanPayForAction(task))
-                        add("pay",Catalog.Describe(task),null,-1);
+                    else if(TryActionPayment(task,out var payment))
+                        AddChoice(options,new Choice("pay",Catalog.Describe(task)),payment);
                     break;
                 case "influence":
                     int price=InfluenceCrossingCost(p.Get(Resource.Influence));
                     if(p.Get(Resource.Seal)>=price) add("cross","支付 "+price+" 大名印，"+Catalog.CrossCheckpoint,null,-1);
                     add("stop","停在检查点，放弃剩余步数",null,-1);return;
                 case "gardener":
-                    if(p.gardeners.Contains(-1)) for(int i=0;i<6;i++) if(!p.gardeners.Contains(i) && p.Get(Resource.Food)>=Catalog.GardenCost[s.gardens[i]-1])
-                        add("garden:"+i,"花园 "+(i+1)+" · 支付 "+Catalog.GardenCost[s.gardens[i]-1]+" 粮食 · "+Catalog.Describe(Catalog.Garden(s.gardens[i])),Catalog.GardenAsset(s.gardens[i]),i);
+                    if(p.gardeners.Contains(-1)) for(int i=0;i<6;i++) if(!p.gardeners.Contains(i))
+                    {
+                        int gardenCard = s.gardens[i], cost = Catalog.GardenCost[gardenCard-1];
+                        AddPaidChoice(options,"garden:"+i,"花园 "+(i+1)+" · 支付 "+cost+" 粮食 · "+
+                            Catalog.Describe(Catalog.Garden(gardenCard)),Resource.Food,cost,Catalog.GardenAsset(gardenCard),i);
+                    }
                     break;
                 case "warrior":
                     if(p.warriors.Contains(-1)) for(int tile=0;tile<s.yards.Length;tile++)
                     {
                         int yard=Math.Min(tile,2),cost=YardCost(yard);
-                        if(p.Get(Resource.Iron)>=cost)
-                            add("yard:"+tile,"训练场 "+(yard+1)+" · 支付 "+cost+" 铁"+
-                                (yard==2?" · 双倍终局乘数 · "+Catalog.Describe(Catalog.Yard(s.yards[tile])):""),null,yard);
+                        AddPaidChoice(options,"yard:"+tile,"训练场 "+(yard+1)+" · 支付 "+cost+" 铁"+
+                            (yard==2?" · 双倍终局乘数 · "+Catalog.Describe(Catalog.Yard(s.yards[tile])):""),
+                            Resource.Iron,cost,target:yard);
                     }
                     break;
                 case "yard-reward":
                     add("yard:"+task.arg,"训练场收益 · "+Catalog.Describe(Catalog.Yard(s.yards[task.arg])),null,2);
                     return;
                 case "audience": case "climb": case "courtier":
-                    if(task.kind!="climb" && (task.arg&1)==0 && p.courtiers.Contains(-1) && p.Get(Resource.Coin)>=2)
-                        add("audience","支付 2 钱币 · 家臣进入城门",null,0);
+                    if(task.kind!="climb" && (task.arg&1)==0 && p.courtiers.Contains(-1))
+                        AddPaidChoice(options,"audience","支付 2 钱币 · 家臣进入城门",Resource.Coin,2,target:0);
                     if(task.kind!="audience" && (task.arg&2)==0)
                     for(int piece=0;piece<5;piece++)
                     {
                         if(p.courtiers[piece]<0 || p.courtiers[piece]==6) continue;
                         int floor=Floor(p.courtiers[piece]);
-                        for(int levels=1;levels<=2;levels++) if(floor+levels<=3 && p.Get(Resource.Pearl)>=(levels==1?2:5))
-                        for(int room=1;room<=6;room++) if(Floor(room)==floor+levels)
+                        for(int levels=1;levels<=2;levels++)
                         {
-                            if (room != 6 && s.rooms[room-1] == 0) continue;
-                            string id = "climb:"+piece+":"+room;
-                            string label = "家臣 "+(piece+1)+" → "+RoomName(room)+" · 支付 "+(levels==1?2:5)+" 珍珠";
-                            if (room != 6 || s.favorOwners.All(owner => owner >= 0)) add(id,label,null,room);
-                            else
+                            int cost = levels==1 ? 2 : 5;
+                            if (floor+levels>3 || !TryPayment(Resource.Pearl,cost,out var exchange)) continue;
+                            for(int room=1;room<=6;room++) if(Floor(room)==floor+levels)
                             {
-                                var rewards = Catalog.Favors(s.daimyo);
-                                for (int slot = 0; slot < rewards.Length; slot++)
-                                    if (s.favorOwners[slot] < 0)
-                                        add(id+":"+slot,label+" · "+Catalog.Describe(rewards[slot]),Catalog.DaimyoAsset(s.daimyo),room);
+                                if (room != 6 && s.rooms[room-1] == 0) continue;
+                                string id = "climb:"+piece+":"+room;
+                                string label = "家臣 "+(piece+1)+" → "+RoomName(room)+" · 支付 "+cost+" 珍珠";
+                                if (room != 6 || s.favorOwners.All(owner => owner >= 0))
+                                    AddChoice(options,new Choice(id,label,target:room),exchange);
+                                else
+                                {
+                                    var rewards = Catalog.Favors(s.daimyo);
+                                    for (int slot = 0; slot < rewards.Length; slot++)
+                                        if (s.favorOwners[slot] < 0)
+                                            AddChoice(options,new Choice(id+":"+slot,label+" · "+Catalog.Describe(rewards[slot]),
+                                                Catalog.DaimyoAsset(s.daimyo),room),exchange);
+                                }
                             }
                         }
                     }
@@ -452,7 +500,7 @@ namespace WhiteCastle
         }
         bool AddTileChoices(List<Choice> options, Effect source, string command)
         {
-            if (source.kind == "pay" && Current.resources[source.arg] < source.amount) return false;
+            if (source.kind == "pay" && !TryPayment((Resource)source.arg,source.amount,out _)) return false;
             int initialCount = options.Count;
             string kind = CastleTileEffect(source).kind;
             for (int room = 0; room < State.rooms.Length; room++)
@@ -463,9 +511,9 @@ namespace WhiteCastle
                 {
                     var effect = card.rows[row];
                     if (!TileRowMatches(kind,room,row,card.darkRow)) continue;
-                    if (effect.kind == "pay" && !CanPayForAction(effect, source)) continue;
-                    options.Add(new Choice(command + ":" + room + ":" + row,
-                        "房间 " + (room + 1) + " · " + Catalog.Describe(effect), card.Asset, room));
+                    if (!TryActionPayment(effect,out var exchange,source)) continue;
+                    AddChoice(options,new Choice(command + ":" + room + ":" + row,
+                        "房间 " + (room + 1) + " · " + Catalog.Describe(effect), card.Asset, room),exchange);
                 }
             }
             return options.Count > initialCount;
@@ -550,7 +598,10 @@ namespace WhiteCastle
             if(a[0]=="place")
             {
                 var die=s.bridge.First(x=>x.id==int.Parse(a[1]));var space=s.spaces.First(x=>x.id==int.Parse(a[2]));
-                bool low=IsLow(die);ChangeResource(Resource.Coin,Difference(die,space));
+                bool low=IsLow(die);
+                int diff = Difference(die,space);
+                if (diff < 0) PayResource(Resource.Coin,-diff);
+                else Gain(Resource.Coin,diff);
                 var previousBridge=s.bridge.ToArray();
                 s.bridge.Remove(die);s.UpdateBridgeSide(previousBridge,die.color);
                 space.dice.Add(die);s.placed=true;
@@ -625,7 +676,7 @@ namespace WhiteCastle
                     Spend(Resource.Seal,InfluenceCrossingCost(p.Get(Resource.Influence)));
                     Gain(Resource.Influence,1);if(task.amount>1) Push(new Effect("influence",task.amount-1));break;
                 case "garden":
-                    int garden=int.Parse(a[1]);Spend(Resource.Food,Catalog.GardenCost[s.gardens[garden]-1]);
+                    int garden=int.Parse(a[1]);PayResource(Resource.Food,Catalog.GardenCost[s.gardens[garden]-1]);
                     p.gardeners[Array.IndexOf(p.gardeners,-1)]=garden;
                     // Placement grants an activation even on a bridge with no dice left.
                     Push(Catalog.Garden(s.gardens[garden]));
@@ -635,19 +686,19 @@ namespace WhiteCastle
                     if(task.kind=="warrior")
                     {
                         int yard=Math.Min(tile,2);
-                        Spend(Resource.Iron,YardCost(yard));
+                        PayResource(Resource.Iron,YardCost(yard));
                         p.warriors[Array.IndexOf(p.warriors,-1)]=yard;
                         if(yard==2) Push(new Effect("yard-reward",1,tile==2?3:2));
                     }
                     Push(Catalog.Yard(s.yards[tile]));
                     break;
                 case "audience":
-                    Spend(Resource.Coin,2);p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
+                    PayResource(Resource.Coin,2);p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
                     ContinueCourtierAction(task, 1);
                     break;
                 case "climb":
                     int piece=int.Parse(a[1]),room=int.Parse(a[2]);int levels=Floor(room)-Floor(p.courtiers[piece]);
-                    Spend(Resource.Pearl,levels==1?2:5);p.courtiers[piece]=room;
+                    PayResource(Resource.Pearl,levels==1?2:5);p.courtiers[piece]=room;
                     ContinueCourtierAction(task, 2);
                     if(room==6)
                     {
@@ -707,20 +758,48 @@ namespace WhiteCastle
         }
         void PayForAction(Effect payment)
         {
-            Spend((Resource)payment.arg,payment.amount);
+            PayResource((Resource)payment.arg,payment.amount);
             Push(payment.children[0]);
         }
-        bool CanPayForAction(Effect payment, Effect source = null)
+
+        bool TryActionPayment(Effect effect, out PaymentExchange exchange, Effect source = null)
         {
-            if (IsDomainBonus(payment.children[0]) && !HasAvailableDomainBonus) return false;
-            int remaining = Current.resources[payment.arg];
-            if (source != null && source.kind == "pay" && source.arg == payment.arg) remaining -= source.amount;
-            return remaining >= payment.amount;
+            exchange = default;
+            bool paid = effect.kind == "pay";
+            if (paid && IsDomainBonus(effect.children[0]) && !HasAvailableDomainBonus) return false;
+            return TryPayment(paid ? (Resource)effect.arg : Resource.Any,paid ? effect.amount : 0,out exchange,
+                source?.kind == "pay" ? (Resource)source.arg : Resource.Any,source?.kind == "pay" ? source.amount : 0);
         }
+
+        void PayResource(Resource resource, int amount)
+        {
+            if (SimplifyActions && Current.Get(resource) < amount)
+            {
+                if (!TryPayment(resource,amount,out var exchange)) throw new InvalidOperationException("无法支付费用");
+                ApplyExchange(exchange);
+            }
+            Spend(resource,amount);
+        }
+
+        void ApplyExchange(PaymentExchange exchange)
+        {
+            if (exchange.Seals == 0) return;
+            Spend(Resource.Seal,exchange.Seals);
+            if (exchange.Food > 0) Gain(Resource.Food,exchange.Food);
+            if (exchange.Iron > 0) Gain(Resource.Iron,exchange.Iron);
+            if (exchange.Pearl > 0) Gain(Resource.Pearl,exchange.Pearl);
+            if (exchange.Coins > 0) Gain(Resource.Coin,exchange.Coins);
+        }
+
         void SelectTileRow(Effect source, int room, int row)
         {
-            if (source.kind == "pay") Spend((Resource)source.arg,source.amount);
             var effect = Catalog.Cards[State.rooms[room]].rows[row];
+            if (SimplifyActions)
+            {
+                if (!TryActionPayment(effect,out var exchange,source)) throw new InvalidOperationException("无法支付费用");
+                ApplyExchange(exchange);
+            }
+            if (source.kind == "pay") Spend((Resource)source.arg,source.amount);
             if (effect.kind == "pay") PayForAction(effect);
             else Push(effect);
         }
