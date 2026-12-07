@@ -86,8 +86,6 @@ namespace WhiteCastle
 
         internal AiRoundWeights ForRound(int round) => rounds[round-1];
         internal int DuelPriorStartHand => duelSelfishPriorStartHand==0 ? 7 : duelSelfishPriorStartHand;
-        internal AiRoundWeights WeightsFor(State state) => ForRound(duelSelfishPrior && state.round==1 &&
-            state.phase==Phase.Playing && CastleDuelTurn.Hand(state)>=DuelPriorStartHand ? 2 : state.round);
         internal int IterationsFor(int round) => round == State.RoundCount && finalRoundIterations > 0 ? finalRoundIterations : iterations;
         internal int MillisecondsFor(int round) => round == State.RoundCount && finalRoundMilliseconds > 0 ? finalRoundMilliseconds : milliseconds;
         internal bool PlansResourceUse(AiRoundWeights weights) => Duel && Omniscient &&

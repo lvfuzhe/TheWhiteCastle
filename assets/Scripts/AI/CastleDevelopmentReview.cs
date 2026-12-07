@@ -133,7 +133,7 @@ namespace WhiteCastle
         {
             int seat = state.active;
             var target = new DevelopmentSearch(goal,seat,state.players[seat]);
-            var lines = FindTurns(state,1,preset.WeightsFor(state).gardenIncome,
+            var lines = FindTurns(state,1,preset.ForRound(state.round).gardenIncome,
                 deadline,cancellation,development:target);
             return lines.Count == 0 ? null : lines[0];
         }

@@ -195,10 +195,9 @@ static class Checks
                 EqualPosition(state.State,simulation.State);
             }
             engine.Capture(state.State);
-            int evaluationRound=target is >=4 and <=9 ? 2 : state.State.round;
             Require(engine.DuelTime(null,false)==300_000 && engine.DuelTime(6000,false)==6000 &&
-                engine.DuelTime(null,true)==0 && ReferenceEquals(preset.WeightsFor(state.State),preset.ForRound(evaluationRound)),
-                $"Hand {target} did not use the shared duel budget and the correct evaluation weights.");
+                engine.DuelTime(null,true)==0,
+                $"Hand {target} did not use the shared duel budget.");
             if (target>=4)
             {
                 engine.PlanTurn(75,moves,milliseconds:1);
@@ -345,9 +344,6 @@ static class Checks
     {
         const int seed=220618279;
         var preset=Program.Current("strong-2p");
-        // Reproduce the archived losing shortlist position with its original opening weights.
-        var setupPreset=preset.Copy();
-        setupPreset.duelSelfishPriorStartHand=7;
         var game=Rules.NewGame(2,seed);
         var random=new Random(seed);
         while (game.State.phase==Phase.Draft)
@@ -355,9 +351,9 @@ static class Checks
             var choices=game.Choices().Where(choice=>!choice.id.StartsWith("trade:")).ToArray();
             game.Apply(choices[random.Next(choices.Length)].id);
         }
-        var turns=new CastleDuelTurn(setupPreset);
-        var current=new CastleSimulation(2,setupPreset);
-        var next=new CastleSimulation(2,setupPreset);
+        var turns=new CastleDuelTurn(preset);
+        var current=new CastleSimulation(2,preset);
+        var next=new CastleSimulation(2,preset);
         var placements=new List<CastleDuelTurn.Placement>();
         current.State.CopyFrom(game.State);
         while (CastleDuelTurn.Hand(current.State)<16)

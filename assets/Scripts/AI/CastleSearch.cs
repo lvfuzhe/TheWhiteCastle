@@ -57,7 +57,6 @@ namespace WhiteCastle
     public sealed class CastleSearch
     {
         const int MaxPlanMoves = 128;
-        const int DuelPriorMilliseconds = 1500;
         readonly AiPreset preset;
         readonly MctsSearch<CastleSimulation, CastleMove> search;
         readonly CastleSimulation snapshot, planningRoot;
@@ -287,26 +286,14 @@ namespace WhiteCastle
             long deadline=time==0 ? long.MaxValue : start+(long)(Stopwatch.Frequency*(time/1000.0));
             long softStop=time==0 || preset.duelWidenMilliseconds==0 ? deadline :
                 start+(long)(Stopwatch.Frequency*(Math.Min(time,preset.duelWidenMilliseconds)/1000.0));
-            int fallbackBudget=Math.Min(3000,Math.Max(1,time/8));
-            long firstStop=time==0 ? deadline : deadline-(long)(Stopwatch.Frequency*(fallbackBudget/1000.0));
+            int fallbackReserve=Math.Min(3000,Math.Max(1,time/8));
+            long firstStop=time==0 ? deadline : deadline-(long)(Stopwatch.Frequency*(fallbackReserve/1000.0));
             List<CastleDuelTurn.Placement> prior=null;
             double priorMilliseconds=0;
             int priorNodes=0, priorScoredRoots=0;
             if (usePrior && CastleDuelTurn.AtPlacement(state))
             {
-                long priorStop=deadline;
-                if (time>0 && hand<=15 && hand!=10)
-                {
-                    int priorLimit=hand switch
-                    {
-                        11 => 6000,
-                        12 => 3000,
-                        _ => DuelPriorMilliseconds
-                    };
-                    int allowance=Math.Min(priorLimit,Math.Max(1,time/2));
-                    priorStop=Math.Min(deadline,start+Stopwatch.Frequency*allowance/1000);
-                }
-                duelPrior.TryRank(state,duelCandidates,plan,priorStop,cancellation,
+                duelPrior.TryRank(state,duelCandidates,plan,deadline,cancellation,
                     hand<=9 ? duelSearch.BoundaryValue : null);
                 if (duelCandidates.Count>0)
                 {
@@ -343,7 +330,7 @@ namespace WhiteCastle
             {
                 long fallbackStart=Stopwatch.GetTimestamp();
                 int remaining=Math.Max(1,(int)(time-CastleDuelSearch.Elapsed(start)));
-                PlanMctsTurn(seed,plan,cancellation,visits,Math.Min(fallbackBudget,remaining));
+                PlanMctsTurn(seed,plan,cancellation,visits,remaining);
                 fallback=CastleDuelSearch.Elapsed(fallbackStart);
                 EndgameAlgorithm="duel-mcts";
             }
@@ -358,7 +345,7 @@ namespace WhiteCastle
         void PlanMctsTurn(int seed, List<CastleMove> plan, CancellationToken cancellation, int visits, int time)
         {
             var state = snapshot.State;
-            var weights = preset.WeightsFor(state);
+            var weights = preset.ForRound(state.round);
             bool canReview = turnReview != null && preset.PlansResourceUse(weights) && visits > 0 &&
                 state.phase == Phase.Playing && !state.placed && state.tasks.Count == 0;
             bool reviewDevelopment = canReview && CastleTurnReview.CanReviewDevelopment(state);

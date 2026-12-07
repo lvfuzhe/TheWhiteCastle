@@ -32,7 +32,7 @@ namespace WhiteCastle
 
         internal double MoveValue(CastleMove move, out double gain, out double development, bool assessOpponent = true)
         {
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             var p = rules.Current;
             int a = move.First, b = move.Second;
             Effect task = S.tasks.Count == 0 ? null : S.tasks[0];
@@ -165,7 +165,7 @@ namespace WhiteCastle
         double PlacementGain(Player player, Die die, Space space, int coins)
         {
             bool left = rules.IsLow(die);
-            double deployment = preset.WeightsFor(S).deployment;
+            double deployment = preset.ForRound(S.round).deployment;
             double coinGain = coins*Unit(player,Resource.Coin);
             if (deployment == 0)
                 return coinGain + Destination(player,die.color,space.id,coins,left) + (left ? Lantern(player) : 0);
@@ -202,7 +202,7 @@ namespace WhiteCastle
 
         internal bool HasContinuation(bool rollout)
         {
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             if (weights.actionChain == 0 && weights.chainPaymentPenalty == 0) return false;
             if (!rollout) return S.tasks.Count > 0 || !S.placed && S.phase == Phase.Playing;
             if (weights.chainPaymentPenalty > 0 && S.tasks.Count > 0 &&
@@ -215,7 +215,7 @@ namespace WhiteCastle
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true)
         {
             continuation ??= new CastleContinuation(preset, S.players.Length);
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             return continuation.Adjustment(this, move, weights, thorough);
         }
 
@@ -290,7 +290,7 @@ namespace WhiteCastle
 
         public void Evaluate(double[] utilities)
         {
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             int count = S.players.Length;
             bool finished = S.phase == Phase.Finished;
             for (int seat = 0; seat < count; seat++)
@@ -466,7 +466,7 @@ namespace WhiteCastle
             int[] members = color == 0 ? p.courtiers : color == 1 ? p.gardeners : p.warriors;
             int amount = 1 + Math.Min(2,Count(members));
             var resource = (Resource)color;
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             double result = weights.inventoryUse > 0
                 ? InventoryReward(p,resource,amount,p.Get(resource))
                 : amount*Unit(p,resource);
@@ -483,7 +483,7 @@ namespace WhiteCastle
                     var resource = (Resource)effect.arg;
                     if (resource == Resource.Influence) return Influence(p.Get(resource),effect.amount);
                     if (resource == Resource.Any)
-                        return preset.WeightsFor(S).inventoryUse > 0
+                        return preset.ForRound(S.round).inventoryUse > 0
                             ? FlexibleResourceValue(p,effect.amount) : effect.amount*.72;
                     return InventoryReward(p,resource,effect.amount,p.Get(resource));
                 case "pay":
@@ -501,7 +501,7 @@ namespace WhiteCastle
                     return Principal(effect.kind,p,deployment);
                 case "domain": case "tile-color": return S.domainBonusMask == State.AllDomainBonusColumns ? 0 : 2.1;
                 case "tile-light":
-                    var weight = preset.WeightsFor(S).deployment;
+                    var weight = preset.ForRound(S.round).deployment;
                     return deployment && weight > 0 ? (1-weight)*1.8 + weight*BestCastleLight(p) : 1.8;
                 case "tile-red": case "tile-black": case "tile-white": case "tile-any": return 1.8;
                 case "principal-choice": return Math.Max(Principal("courtier",p,deployment),
@@ -512,7 +512,7 @@ namespace WhiteCastle
 
         double Principal(string kind, Player p, bool deployment = true)
         {
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             if (deployment && weights.deployment == 1) return DeploymentValue(kind,p,weights);
             double original = OriginalPrincipal(kind,p);
             if (!deployment || weights.deployment == 0) return original;
@@ -533,7 +533,7 @@ namespace WhiteCastle
                 }
                 return best;
             }
-            double warriorScale = 1+preset.WeightsFor(S).warrior;
+            double warriorScale = 1+preset.ForRound(S.round).warrior;
             if (kind == "warrior")
                 return Count(p.warriors) == 5 || p.Get(Resource.Iron) == 0 ? 0 :
                     warriorScale*(.65 + Count(p.courtiers,1)*(p.Get(Resource.Iron) >= 5 ? 1.5 : .8));
@@ -667,7 +667,7 @@ namespace WhiteCastle
                 if (resource == Resource.Any) choices++;
                 else value += CreditWellUnit(player,stock,resource);
             }
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             bool useInventory = weights.inventoryUse > 0;
             for (int choice = 0; choice < choices; choice++)
             {

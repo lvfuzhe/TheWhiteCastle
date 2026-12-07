@@ -57,7 +57,7 @@ namespace WhiteCastle
         double GardenPickChange(Player player, int color, int coins, bool left)
         {
             if (S.round == State.RoundCount) return 0;
-            bool paidOutlook = preset.WeightsFor(S).chainPaymentPenalty > 0;
+            bool paidOutlook = preset.ForRound(S.round).chainPaymentPenalty > 0;
             if (paidOutlook && left)
                 foreach (var effect in player.lantern)
                     if (effect.kind == "gain" && effect.arg == (int)Resource.Coin) coins += effect.amount;
@@ -78,7 +78,7 @@ namespace WhiteCastle
         double GardenReward(Player player, int garden, int coinChange = 0)
         {
             var reward = Gardens[S.gardens[garden]-1];
-            if (reward.kind != "pay" || preset.WeightsFor(S).chainPaymentPenalty == 0)
+            if (reward.kind != "pay" || preset.ForRound(S.round).chainPaymentPenalty == 0)
                 return Reward(reward,player);
 
             int coins = player.Get(Resource.Coin);
@@ -163,7 +163,7 @@ namespace WhiteCastle
             int gained = Math.Min(amount,Rules.ResourceLimit(resource)-stock);
             double unit = Unit(resource,stock);
             if (resource > Resource.Pearl || gained <= 0) return gained*unit;
-            var weights = preset.WeightsFor(S);
+            var weights = preset.ForRound(S.round);
             if (weights.inventoryUse == 0) return gained*unit;
 
             // Keep the first deployable payment valuable and taper speculative stock.
@@ -219,7 +219,7 @@ namespace WhiteCastle
         }
 
         internal double DevelopmentOutlook(int seat) =>
-            .45*RemainingPlacements(seat)*preset.WeightsFor(S).lanternGrowth*Lantern(S.players[seat],false);
+            .45*RemainingPlacements(seat)*preset.ForRound(S.round).lanternGrowth*Lantern(S.players[seat],false);
 
         // Scratch storage for reply estimates only while scoring a batch of legal moves.
         readonly OpponentChoices[] replyCache = new OpponentChoices[16];
