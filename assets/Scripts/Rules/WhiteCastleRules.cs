@@ -259,7 +259,14 @@ namespace WhiteCastle
                         }
                     }
                 }
-                else options.Add(new Choice("confirm","确定本回合"));
+                else
+                {
+                    var exchange = IsDuelFinalSettlement ? FinalExchange(p) : default;
+                    string label = "确定本回合";
+                    if (exchange.Seals > 0)
+                        label += $" · 终局兑换 {exchange.Seals} 大名印 · {DescribeResourceGains(exchange.Food,exchange.Iron,exchange.Pearl)}";
+                    options.Add(new Choice("confirm",label));
+                }
             }
             else if(s.phase==Phase.RoundEnd && s.placed) options.Add(new Choice("confirm","确定轮末收益"));
             int seals=ExchangeBudget;
@@ -271,7 +278,44 @@ namespace WhiteCastle
             }
         }
 
-        internal int ExchangeBudget => SimplifyActions ? 0 : Current.Get(Resource.Seal);
+        internal int ExchangeBudget => SimplifyActions || IsDuelFinalSettlement ? 0 : Current.Get(Resource.Seal);
+
+        bool IsDuelFinalSettlement =>
+            State.players.Length == 2 && State.round == WhiteCastle.State.RoundCount && State.turn is 4 or 5 &&
+            State.phase == Phase.Playing && State.placed && State.tasks.Count == 0;
+
+        static SealExchange FinalExchange(Player player)
+        {
+            int coins = player.Get(Resource.Coin), seals = player.Get(Resource.Seal);
+            if (seals < 2) return default;
+            int first = -1, second = -1, same = -1;
+            for (int resource = (int)Resource.Food; resource <= (int)Resource.Pearl; resource++)
+            {
+                int amount = player.resources[resource];
+                int points = BasicResourcePoints(amount);
+                if (BasicResourcePoints(amount+1) > points)
+                {
+                    if (first < 0) first = resource;
+                    else { second = resource; break; }
+                }
+                else if (same < 0 && amount+2 <= ResourceLimit((Resource)resource) &&
+                    BasicResourcePoints(amount+2) > points) same = resource;
+            }
+
+            int coinAndSealPoints = CoinAndSealPoints(coins,seals);
+            if (second >= 0 && seals >= 4 && 2 + CoinAndSealPoints(coins,seals-4) > coinAndSealPoints)
+                return ExchangeFor(first,second);
+            if (first >= 0 && 1 + CoinAndSealPoints(coins,seals-2) > coinAndSealPoints)
+                return ExchangeFor(first);
+            if (same >= 0 && seals >= 4 && 1 + CoinAndSealPoints(coins,seals-4) > coinAndSealPoints)
+                return ExchangeFor(same,same);
+            return default;
+
+            static SealExchange ExchangeFor(int resource, int additional = -1) => new SealExchange(
+                (resource == (int)Resource.Food ? 1 : 0) + (additional == (int)Resource.Food ? 1 : 0),
+                (resource == (int)Resource.Iron ? 1 : 0) + (additional == (int)Resource.Iron ? 1 : 0),
+                (resource == (int)Resource.Pearl ? 1 : 0) + (additional == (int)Resource.Pearl ? 1 : 0),0);
+        }
 
         internal static bool IsFlexibleGain(Effect task) => task.kind == "gain" && task.arg == (int)Resource.Any;
 
@@ -611,13 +655,6 @@ namespace WhiteCastle
         {
             var s=State;var p=Current;var a=id.Split(':');
             if(a[0]=="trade") { int r=int.Parse(a[1]);Spend(Resource.Seal,r==3?1:2);Gain((Resource)r,1);return; }
-            if (a[0]=="trade-final")
-            {
-                Spend(Resource.Seal,4);
-                Gain((Resource)int.Parse(a[1]),1);
-                Gain((Resource)int.Parse(a[2]),1);
-                return;
-            }
             if(a[0]=="draft")
             {
                 int i=int.Parse(a[1]);int resource=s.draftResources[i];
@@ -983,6 +1020,7 @@ namespace WhiteCastle
         }
         void EndTurn()
         {
+            if (IsDuelFinalSettlement) ApplyExchange(FinalExchange(Current));
             var s=State;s.turn++;s.placed=false;s.domainBonusMask=0;
             if(s.turn<3*s.players.Length) { s.active=s.order[s.turn%s.players.Length];return; }
             s.order=s.order.OrderByDescending(i=>s.players[i].Get(Resource.Influence)).ThenByDescending(i=>s.players[i].influenceStamp).ToArray();
@@ -1023,14 +1061,17 @@ namespace WhiteCastle
         static readonly int[] CastlePoints = { 1,3,6,10 };
         internal static int CourtierPoints(int room) => room < 0 ? 0 : CastlePoints[Floor(room)];
 
-        internal void ScorePlayer(int seat, Score score)
+        internal void ScorePlayer(int seat, Score score, bool previewConfirmation = false)
         {
             var p=State.players[seat];
+            var exchange = previewConfirmation && seat == State.active && IsDuelFinalSettlement ? FinalExchange(p) : default;
             score.player=seat; score.earned=p.Get(Resource.Point);
-            score.resources=CoinAndSealPoints(p.Get(Resource.Coin),p.Get(Resource.Seal));
+            score.resources=CoinAndSealPoints(p.Get(Resource.Coin),p.Get(Resource.Seal)-exchange.Seals) +
+                BasicResourcePoints(p.Get(Resource.Food)+exchange.Food) +
+                BasicResourcePoints(p.Get(Resource.Iron)+exchange.Iron) +
+                BasicResourcePoints(p.Get(Resource.Pearl)+exchange.Pearl);
             score.influence=InfluencePoints(p.Get(Resource.Influence));
             score.castle=score.garden=score.warrior=0;
-            for(int r=0;r<3;r++) score.resources+=BasicResourcePoints(p.resources[r]);
             int promotions=0;
             foreach(int room in p.courtiers)
             {

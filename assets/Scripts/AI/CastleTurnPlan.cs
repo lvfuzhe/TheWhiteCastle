@@ -17,66 +17,6 @@ namespace WhiteCastle
             actionFirst = new CastleSimulation(players, preset);
         }
 
-        internal static void FillSearchChoices(Rules rules, List<Choice> choices)
-        {
-            rules.FillChoices(choices);
-            if (choices.Count > 1 && !rules.SimplifyActions && IsDuelFinalSettlement(rules.State))
-            {
-                string id = BestFinalExchange(rules.Current);
-                if (id.StartsWith("trade-final:",StringComparison.Ordinal))
-                {
-                    choices.Clear();
-                    choices.Add(new Choice(id,"终局兑换两份资源"));
-                }
-                else choices.RemoveAll(choice => choice.id != id);
-            }
-        }
-
-        internal static void ExpandFinalExchanges(List<CastleMove> plan)
-        {
-            for (int index = 0; index < plan.Count; index++)
-            {
-                var move = plan[index];
-                if (!move.Is("trade-final")) continue;
-                plan[index] = new CastleMove("trade:"+move.First);
-                plan.Insert(++index,new CastleMove("trade:"+move.Second));
-            }
-        }
-
-        static bool IsDuelFinalSettlement(State state) =>
-            state.players.Length == 2 && state.round == State.RoundCount && state.turn is 4 or 5 &&
-            state.phase == Phase.Playing && state.placed && state.tasks.Count == 0;
-
-        static string BestFinalExchange(Player player)
-        {
-            int coins = player.Get(Resource.Coin), seals = player.Get(Resource.Seal);
-            if (seals < 2) return "confirm";
-            int first = -1, second = -1, same = -1;
-            for (int resource = (int)Resource.Food; resource <= (int)Resource.Pearl; resource++)
-            {
-                int amount = player.resources[resource];
-                int points = Rules.BasicResourcePoints(amount);
-                if (Rules.BasicResourcePoints(amount+1) > points)
-                {
-                    if (first < 0) first = resource;
-                    else { second = resource; break; }
-                }
-                else if (same < 0 && amount+2 <= Rules.ResourceLimit((Resource)resource) &&
-                    Rules.BasicResourcePoints(amount+2) > points) same = resource;
-            }
-
-            // Two different resources take priority even when their cost
-            // drops the shared coin/seal score by one point.
-            int coinAndSealPoints = Rules.CoinAndSealPoints(coins,seals);
-            if (second >= 0 && seals >= 4 && 2 + Rules.CoinAndSealPoints(coins,seals-4) > coinAndSealPoints)
-                return $"trade-final:{first}:{second}";
-            if (first >= 0 && 1 + Rules.CoinAndSealPoints(coins,seals-2) > coinAndSealPoints)
-                return "trade:"+first;
-            if (same >= 0 && seals >= 4 && 1 + Rules.CoinAndSealPoints(coins,seals-4) > coinAndSealPoints)
-                return $"trade-final:{same}:{same}";
-            return "confirm";
-        }
-
         internal void DeferExchanges(CastleSimulation root, List<CastleMove> plan, CancellationToken cancellation)
         {
             if (plan.Count < 2 || !plan.Exists(move => move.Is("trade"))) return;
@@ -137,7 +77,6 @@ namespace WhiteCastle
 
         internal bool CanDeferAtConfirmation(CastleSimulation before, CastleMove exchange, CastleMove confirm)
         {
-            if (IsDuelFinalSettlement(before.State)) return false;
             int actor = before.PlayerToMove;
             int seal = (int)Resource.Seal;
             int resource = exchange.First;

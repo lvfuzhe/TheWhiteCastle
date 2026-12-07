@@ -118,7 +118,7 @@ namespace WhiteCastle
             var level = At(index);
             var state = level.Rules.State;
             if (!seen.Add(keys.Read(state,includeHidden:true))) return true;
-            CastleTurnPlan.FillSearchChoices(level.Rules, level.Choices);
+            level.Rules.FillChoices(level.Choices);
             var next = At(index+1);
             foreach (var choice in level.Choices)
             {
@@ -148,7 +148,7 @@ namespace WhiteCastle
             var key = keys.ReadLastHand(state);
             if (TryRead(key,Exact,out var cached) && (cached.Bound == Bound.Exact || cached.Value >= cutoff))
                 return (int)cached.Value;
-            CastleTurnPlan.FillSearchChoices(rules, level.Choices);
+            rules.FillChoices(level.Choices);
             var next = At(index+1);
             int best = int.MinValue;
             string bestMove = null;
@@ -173,8 +173,8 @@ namespace WhiteCastle
 
         int SettledScore(Rules rules, int actor)
         {
-            // Confirmation in the final round leaves rule points and both heron positions intact.
-            rules.ScorePlayer(actor,own);
+            // Include the automatic exchange when scoring a hand before its confirmation.
+            rules.ScorePlayer(actor,own,previewConfirmation:true);
             var state = rules.State;
             var player = state.players[actor];
             int opponentStamp = state.players[1-actor].influenceStamp;

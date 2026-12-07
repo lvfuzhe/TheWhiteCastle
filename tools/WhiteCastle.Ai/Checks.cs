@@ -344,23 +344,23 @@ static class Checks
             foreach (var preset in new[] { weak, strong })
             {
                 var search = new CastleSearch(preset,2);
-                Check(search,2,0,0,4,1,"trade:0","confirm");
-                Check(search,1,2,0,4,1,"trade:1","confirm");
-                Check(search,1,0,0,4,1,"trade:0","trade:0","confirm");
-                Check(search,5,0,0,4,1,"trade:0","trade:0","confirm");
-                Check(search,1,0,1,4,0,"confirm");
-                Check(search,1,0,0,3,0,"confirm");
-                Check(search,2,2,0,4,2,"trade:0","trade:1","confirm");
-                Check(search,2,2,3,4,1,"trade:0","trade:1","confirm");
-                Check(search,2,2,1,4,1,"trade:0","trade:1","confirm");
-                Check(search,2,2,0,5,1,"trade:0","trade:1","confirm");
-                Check(search,2,0,1,4,0,"confirm");
+                Check(search,2,0,0,4,1,1,0);
+                Check(search,1,2,0,4,1,0,1);
+                Check(search,1,0,0,4,1,2,0);
+                Check(search,5,0,0,4,1,2,0);
+                Check(search,1,0,1,4,0,0,0);
+                Check(search,1,0,0,3,0,0,0);
+                Check(search,2,2,0,4,2,1,1);
+                Check(search,2,2,3,4,1,1,1);
+                Check(search,2,2,1,4,1,1,1);
+                Check(search,2,2,0,5,1,1,1);
+                Check(search,2,0,1,4,0,0,0);
             }
             game.Apply("confirm");
         }
-        Console.WriteLine("PASS final duel exchanges: hands 17 and 18, weak and strong plans, combined gains and net score thresholds.");
+        Console.WriteLine("PASS final duel exchanges: hands 17 and 18 settle automatically in one confirmation for human, strong and weak AI, and web analysis.");
 
-        void Check(CastleSearch search, int food, int iron, int coins, int seals, int gain, params string[] expected)
+        void Check(CastleSearch search, int food, int iron, int coins, int seals, int gain, int gainedFood, int gainedIron)
         {
             var live = new Rules(game.State);
             int seat = live.State.active;
@@ -371,12 +371,25 @@ static class Checks
             p.resources[(int)Resource.Coin] = coins;
             p.resources[(int)Resource.Seal] = seals;
             int before = live.Scores().Single(score => score.player == seat).total;
+            var preview = new Score();
+            live.ScorePlayer(seat,preview,previewConfirmation:true);
+            Require(preview.total == before+gain && p.Get(Resource.Seal) == seals,
+                "The score preview must include the automatic exchange without spending any seals.");
+
+            var analysis = new Rules(live.State,resume:false,simplifyActions:true);
+            Require(live.Choices().Single().id == "confirm" && analysis.Choices().Single().id == "confirm",
+                "Confirmation must be the only action at the final settlement.");
             search.Capture(live.State);
             search.PlanTurn(42,plan,iterations:32,milliseconds:0);
-            var ids = plan.Select(move => move.Id).ToArray();
-            Require(ids.SequenceEqual(expected),
-                "The AI did not follow the final exchange priority: "+string.Join(",",ids));
-            foreach (var move in plan) live.Apply(move.Id);
+            Require(plan.Count == 1 && plan[0].Is("confirm"),"The AI must settle the exchange in one confirmation.");
+            var changes = live.Apply("confirm");
+            analysis.Apply("confirm");
+            EqualPosition(live.State,analysis.State);
+            int spent = 2*(gainedFood+gainedIron);
+            Require(p.Get(Resource.Food) == food+gainedFood && p.Get(Resource.Iron) == iron+gainedIron &&
+                p.Get(Resource.Coin) == coins && p.Get(Resource.Seal) == seals-spent &&
+                changes.Count == (spent > 0 ? 1 : 0) + (gainedFood > 0 ? 1 : 0) + (gainedIron > 0 ? 1 : 0),
+                "Confirmation must report every resource change from the selected exchange.");
             Require(live.Scores().Single(score => score.player == seat).total == before+gain,
                 "The chosen final exchange must improve the actual rule score by the expected amount.");
         }
@@ -1179,11 +1192,12 @@ static class Checks
         player.resources[(int)Resource.Coin] = 0;
         weakRoot.State.CopyFrom(state);
         weakRoot.ForgetHiddenOrder();
-        plan.Clear();
-        plan.AddRange(new[]{exchange,confirm});
-        weakPlanner.DeferExchanges(weakRoot,plan,default);
-        Require(plan.SequenceEqual(new[]{exchange,confirm}),"Terminal exchange deferral overrode the weak AI plan.");
-        Check(state,new[]{"trade:0","confirm"},"trade:0","confirm");
+        var finalChoices = new CastleMove[512];
+        Require(weakRoot.WriteMoves(finalChoices) == 1 && finalChoices[0].Is("confirm"),
+            "Terminal exchange must be covered by confirmation in the weak search.");
+        weakRoot.Apply(finalChoices[0]);
+        Require(weakRoot.State.players[state.active].Get(Resource.Food) == 3,
+            "Search confirmation missed the automatic exchange.");
 
         state.phase = Phase.Draft;
         state.round = 1;

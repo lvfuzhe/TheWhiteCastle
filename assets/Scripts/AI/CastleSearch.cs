@@ -167,7 +167,6 @@ namespace WhiteCastle
             }
             bool found = search.TryFindMove(snapshot, iterations ?? preset.IterationsFor(round), seed, out move,
                 sampleHidden:false, milliseconds:milliseconds ?? MctsTime(round), cancellation:cancellation);
-            if (found && move.Is("trade-final")) move = new CastleMove("trade:"+move.First);
             CompletedIterations = search.CompletedIterations;
             EndgameAlgorithm = found ? MctsAlgorithm : null;
             return found;
@@ -194,21 +193,12 @@ namespace WhiteCastle
             for (int i = 0; i < count; i++)
             {
                 int index = forcedMoves[i].ActionIndex;
-                if (forcedMoves[i].Is("trade-final"))
-                    index = new CastleMove("trade:"+forcedMoves[i].First).ActionIndex;
                 if (index >= 0) mask[index] = true;
             }
         }
 
         public void PlanTurn(int seed, List<CastleMove> plan, CancellationToken cancellation = default,
             int? iterations = null, int? milliseconds = null, bool unlimitedDuel = false, bool capDuelBoundary = false)
-        {
-            PlanTurnCore(seed,plan,cancellation,iterations,milliseconds,unlimitedDuel,capDuelBoundary);
-            CastleTurnPlan.ExpandFinalExchanges(plan);
-        }
-
-        void PlanTurnCore(int seed, List<CastleMove> plan, CancellationToken cancellation,
-            int? iterations, int? milliseconds, bool unlimitedDuel, bool capDuelBoundary)
         {
             cancellation.ThrowIfCancellationRequested();
             var state = snapshot.State;
@@ -636,7 +626,7 @@ namespace WhiteCastle
         {
             estimates.ResetOpponentChoices();
             placementPolicyReady = false;
-            CastleTurnPlan.FillSearchChoices(rules, choices);
+            rules.FillChoices(choices);
             if (!preset.publicDuelSearch || rollout)
             {
                 deploymentChoices.Filter(choices);
@@ -656,8 +646,7 @@ namespace WhiteCastle
         }
         internal bool TryApply(CastleMove move, out CastleMove legalMove, bool enforceDeployment = false)
         {
-            if (move.Is("trade-final")) CastleTurnPlan.FillSearchChoices(rules, choices);
-            else rules.FillChoices(choices);
+            rules.FillChoices(choices);
             if (enforceDeployment) deploymentChoices.Filter(choices);
             foreach (var choice in choices)
             {
