@@ -5,6 +5,8 @@ const byId = id => document.getElementById(id);
 const fields = byId('editor-fields');
 const editor = byId('editor-content');
 const actions = byId('actions');
+const ownStrategy = byId('own-strategy');
+const opponentStrategy = byId('opponent-strategy');
 const phaseLabels = { Draft: '开局选牌', Playing: '放骰 / 行动', RoundEnd: '轮末结算', Finished: '终局' };
 const formatter = new Intl.NumberFormat('zh-CN');
 
@@ -253,7 +255,7 @@ function updateControls() {
   byId('seed').disabled = held;
   byId('start').disabled = held || dirty || !position?.actions.length;
   byId('stop').disabled = !connected || stopping;
-  byId('opponent-strategy').disabled = held || !position;
+  ownStrategy.disabled = opponentStrategy.disabled = held || !position;
   byId('samples').disabled = held || !position?.actions.length;
   byId('compare').disabled = held || dirty || ![...actionRows.values()].some(row => row.selected.checked);
   for (const row of actionRows.values()) {
@@ -428,10 +430,12 @@ byId('tabs').addEventListener('click', event => {
   renderEditor();
 });
 byId('sort').addEventListener('change', orderRows);
-byId('opponent-strategy').addEventListener('change', () => {
-  notice();
-  resetAnalysis();
-});
+for (const selector of [ownStrategy, opponentStrategy]) {
+  selector.addEventListener('change', () => {
+    notice();
+    resetAnalysis();
+  });
+}
 byId('start').addEventListener('click', () => runAnalysis('search'));
 byId('comparison').addEventListener('submit', event => {
   event.preventDefault();
@@ -443,7 +447,8 @@ async function runAnalysis(mode, settings = {}) {
   if (searchId || busy || dirty) return;
   analysisMode = mode;
   searchId = crypto.randomUUID();
-  const payload = { id: searchId, revision: position.revision, opponentStrategy: byId('opponent-strategy').value, ...settings };
+  const payload = { id: searchId, revision: position.revision,
+    ownStrategy: ownStrategy.value, opponentStrategy: opponentStrategy.value, ...settings };
   notice();
   setStatus('running');
   updateControls();

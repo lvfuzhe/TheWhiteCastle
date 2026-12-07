@@ -4,7 +4,7 @@ namespace WhiteCastle.Web;
 
 sealed record SetupRequest(int Seed, int Hand);
 sealed record ChoiceRequest(int Revision, string Id);
-sealed record SearchRequest(int Revision, Guid Id, string OpponentStrategy = null);
+sealed record SearchRequest(int Revision, Guid Id, string OpponentStrategy = null, string OwnStrategy = null);
 sealed record SearchVisit(string Id, long Visits);
 sealed record AnalysisFrame(string Status = "running", long Iterations = 0, SearchVisit[] Actions = null,
     TerminalResult[] Comparison = null, string Error = null);
@@ -67,9 +67,10 @@ sealed class AnalysisWorkspace(AiPreset preset)
             var actions = rules.Choices().Select(choice => choice.id).ToArray();
             if (actions.Length == 0) throw new InvalidOperationException("当前局面没有合法行动。");
 
-            var goal = ParseOpponentStrategy(request.OpponentStrategy);
-            var search = CaptureSearch(goal);
-            var comparison = new TerminalComparison(CaptureSearch(goal), actions);
+            var ownGoal = ParseGoal(request.OwnStrategy);
+            var opponentGoal = ParseGoal(request.OpponentStrategy);
+            var search = CaptureSearch(ownGoal, opponentGoal);
+            var comparison = new TerminalComparison(CaptureSearch(ownGoal, opponentGoal), actions);
             return StartJob(request.Id, disconnected, (report, token) =>
             {
                 var results = comparison.View();
@@ -105,7 +106,7 @@ sealed class AnalysisWorkspace(AiPreset preset)
                 actions.Distinct(StringComparer.Ordinal).Count() != actions.Length || !actions.All(legal.Contains))
                 throw new InvalidOperationException("请选择当前局面的合法动作，每个动作只能选一次。");
 
-            var comparison = new TerminalComparison(CaptureSearch(ParseOpponentStrategy(request.OpponentStrategy)), actions);
+            var comparison = new TerminalComparison(CaptureSearch(ParseGoal(request.OwnStrategy), ParseGoal(request.OpponentStrategy)), actions);
             return StartJob(request.Id, disconnected, (report, token) =>
                 comparison.Run(request.Samples,
                     results => report(new AnalysisFrame(Comparison: results)), token));
@@ -118,17 +119,17 @@ sealed class AnalysisWorkspace(AiPreset preset)
             if (id == searchId) searchCancellation?.Cancel();
     }
 
-    static DuelOpponentGoal ParseOpponentStrategy(string value) => value switch
+    static DuelGoal ParseGoal(string value) => value switch
     {
-        null or "normal" => DuelOpponentGoal.Normal,
-        "lower-rival-score" => DuelOpponentGoal.LowerRivalScore,
-        "raise-own-score" => DuelOpponentGoal.RaiseOwnScore,
-        _ => throw new InvalidOperationException("请选择有效的对手策略。")
+        null or "normal" => DuelGoal.Normal,
+        "lower-rival-score" => DuelGoal.LowerRivalScore,
+        "raise-own-score" => DuelGoal.RaiseOwnScore,
+        _ => throw new InvalidOperationException("请选择有效的策略。")
     };
 
-    CastleSearch CaptureSearch(DuelOpponentGoal goal)
+    CastleSearch CaptureSearch(DuelGoal ownGoal, DuelGoal opponentGoal)
     {
-        var search = CastleSearch.ForAnalysis(preset, goal);
+        var search = CastleSearch.ForAnalysis(preset, ownGoal, opponentGoal);
         search.Capture(rules.State);
         return search;
     }

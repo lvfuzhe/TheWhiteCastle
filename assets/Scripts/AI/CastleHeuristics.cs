@@ -388,7 +388,7 @@ namespace WhiteCastle
             return estimate;
         }
 
-        public double Evaluate(double[] utilities, int scoreSeat = 0)
+        public void Evaluate(double[] utilities, Span<double> scores = default)
         {
             int count = S.players.Length;
             bool finished = S.phase == Phase.Finished;
@@ -414,7 +414,8 @@ namespace WhiteCastle
                 double margin = position[seat] - leader;
                 utilities[seat] = finished ? HybridUtility(seat == winner ? 1 : -1, margin) : WinUtility(margin);
             }
-            return Points(position[scoreSeat]);
+            for (int seat = 0; seat < scores.Length; seat++)
+                scores[seat] = Points(position[seat]);
         }
 
         // Incomplete simulations use the estimated position margin.

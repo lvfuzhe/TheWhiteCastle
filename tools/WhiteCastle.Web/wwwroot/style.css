@@ -143,10 +143,10 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .analysis-head { padding: 17px; }
 .analysis-title, .search-controls { display: flex; align-items: center; gap: 8px; }
 .analysis-title { justify-content: space-between; }
-.opponent-strategy { margin-top: 12px; }
-.opponent-strategy > span { color: #d5d2c1; }
-.opponent-strategy select { color: #faf5e9; border-color: #646b5d; background: #343a31; }
-.opponent-strategy select:disabled { opacity: .65; }
+.strategy-controls { margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.strategy-controls span { color: #d5d2c1; }
+.strategy-controls select { color: #faf5e9; border-color: #646b5d; background: #343a31; font-size: .83rem; }
+.strategy-controls select:disabled { opacity: .65; }
 .search-status { display: inline-flex; align-items: center; gap: 6px; color: #d9d8c7; font-size: .82rem; }
 .search-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #8a8f80; }
 .search-status[data-state="running"]::before { background: #e6b567; }

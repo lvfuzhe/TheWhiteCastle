@@ -69,7 +69,7 @@ namespace WhiteCastle
         readonly CastleDuelMcts duelMcts;
         readonly CastleDuelPrior duelPrior;
         readonly CastlePublicEndgame publicEndgame;
-        readonly CastleAnalysisOpponent analysisOpponent;
+        readonly CastleAnalysisGoals analysisGoals;
         readonly List<CastleDuelTurn.Placement> duelCandidates=new List<CastleDuelTurn.Placement>(CastleDuelPrior.CandidateCount);
         readonly List<CastleMove> proofPlan=new List<CastleMove>();
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
@@ -83,11 +83,11 @@ namespace WhiteCastle
         internal static CastleSearch ForGame(AiPreset preset, int players) =>
             new CastleSearch(preset,players,mergePositions:true,gameActions:true);
 
-        internal static CastleSearch ForAnalysis(AiPreset preset, DuelOpponentGoal goal) =>
-            new CastleSearch(preset,2,mergePositions:true,simplifyActions:true,opponentGoal:goal);
+        internal static CastleSearch ForAnalysis(AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal) =>
+            new CastleSearch(preset,2,mergePositions:true,simplifyActions:true,ownGoal:ownGoal,opponentGoal:opponentGoal);
 
         internal CastleSearch(AiPreset preset, int players, bool mergePositions, bool simplifyActions = false,
-            bool gameActions = false, DuelOpponentGoal opponentGoal = DuelOpponentGoal.Normal)
+            bool gameActions = false, DuelGoal ownGoal = DuelGoal.Normal, DuelGoal opponentGoal = DuelGoal.Normal)
         {
             preset.Validate(AiPreset.Key(preset.Omniscient ? SeatControl.Strong : SeatControl.Weak, players));
             if (preset.publicDuelPolicy && preset.DuelPolicy == null)
@@ -96,8 +96,8 @@ namespace WhiteCastle
             this.gameActions = gameActions;
             if (gameActions) this.preset.SimplifyForSeat = seat => seat == snapshot.PlayerToMove;
             snapshot = new CastleSimulation(players, this.preset, simplifyActions);
-            if (opponentGoal != DuelOpponentGoal.Normal)
-                analysisOpponent = new CastleAnalysisOpponent(opponentGoal,this.preset,simplifyActions);
+            if (ownGoal != DuelGoal.Normal || opponentGoal != DuelGoal.Normal)
+                analysisGoals = new CastleAnalysisGoals(ownGoal,opponentGoal,this.preset,simplifyActions);
             planningRoot = new CastleSimulation(players, this.preset, simplifyActions);
             turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
             if (preset.publicDuelSearch) publicEndgame = new CastlePublicEndgame(this.preset);
@@ -120,7 +120,7 @@ namespace WhiteCastle
             if (Array.Exists(this.preset.rounds, this.preset.PlansResourceUse))
                 turnReview = new CastleTurnReview(players, this.preset, positionKeys);
             search = new MctsSearch<CastleSimulation, CastleMove>(
-                () => new CastleSimulation(players, this.preset, simplifyActions, analysisOpponent:analysisOpponent),
+                () => new CastleSimulation(players, this.preset, simplifyActions, analysisGoals:analysisGoals),
                 players, 512, preset.treeDepth,
                 preset.rolloutSteps, preset.exploration, preset.noiseProbability, preset.noiseAmplitude,
                 mergePositions ? simulation => this.preset.Omniscient ? positionKeys.Read(simulation.State,includeHidden:true) :
@@ -143,7 +143,7 @@ namespace WhiteCastle
         {
             snapshot.State.CopyFrom(live,includeHidden:preset.Omniscient);
             if (!preset.Omniscient) Rules.ReconstructPublicCardPools(snapshot.State);
-            analysisOpponent?.Capture(snapshot);
+            analysisGoals?.Capture(snapshot);
         }
 
         internal void AnalyzeWeakDuel(int seed, Action<long, (CastleMove Move, long Visits)[]> report,
@@ -592,7 +592,7 @@ namespace WhiteCastle
         readonly AiPreset preset;
         readonly CastleHeuristics estimates;
         readonly CastleDeploymentChoices deploymentChoices;
-        readonly CastleAnalysisOpponent analysisOpponent;
+        readonly CastleAnalysisGoals analysisGoals;
         readonly List<Choice> choices = new List<Choice>(128);
         CastleDuelPolicy placementPolicy;
         double placementPolicyMean;
@@ -605,11 +605,11 @@ namespace WhiteCastle
         internal bool SimplifiesActions => rules.SimplifyActions;
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
-            CastleAnalysisOpponent analysisOpponent = null)
+            CastleAnalysisGoals analysisGoals = null)
         {
             rules = Rules.ForSimulation(count, simplifyActions, useSeatPolicy ? preset.SimplifyForSeat : null);
             this.preset = preset;
-            this.analysisOpponent = analysisOpponent;
+            this.analysisGoals = analysisGoals;
             estimates = new CastleHeuristics(rules, preset, count);
             deploymentChoices = new CastleDeploymentChoices(rules);
         }
@@ -654,7 +654,7 @@ namespace WhiteCastle
             estimates.ResetOpponentChoices();
             placementPolicyReady = false;
             rules.FillChoices(choices);
-            if (!UsesCustomOpponent && (!preset.publicDuelSearch || rollout))
+            if (!UsesCustomGoal && (!preset.publicDuelSearch || rollout))
             {
                 deploymentChoices.Filter(choices);
                 bool keepSimplifiedChoices = rules.SimplifyActions &&
@@ -704,12 +704,12 @@ namespace WhiteCastle
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
         internal double HeronValue(int seat) => estimates.HeronValue(seat);
         internal double DevelopmentOutlook(int seat) => estimates.DevelopmentOutlook(seat);
-        bool UsesCustomOpponent => analysisOpponent != null && analysisOpponent.Plays(PlayerToMove);
-        internal bool HasContinuation(bool rollout) => !UsesCustomOpponent && estimates.HasContinuation(rollout);
+        bool UsesCustomGoal => analysisGoals != null && analysisGoals.HasCustomGoal(PlayerToMove);
+        internal bool HasContinuation(bool rollout) => !UsesCustomGoal && estimates.HasContinuation(rollout);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
-        public double MoveValue(CastleMove move) => UsesCustomOpponent
-            ? analysisOpponent.MoveValue(this,move) : estimates.MoveValue(move);
+        public double MoveValue(CastleMove move) => UsesCustomGoal
+            ? analysisGoals.MoveValue(this,move) : estimates.MoveValue(move);
         internal double SelfInterestedMoveValue(CastleMove move) => estimates.MoveValue(move,out _,out _,assessOpponent:false);
         internal double PlacementValue(CastleMove move) => SelfInterestedMoveValue(move);
         internal double EstimatedScore(int seat) => estimates.EstimatedScore(seat);
@@ -765,8 +765,13 @@ namespace WhiteCastle
             bool calibrated = preset.publicDuelValue != null && preset.publicDuelValue.Length > 0;
             if (!preset.publicDuelSearch || (!IsTerminal && !calibrated))
             {
-                if (analysisOpponent == null) estimates.Evaluate(utilities);
-                else analysisOpponent.SetUtility(estimates.Evaluate(utilities,analysisOpponent.ScoreSeat),utilities);
+                if (analysisGoals == null) estimates.Evaluate(utilities);
+                else
+                {
+                    Span<double> scores = stackalloc double[2];
+                    estimates.Evaluate(utilities,scores);
+                    analysisGoals.SetUtilities(scores,utilities);
+                }
                 return;
             }
             if (!IsTerminal)

@@ -2,7 +2,8 @@ using System.Diagnostics;
 
 namespace WhiteCastle.Web;
 
-sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Samples, string OpponentStrategy = null);
+sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Samples,
+    string OpponentStrategy = null, string OwnStrategy = null);
 sealed record TerminalResult(string Id, long Samples, double? Own, double? Opponent, double? Margin,
     double? WinRate, double? MarginDeviation);
 

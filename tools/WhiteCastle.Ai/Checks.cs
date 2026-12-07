@@ -30,7 +30,7 @@ static class Checks
         CheckTurnPlans();
         CheckActionMaskAndTrades();
         CheckAnalysisActions();
-        CheckAnalysisOpponentStrategies();
+        CheckAnalysisStrategies();
         CheckGameActions();
         CheckFinalDuelExchanges();
         CheckExchangeDeferral();
@@ -379,7 +379,7 @@ static class Checks
         Console.WriteLine("PASS analysis actions: single-resource or exact-coin overflow exchanges, exact payment exchanges and equivalent resource allocations.");
     }
 
-    static void CheckAnalysisOpponentStrategies()
+    static void CheckAnalysisStrategies()
     {
         var preset = Program.Current("weak-2p");
         var game = Rules.NewGame(2,1);
@@ -390,46 +390,53 @@ static class Checks
             game.Apply(choices[opening.Next(choices.Length)].id);
         }
         var first = new CastleMove("place:25:0");
-        var standard = CastleSearch.ForAnalysis(preset,DuelOpponentGoal.Normal);
-        var lower = CastleSearch.ForAnalysis(preset,DuelOpponentGoal.LowerRivalScore);
-        var raise = CastleSearch.ForAnalysis(preset,DuelOpponentGoal.RaiseOwnScore);
+        var standard = CastleSearch.ForAnalysis(preset,DuelGoal.Normal,DuelGoal.Normal);
+        var lower = CastleSearch.ForAnalysis(preset,DuelGoal.Normal,DuelGoal.LowerRivalScore);
+        var raise = CastleSearch.ForAnalysis(preset,DuelGoal.Normal,DuelGoal.RaiseOwnScore);
+        var ownLower = CastleSearch.ForAnalysis(preset,DuelGoal.LowerRivalScore,DuelGoal.Normal);
+        var ownRaise = CastleSearch.ForAnalysis(preset,DuelGoal.RaiseOwnScore,DuelGoal.Normal);
         var baseline = new CastleSearch(preset,2,mergePositions:true,simplifyActions:true);
-        foreach (var search in new[] { standard, lower, raise, baseline }) search.Capture(game.State);
+        foreach (var search in new[] { standard, lower, raise, ownLower, ownRaise, baseline }) search.Capture(game.State);
         Require(standard.RolloutWeakDuel(first,42,default) == baseline.RolloutWeakDuel(first,42,default),
-            "The normal analysis opponent must preserve the existing weak rollout.");
+            "Normal analysis must preserve the existing weak rollout for both sides.");
         var denial = lower.RolloutWeakDuel(first,42,default);
         var gain = raise.RolloutWeakDuel(first,42,default);
         Require(denial.Own < gain.Own && gain.Opponent > denial.Opponent,
             "On the same late-game board and seed the two opponents must favor different continuations.");
+        var ownFirst = new CastleMove("place:18:2");
+        var ownDenial = ownLower.RolloutWeakDuel(ownFirst,42,default);
+        var ownGain = ownRaise.RolloutWeakDuel(ownFirst,42,default);
+        Require(ownDenial.Opponent < ownGain.Opponent && ownGain.Own > ownDenial.Own,
+            "Own strategy must guide the current player's continuation after the selected move.");
 
         var snapshot = new CastleSimulation(2,preset,true);
         snapshot.State.CopyFrom(game.State);
-        int root = snapshot.PlayerToMove, opponent = 1-root;
-        foreach (var goal in new[] { DuelOpponentGoal.LowerRivalScore,DuelOpponentGoal.RaiseOwnScore })
+        foreach (int root in new[] { 0, 1 })
         {
-            var policy = new CastleAnalysisOpponent(goal,preset,true);
-            policy.Capture(snapshot);
-            var simulation = new CastleSimulation(2,preset,true,analysisOpponent:policy);
-            simulation.CopyFrom(snapshot);
-            simulation.State.phase = Phase.Finished;
-            var utilities = new double[2];
-            simulation.Evaluate(utilities);
-            double firstUtility = utilities[opponent];
-            int target = goal == DuelOpponentGoal.LowerRivalScore ? root : opponent;
-            simulation.State.players[1-target].resources[(int)Resource.Point] += 5;
-            simulation.Evaluate(utilities);
-            Require(utilities[opponent] == firstUtility,"The other seat's score cannot change the selected opponent goal.");
-            simulation.State.players[target].resources[(int)Resource.Point] += 5;
-            simulation.Evaluate(utilities);
-            Require(goal == DuelOpponentGoal.LowerRivalScore ? utilities[opponent] < firstUtility : utilities[opponent] > firstUtility,
-                "The opponent's tree utility must follow the selected target score.");
-            double actual = utilities[root];
-            var ordinary = new CastleSimulation(2,preset,true);
-            ordinary.CopyFrom(simulation);
-            ordinary.Evaluate(utilities);
-            Require(utilities[root] == actual,"The root player must keep the ordinary weak search objective.");
+            snapshot.State.active = root;
+            foreach (var (own, opponent, target, direction) in new[] {
+                (DuelGoal.RaiseOwnScore,DuelGoal.LowerRivalScore,root,1),
+                (DuelGoal.LowerRivalScore,DuelGoal.RaiseOwnScore,1-root,-1)
+            })
+            {
+                var goals = new CastleAnalysisGoals(own,opponent,preset,true);
+                goals.Capture(snapshot);
+                var simulation = new CastleSimulation(2,preset,true,analysisGoals:goals);
+                simulation.CopyFrom(snapshot);
+                simulation.State.phase = Phase.Finished;
+                var before = new double[2];
+                var after = new double[2];
+                simulation.Evaluate(before);
+                simulation.State.players[1-target].resources[(int)Resource.Point] += 5;
+                simulation.Evaluate(after);
+                Require(after.SequenceEqual(before),"Both custom goals must ignore points outside their shared target.");
+                simulation.State.players[target].resources[(int)Resource.Point] += 5;
+                simulation.Evaluate(after);
+                Require(Math.Sign(after[root]-before[root]) == direction && Math.Sign(after[1-root]-before[1-root]) == -direction,
+                    "Both tree utilities must follow the chosen objectives for either starting seat.");
+            }
         }
-        Console.WriteLine("PASS analysis opponent strategies: matching normal play, distinct rollouts and independent tree utilities.");
+        Console.WriteLine("PASS analysis strategies: normal play, both sides' rollouts and independent tree utilities.");
     }
 
     static void CheckGameActions()
