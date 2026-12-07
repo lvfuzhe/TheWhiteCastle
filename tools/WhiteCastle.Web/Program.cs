@@ -40,6 +40,8 @@ app.MapPost("/api/configurations", (SaveConfigurationRequest request, AnalysisWo
     Edit(() => workspace.SaveConfiguration(request)));
 app.MapPost("/api/configurations/load", (LoadConfigurationRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.LoadConfiguration(request)));
+app.MapPost("/api/tree", (TreeRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.Inspect(request)));
 app.MapPost("/api/search/stop", (SearchRequest request, AnalysisWorkspace workspace) =>
 {
     workspace.Stop(request.Id);

@@ -603,6 +603,7 @@ namespace WhiteCastle
         public bool IsChance => rules.PendingChance;
 
         internal bool SimplifiesActions => rules.SimplifyActions;
+        internal void FillAnalysisChoices(List<Choice> destination) => rules.FillChoices(destination);
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
             CastleAnalysisGoals analysisGoals = null)

@@ -17,8 +17,9 @@ let tab = 'board', dirty = false, busy = false, searchId, connected = false, sto
 let actionRows = new Map();
 let configurations = [];
 let analysisMode = 'search';
-const comparisonHelp = '开始搜索会自动估算均分，也可勾选动作单独比较。';
-const terminalLabels = ['己方终局均分', '对手终局均分', '平均分差', '模拟胜率', '分差标准差'];
+const comparisonHelp = '均衡采样给全部合法动作追加等量样本，也可勾选动作补采样。';
+let currentTree, rootSamples = 0;
+const terminalLabels = ['己方终局均分', '对手终局均分', '平均分差', '模拟胜率', '分差标准差', '分差 95% 区间'];
 
 function option(value, label = String(value)) {
   return [value, label];
@@ -260,49 +261,133 @@ function updateControls() {
   byId('save-config').disabled = held || !position;
   configurationList.disabled = held || configurations.length === 0;
   byId('load-config').disabled = held || !position || !configurationList.value;
-  byId('start').disabled = held || dirty || !position?.actions.length;
+  const locked = held || dirty || !position;
+  const depth = currentTree?.path.length ?? 0;
+  const canCompare = currentTree ? currentTree.kind === 'decision' : Boolean(position?.actions.length);
+  byId('start').disabled = locked || !position?.actions.length;
+  byId('start').textContent = rootSamples ? '继续根节点搜索' : '开始搜索';
+  byId('focus-search').hidden = !depth || currentTree.kind === 'terminal';
+  byId('focus-search').disabled = locked;
   byId('stop').disabled = !connected || stopping;
   ownStrategy.disabled = opponentStrategy.disabled = held || !position;
-  byId('samples').disabled = held || !position?.actions.length;
-  byId('compare').disabled = held || dirty || ![...actionRows.values()].some(row => row.selected.checked);
+  byId('tree-root').disabled = locked || !depth;
+  byId('tree-up').hidden = !depth;
+  byId('tree-up').disabled = locked;
+  byId('minimum-samples').disabled = byId('exploration-rate').disabled = held;
+  byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
+  byId('compare').disabled = locked || !canCompare || ![...actionRows.values()].some(row => row.selected?.checked);
   for (const row of actionRows.values()) {
-    row.execute.disabled = held || dirty;
-    row.selected.disabled = held;
+    if (row.execute) row.execute.disabled = locked;
+    row.dive.disabled = locked;
+    if (row.selected) row.selected.disabled = locked;
   }
 }
 
-function renderActions() {
+function renderActions(previousSelections = []) {
+  const root = !currentTree?.path.length;
+  const chance = currentTree?.kind === 'chance';
+  const entries = root ? position.actions : currentTree.actions;
   actionRows = new Map();
   actions.replaceChildren();
-  byId('action-count').textContent = position.actions.length;
-  for (const action of position.actions) {
+  byId('action-count').textContent = formatter.format(entries.length);
+  for (const action of entries) {
     let asset = action.asset;
-    if (action.id.startsWith('draft:')) {
+    if (root && action.id.startsWith('draft:')) {
       const slot = Number(action.id.split(':')[1]);
       asset = position.board.draftResources[slot] ? catalog.starting.find(item => item.id === position.board.draftResources[slot])?.asset : null;
     }
-    const selected = element('input');
-    selected.type = 'checkbox';
-    selected.setAttribute('aria-label', '比较 ' + action.label);
-    selected.addEventListener('change', updateControls);
-    const text = element('label', 'action-description', selected,
-      ...(asset ? [picture(asset)] : []), element('span', '', action.label));
+    const selected = chance ? null : element('input');
+    if (selected) {
+      selected.type = 'checkbox';
+      selected.checked = previousSelections.includes(action.id);
+      selected.setAttribute('aria-label', '补采样 ' + action.label);
+      selected.addEventListener('change', updateControls);
+    }
+    const text = element(chance ? 'div' : 'label', 'action-description',
+      ...(selected ? [selected] : []), ...(asset ? [picture(asset)] : []), element('span', '', action.label));
     const percent = element('strong', '', '—');
     const count = element('small');
     const meter = element('meter');
     meter.max = 1;
-    meter.setAttribute('aria-label', action.label + '的访问占比');
-    const execute = element('button', 'button execute', '执行');
-    execute.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
+    meter.setAttribute('aria-label', action.label + (chance ? '的自然抽样占比' : '的访问占比'));
+    const dive = element('button', 'button execute dive', '深入');
+    dive.setAttribute('aria-label', '深入 ' + action.label);
+    dive.addEventListener('click', () => inspectTree(action.id));
+    const execute = root ? element('button', 'button execute', '执行') : null;
+    execute?.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
     const terminalValues = terminalLabels.map((_, i) => element('strong', i === 2 ? 'margin' : '', '—'));
     const terminal = element('p', 'action-terminal',
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
-    const card = element('div', 'action', text, element('div', 'action-number', percent, count), meter, execute, terminal);
+    terminal.lastChild.title = '根据搜索样本估算，供比较用';
+    const buttons = element('div', 'branch-buttons', dive, ...(execute ? [execute] : []));
+    const card = element('div', 'action', text, element('div', 'action-number', percent, count), meter, buttons, terminal);
     card.dataset.action = action.id;
-    actionRows.set(action.id, { card, percent, count, meter, execute, selected, terminalValues, visits: 0, margin: null });
+    actionRows.set(action.id, { card, percent, count, meter, execute, dive, selected, terminalValues, visits: 0, margin: null });
     actions.append(card);
   }
-  if (!actionRows.size) actions.append(element('p', 'empty', '当前局面没有合法动作。'));
+  if (!actionRows.size) {
+    const message = chance ? '尚未观察到随机结果。可集中搜索这个节点。'
+      : currentTree?.kind === 'terminal' ? '已到终局。' : '当前局面没有合法动作。';
+    actions.append(element('p', 'empty', message));
+  }
+}
+
+function showTree(next) {
+  const samePath = currentTree?.path.join() === next.path.join();
+  const sameActions = samePath && currentTree.actions.map(item => item.id).join() === next.actions.map(item => item.id).join();
+  const checked = samePath ? [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id) : [];
+  currentTree = next;
+  rootSamples = next.rootSamples;
+  byId('iterations').textContent = formatter.format(rootSamples);
+  if (!sameActions) renderActions(checked);
+  if (!samePath) actions.scrollTop = 0;
+
+  const trail = byId('tree-trail');
+  trail.textContent = next.breadcrumbs.join(' › ');
+  trail.title = trail.textContent;
+  const chance = next.kind === 'chance';
+  const summary = next.kind === 'terminal' ? '终局'
+    : chance ? '随机节点，' + formatter.format(next.naturalVisits) + ' 次自然抽样'
+    : next.path.length ? (next.hand ? '第 ' + next.hand + ' 手' : '开局选牌') + ' · ' + seatNames[next.seat] + '行动' : '当前局面';
+  byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
+    + (next.result.own === null ? '' : ' · 己方 ' + next.result.own.toFixed(1) + ' / 对手 ' + next.result.opponent.toFixed(1));
+  byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点的分支访问次数计算';
+  const byAction = new Map(next.actions.map(action => [action.id, action]));
+  const total = chance ? next.naturalVisits : next.outgoingVisits;
+  for (const [id, row] of actionRows) {
+    const action = byAction.get(id);
+    const visits = action?.visits ?? 0;
+    const ratio = total ? (chance ? action?.naturalVisits ?? 0 : visits) / total : 0;
+    const result = action?.result;
+    row.visits = chance ? action?.naturalVisits ?? 0 : visits;
+    row.margin = result?.margin ?? null;
+    row.percent.textContent = total ? (ratio * 100).toFixed(1) + '%' : '—';
+    row.count.textContent = formatter.format(visits) + ' 次访问 / ' + formatter.format(result?.samples ?? 0) + ' 样本';
+    row.meter.value = ratio;
+    const values = result?.samples ? [
+      result.own.toFixed(1), result.opponent.toFixed(1), (result.margin >= 0 ? '+' : '') + result.margin.toFixed(1),
+      (result.winRate * 100).toFixed(1) + '%', result.marginDeviation?.toFixed(1),
+      result.marginConfidence == null ? null : (result.margin - result.marginConfidence).toFixed(1)
+        + ' 至 ' + (result.margin + result.marginConfidence).toFixed(1)
+    ] : [];
+    row.terminalValues.forEach((value, i) => { value.textContent = values[i] ?? '—'; });
+  }
+  orderRows();
+  updateControls();
+}
+
+function inspectTree(actionId, path) {
+  if (dirty) return;
+  return runWorkspaceRequest(async () => {
+    const inspect = async path => (await (await request('/api/tree', analysisPayload({ path }))).json());
+    if (actionId != null) {
+      const node = currentTree ?? await inspect([]);
+      const link = node.actions.find(action => action.id === actionId)?.link;
+      if (link == null) throw new Error('搜索路径已更新，请重试。');
+      path = [...node.path, link];
+    }
+    showTree(await inspect(path));
+  });
 }
 
 function orderRows() {
@@ -316,58 +401,26 @@ function orderRows() {
   });
 }
 
-function showFrame(frame) {
-  const iterations = frame.iterations;
-  const counts = new Map((frame.actions ?? []).map(action => [action.id, action.visits]));
-  const forced = frame.status === 'complete' && counts.size === 1 && iterations === 0;
-  byId('iterations').textContent = formatter.format(iterations);
-  for (const [id, row] of actionRows) {
-    const visits = counts.get(id) ?? 0;
-    const ratio = forced && counts.has(id) ? 1 : iterations ? visits / iterations : 0;
-    row.visits = visits;
-    row.percent.textContent = iterations || forced ? (ratio * 100).toFixed(1) + '%' : '—';
-    row.count.textContent = forced && counts.has(id) ? '唯一搜索分支' :
-      !counts.has(id) && (iterations || forced) ? '弱档过滤' : iterations ? formatter.format(visits) + ' 次' : '';
-    row.meter.value = ratio;
-  }
-}
-
-function showComparison(results, target) {
-  const samples = results?.[0]?.samples ?? 0;
-  const progress = target === undefined
-    ? '自动终局采样 · ' + formatter.format(samples)
-    : formatter.format(samples) + ' / ' + formatter.format(target);
-  byId('comparison-progress').textContent = progress + ' 个样本／动作';
-  const byAction = new Map((results ?? []).map(result => [result.id, result]));
-  for (const [id, row] of actionRows) {
-    const result = byAction.get(id);
-    row.margin = result?.margin ?? null;
-    const values = result?.samples ? [
-      result.own.toFixed(1),
-      result.opponent.toFixed(1),
-      (result.margin >= 0 ? '+' : '') + result.margin.toFixed(1),
-      (result.winRate * 100).toFixed(1) + '%',
-      result.marginDeviation?.toFixed(1)
-    ] : [];
-    row.terminalValues.forEach((node, i) => { node.textContent = values[i] ?? '—'; });
-  }
-  orderRows();
-}
-
 function setStatus(state) {
   const status = byId('search-status');
   status.dataset.state = state;
   status.textContent = {
-    idle: '待开始', running: analysisMode === 'compare' ? '比较中' : '搜索中',
+    idle: '待开始', running: analysisMode === 'compare' ? '采样中' : '搜索中',
     stopping: '正在停止', stopped: '已停止', complete: '已完成', error: '分析中断'
   }[state];
 }
 
 function resetAnalysis() {
-  showFrame({ iterations: 0 });
-  showComparison([]);
+  currentTree = undefined;
+  rootSamples = 0;
+  renderActions();
+  byId('iterations').textContent = '0';
+  byId('tree-trail').textContent = byId('tree-trail').title = '';
+  byId('tree-info').textContent = '点击动作旁的「深入」浏览后续节点。';
+  byId('visit-label').textContent = '访问占比按本节点的分支访问次数计算';
   byId('comparison-progress').textContent = comparisonHelp;
   setStatus('idle');
+  updateControls();
 }
 
 function notice(message = '', tone = 'error') {
@@ -398,7 +451,6 @@ function showPosition(next) {
   byId('hand').value = next.hand;
   showTable();
   renderEditor();
-  renderActions();
   resetAnalysis();
 }
 
@@ -486,30 +538,49 @@ for (const selector of [ownStrategy, opponentStrategy]) {
   selector.addEventListener('change', () => {
     notice();
     resetAnalysis();
+    if (!dirty) inspectTree(null, []);
   });
 }
-byId('start').addEventListener('click', () => runAnalysis('search'));
+byId('tree-root').addEventListener('click', () => inspectTree(null, []));
+byId('tree-up').addEventListener('click', () => inspectTree(null, currentTree.path.slice(0, -1)));
+byId('start').addEventListener('click', () => runAnalysis('search', { path: [] }));
+byId('focus-search').addEventListener('click', () => runAnalysis('search', { path: currentTree.path }));
 byId('comparison').addEventListener('submit', event => {
   event.preventDefault();
-  const actions = [...actionRows].filter(([, row]) => row.selected.checked).map(([id]) => id);
-  if (actions.length) runAnalysis('compare', { actions, samples: byId('samples').valueAsNumber });
+  const selected = [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id);
+  if (selected.length) compareActions(selected);
 });
+byId('balance').addEventListener('click', () => compareActions([...actionRows.keys()]));
 
-async function runAnalysis(mode, settings = {}) {
+function compareActions(actions) {
+  if (!byId('samples').reportValidity()) return;
+  runAnalysis('compare', { actions, samples: byId('samples').valueAsNumber, path: currentTree?.path ?? [] });
+}
+
+function analysisPayload(settings) {
+  return { revision: position.revision, ownStrategy: ownStrategy.value, opponentStrategy: opponentStrategy.value, ...settings };
+}
+
+async function runAnalysis(mode, settings) {
   if (searchId || busy || dirty) return;
+  if (!byId('minimum-samples').validity.valid || !byId('exploration-rate').validity.valid) {
+    document.querySelector('.tree-options').open = true;
+    byId('minimum-samples').reportValidity();
+    byId('exploration-rate').reportValidity();
+    return;
+  }
   analysisMode = mode;
   searchId = crypto.randomUUID();
-  const payload = { id: searchId, revision: position.revision,
-    ownStrategy: ownStrategy.value, opponentStrategy: opponentStrategy.value, ...settings };
+  const payload = analysisPayload({ id: searchId, ...settings, options: {
+    minimumSamples: byId('minimum-samples').valueAsNumber, explorationRate: byId('exploration-rate').valueAsNumber / 100
+  } });
   notice();
   setStatus('running');
   updateControls();
   let final = false;
   try {
     const response = await request('/api/' + mode, payload);
-    if (mode === 'compare') byId('sort').value = 'margin';
-    else showFrame({ iterations: 0, actions: [], status: 'running' });
-    showComparison([], settings.samples);
+    byId('comparison-progress').textContent = comparisonHelp;
     connected = true;
     updateControls();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -523,8 +594,9 @@ async function runAnalysis(mode, settings = {}) {
       for (const line of lines) {
         const frame = JSON.parse(line);
         final = frame.status !== 'running';
-        if (mode === 'search') showFrame(frame);
-        showComparison(frame.comparison, settings.samples);
+        if (frame.tree) showTree(frame.tree);
+        if (frame.target != null) byId('comparison-progress').textContent = '本次追加 ' + formatter.format(frame.completed)
+          + ' / ' + formatter.format(frame.target) + ' 个终局样本';
         setStatus(stopping && !final ? 'stopping' : frame.status);
         if (frame.error) notice(frame.error);
       }

@@ -1,0 +1,439 @@
+using System.Diagnostics;
+
+namespace WhiteCastle.Web;
+
+sealed record TreeOptions(int MinimumSamples = 16, double ExplorationRate = .1);
+sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null);
+sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
+    TerminalResult Result);
+sealed record TreeView(int[] Path, string[] Breadcrumbs, int Seat, string Kind, int Hand,
+    long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions, TerminalResult Result);
+
+// The web analysis owns a persistent public-state tree. The game AI keeps its existing search.
+sealed class AnalysisTree
+{
+    readonly CastleSimulation rootState, simulation;
+    readonly AiPreset preset;
+    readonly CastlePositionKeys positionKeys = new();
+    readonly Dictionary<(int Depth, CastlePosition Position), Node> positions = new();
+    readonly List<Choice> choices = new();
+    readonly CastleMove[] moves = new CastleMove[512];
+    readonly Random random = new(Random.Shared.Next());
+    readonly int trialSalt = Random.Shared.Next();
+    readonly double[] utilities = new double[2];
+    readonly Score score = new();
+    readonly Node root;
+    readonly int ownSeat;
+    int nextLink, nextNode;
+
+    sealed class Node(int id, int depth, CastleSimulation state)
+    {
+        public readonly int Id = id, Depth = depth, Seat = state.PlayerToMove, Hand = PositionEditor.Hand(state.State);
+        public readonly string Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
+        public readonly List<Edge> Edges = new();
+        public readonly HashSet<Node> Parents = new();
+        public Dictionary<Node, Edge> Outcomes;
+        public Stats Direct, Estimate;
+        public long Samples;
+        public bool Prepared;
+    }
+
+    sealed class Edge(int link, string id, string label, string asset = null, CastleMove move = default)
+    {
+        public readonly int Link = link;
+        public readonly string Id = id, Label = label, Asset = asset;
+        public readonly CastleMove Move = move;
+        public Node Target;
+        public int ChanceSeed;
+        public long Visits, NaturalVisits;
+        public double Priority;
+        public bool Open;
+    }
+
+    readonly record struct Step(Node Node, Edge Edge, bool Natural = false);
+    sealed record Sample(Node Leaf, List<Step> Trail, Stats Result);
+
+    // Weighted first and second moments of real terminal scores and both players' utilities.
+    struct Stats
+    {
+        public double Weight, Own, Opponent, MarginSquared, Wins, Utility0, Utility1, Utility0Squared, Utility1Squared;
+        public double SampleWeightSquared;
+        public double EffectiveSamples => Weight > 0 && SampleWeightSquared > 0 ? Weight * Weight / SampleWeightSquared : 0;
+        public double Margin => Weight == 0 ? 0 : (Own - Opponent) / Weight;
+        public double Mean(int seat) => Weight == 0 ? 0 : (seat == 0 ? Utility0 : Utility1) / Weight;
+        public double MarginVariance => Weight == 0 ? 0 : Math.Max(0, MarginSquared / Weight - Margin * Margin);
+        public double UtilityError(int seat)
+        {
+            if (EffectiveSamples < 2) return double.PositiveInfinity;
+            double second = (seat == 0 ? Utility0Squared : Utility1Squared) / Weight;
+            return Math.Sqrt(Math.Max(0, second - Mean(seat) * Mean(seat)) / (EffectiveSamples - 1));
+        }
+
+        public void Add(int own, int opponent, bool won, double[] utilities)
+        {
+            Weight++;
+            Own += own;
+            Opponent += opponent;
+            MarginSquared += (double)(own - opponent) * (own - opponent);
+            Wins += won ? 1 : 0;
+            Utility0 += utilities[0];
+            Utility1 += utilities[1];
+            Utility0Squared += utilities[0] * utilities[0];
+            Utility1Squared += utilities[1] * utilities[1];
+            SampleWeightSquared++;
+        }
+
+        public void Mix(Stats source, long count)
+        {
+            if (count == 0 || source.Weight == 0) return;
+            double scale = count / source.Weight;
+            Weight += count;
+            Own += source.Own * scale;
+            Opponent += source.Opponent * scale;
+            MarginSquared += source.MarginSquared * scale;
+            Wins += source.Wins * scale;
+            Utility0 += source.Utility0 * scale;
+            Utility1 += source.Utility1 * scale;
+            Utility0Squared += source.Utility0Squared * scale;
+            Utility1Squared += source.Utility1Squared * scale;
+            SampleWeightSquared += count * (double)count / Math.Min(count, source.EffectiveSamples);
+        }
+
+        public TerminalResult View(string id, long samples)
+        {
+            if (Weight == 0) return new(id, 0, null, null, null, null, null);
+            double? deviation = EffectiveSamples > 1 ? Math.Sqrt(MarginVariance * EffectiveSamples / (EffectiveSamples - 1)) : null;
+            return new(id, samples, Own / Weight, Opponent / Weight, Margin, Wins / Weight, deviation,
+                deviation.HasValue ? 1.96 * deviation.Value / Math.Sqrt(EffectiveSamples) : null);
+        }
+    }
+
+    public AnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal)
+    {
+        this.preset = preset;
+        var goals = ownGoal == DuelGoal.Normal && opponentGoal == DuelGoal.Normal
+            ? null : new CastleAnalysisGoals(ownGoal, opponentGoal, preset, simplifyActions: true);
+        rootState = new CastleSimulation(2, preset, simplifyActions: true);
+        rootState.State.CopyFrom(state, includeHidden: false);
+        rootState.ForgetHiddenOrder();
+        goals?.Capture(rootState);
+        simulation = new CastleSimulation(2, preset, simplifyActions: true, analysisGoals: goals);
+        simulation.CopyFrom(rootState);
+        ownSeat = simulation.PlayerToMove;
+        root = FindNode(0);
+        Prepare(root);
+    }
+
+    Node FindNode(int depth)
+    {
+        var key = (depth, positionKeys.ReadPublic(simulation.State));
+        if (!positions.TryGetValue(key, out var node))
+        {
+            node = new Node(++nextNode, depth, simulation);
+            positions.Add(key, node);
+        }
+        return node;
+    }
+
+    void Prepare(Node node)
+    {
+        if (node.Prepared) return;
+        node.Prepared = true;
+        if (node.Kind != "decision") return;
+        simulation.FillAnalysisChoices(choices);
+        foreach (var choice in choices)
+        {
+            var move = new CastleMove(choice);
+            node.Edges.Add(new Edge(++nextLink, choice.id, choice.label, choice.asset, move)
+            {
+                Priority = simulation.MoveValue(move)
+            });
+        }
+    }
+
+    Node Follow(Node node, Edge edge)
+    {
+        if (node.Kind == "chance") simulation.ResolveChance(new Random(edge.ChanceSeed));
+        else simulation.Apply(edge.Move);
+        if (edge.Target == null)
+        {
+            edge.Target = FindNode(node.Depth + 1);
+            edge.Target.Parents.Add(node);
+        }
+        return edge.Target;
+    }
+
+    Node Replay(int[] path, List<Step> trail)
+    {
+        simulation.CopyFrom(rootState);
+        Node node = root;
+        foreach (int link in path ?? Array.Empty<int>())
+        {
+            Prepare(node);
+            var edge = node.Edges.Find(item => item.Link == link)
+                ?? throw new InvalidOperationException("搜索路径已失效，请返回根节点。");
+            trail.Add(new Step(node, edge));
+            node = Follow(node, edge);
+        }
+        Prepare(node);
+        return node;
+    }
+
+    public TreeView View(int[] path)
+    {
+        var trail = new List<Step>();
+        var node = Replay(path, trail);
+        return Describe(node, trail);
+    }
+
+    TreeView Describe(Node node, List<Step> trail)
+    {
+        return new TreeView(trail.Select(step => step.Edge.Link).ToArray(),
+            trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
+            root.Samples, node.Samples, node.Edges.Sum(edge => edge.Visits), node.Edges.Sum(edge => edge.NaturalVisits),
+            node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
+                .Select(edge => new TreeAction(edge.Link, edge.Id, edge.Label, edge.Asset, edge.Visits,
+                edge.NaturalVisits, Result(edge))).ToArray(), node.Estimate.View("node", node.Samples));
+    }
+
+    static TerminalResult Result(Edge edge) => edge.Target == null
+        ? new(edge.Id, 0, null, null, null, null, null)
+        : edge.Target.Estimate.View(edge.Id, edge.Target.Samples);
+
+    AnalysisFrame Frame(int[] path, long completed, long? target)
+    {
+        var view = View(path);
+        return new AnalysisFrame(Iterations: root.Samples,
+            Actions: root.Edges.Select(edge => new SearchVisit(edge.Id, edge.Visits)).ToArray(),
+            Comparison: root.Edges.Select(Result).ToArray(), Tree: view, Completed: completed, Target: target);
+    }
+
+    public void Run(int[] path, TreeOptions options, string[] actions, int samples,
+        Action<AnalysisFrame> report, CancellationToken cancellation)
+    {
+        path ??= Array.Empty<int>();
+        var trail = new List<Step>();
+        var focus = Replay(path, trail);
+        Edge[] selected = actions == null ? null : actions.Select(id => focus.Edges.Single(edge => edge.Id == id)).ToArray();
+        var batch = selected == null ? null : new Sample[selected.Length];
+        long completed = 0;
+        long? target = selected == null ? null : (long)samples * selected.Length;
+        long nextReport = 0;
+        try
+        {
+            while (!target.HasValue || completed < target.Value)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                int seed = random.Next();
+                if (selected == null)
+                {
+                    Commit(TakeSample(path, options, seed, null, cancellation));
+                    completed++;
+                }
+                else
+                {
+                    // Commit an entire paired batch so a stopped comparison keeps equal additions.
+                    for (int i = 0; i < selected.Length; i++)
+                        batch[i] = TakeSample(path, options, seed, selected[i], cancellation);
+                    foreach (var sample in batch) Commit(sample);
+                    completed += selected.Length;
+                }
+                if (Stopwatch.GetTimestamp() < nextReport) continue;
+                report(Frame(path, completed, target));
+                nextReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
+                if (focus.Kind == "terminal") break;
+            }
+        }
+        finally { report(Frame(path, completed, target)); }
+    }
+
+    Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation)
+    {
+        var trail = new List<Step>();
+        var node = Replay(path, trail);
+        int rolloutSeed = seed;
+        if (forced != null)
+        {
+            trail.Add(new Step(node, forced));
+            node = Follow(node, forced);
+        }
+        else
+        {
+            while (node.Kind != "terminal")
+            {
+                cancellation.ThrowIfCancellationRequested();
+                Prepare(node);
+                if (node.Kind == "chance")
+                {
+                    var edge = SampleChance(node, ChanceSeed(seed));
+                    trail.Add(new Step(node, edge, Natural: true));
+                    node = edge.Target;
+                    if (node.Samples == 0) break;
+                    continue;
+                }
+                var chosen = Select(node, options);
+                if (chosen.Visits < options.MinimumSamples)
+                    rolloutSeed = HashCode.Combine(trialSalt, node.Id, chosen.Visits);
+                bool warmup = chosen.Visits < options.MinimumSamples || chosen.Target == null;
+                trail.Add(new Step(node, chosen));
+                node = Follow(node, chosen);
+                if (warmup) break;
+            }
+        }
+
+        // Expose an immediate public event even when the decision stopped at a rollout leaf.
+        while (node.Kind == "chance")
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var edge = SampleChance(node, ChanceSeed(rolloutSeed));
+            trail.Add(new Step(node, edge, Natural: true));
+            node = edge.Target;
+        }
+        Rollout(rolloutSeed, cancellation);
+        simulation.Score(ownSeat, score);
+        int own = score.total;
+        simulation.Score(1 - ownSeat, score);
+        int rival = score.total;
+        simulation.Evaluate(utilities);
+        var result = new Stats();
+        result.Add(own, rival, own > rival || own == rival && simulation.State.order[0] == ownSeat, utilities);
+        return new Sample(node, trail, result);
+    }
+
+    static void Commit(Sample sample)
+    {
+        sample.Leaf.Direct.Mix(sample.Result, 1);
+        sample.Leaf.Samples++;
+        foreach (var step in sample.Trail)
+        {
+            step.Node.Samples++;
+            step.Edge.Visits++;
+            step.Edge.Open = true;
+            if (step.Natural) step.Edge.NaturalVisits++;
+        }
+        RefreshAncestors(sample.Leaf, sample.Trail);
+    }
+
+    // Chance frequencies come only from natural draws. Manual conditional samples
+    // improve an outcome's estimate without changing its probability at the parent.
+    static void RefreshAncestors(Node leaf, List<Step> trail)
+    {
+        var affected = new HashSet<Node> { leaf };
+        foreach (var step in trail) affected.Add(step.Node);
+        var pending = new Queue<Node>(affected);
+        while (pending.TryDequeue(out var node))
+            foreach (var parent in node.Parents)
+                if (affected.Add(parent)) pending.Enqueue(parent);
+
+        foreach (var node in affected.OrderByDescending(node => node.Depth))
+        {
+            node.Estimate = node.Direct;
+            foreach (var edge in node.Edges)
+                if (edge.Target != null)
+                    node.Estimate.Mix(edge.Target.Estimate, node.Kind == "chance" ? edge.NaturalVisits : edge.Visits);
+        }
+    }
+
+    Edge Select(Node node, TreeOptions options)
+    {
+        int width = Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
+        var candidates = node.Edges.Where(edge => edge.Open).ToList();
+        if (candidates.Count < width)
+        {
+            var unopened = node.Edges.Where(edge => !edge.Open).OrderByDescending(edge => edge.Priority)
+                .Take(width - candidates.Count);
+            candidates.AddRange(unopened);
+        }
+        var least = candidates.OrderBy(edge => edge.Visits).ThenByDescending(edge => edge.Priority).First();
+        if (least.Visits < options.MinimumSamples || random.NextDouble() < options.ExplorationRate) return least;
+
+        double Mean(Edge edge) => edge.Target.Estimate.Mean(node.Seat);
+        double Error(Edge edge) => edge.Target.Estimate.UtilityError(node.Seat);
+        var best = candidates.MaxBy(Mean);
+        // With overlapping intervals, give uncertain alternatives a larger exploration bonus.
+        double lower = Mean(best) - 1.96 * Error(best);
+        double log = Math.Log(Math.Max(2, node.Samples));
+        return candidates.MaxBy(edge =>
+        {
+            double bonus = preset.exploration * Math.Sqrt(log / edge.Visits);
+            double error = Error(edge);
+            if (edge != best && Mean(edge) + 1.96 * error >= lower && double.IsFinite(error))
+                bonus += Math.Min(.5, error);
+            return Mean(edge) + bonus;
+        });
+    }
+
+    int ChanceSeed(int seed)
+    {
+        var state = simulation.State;
+        if (state.tasks.Count == 0) return HashCode.Combine(seed, state.round, 0);
+        bool steward = state.tasks[0].arg < 3;
+        return HashCode.Combine(seed, state.round, steward ? 1 : 2,
+            steward ? state.stewardDeck.Count : state.diplomatDeck.Count);
+    }
+
+    Edge SampleChance(Node node, int seed)
+    {
+        int room = simulation.State.tasks.Count == 0 ? -1 : simulation.State.tasks[0].arg;
+        simulation.ResolveChance(new Random(seed));
+        var target = FindNode(node.Depth + 1);
+        node.Outcomes ??= new Dictionary<Node, Edge>();
+        if (node.Outcomes.TryGetValue(target, out var edge)) return edge;
+        string label = room < 0
+            ? "新一轮骰点 · " + string.Join(" / ", simulation.State.bridge.GroupBy(die => die.color)
+                .Select(group => string.Join(",", group.Select(die => die.value))))
+            : "补牌 · 房间 " + (room + 1) + " · #" + simulation.State.rooms[room];
+        string asset = room >= 0 && Catalog.Cards.TryGetValue(simulation.State.rooms[room], out var card) ? card.Asset : null;
+        edge = new Edge(++nextLink, "chance:" + target.Id, label, asset) { Target = target, ChanceSeed = seed };
+        node.Edges.Add(edge);
+        node.Outcomes.Add(target, edge);
+        target.Parents.Add(node);
+        return edge;
+    }
+
+    void Rollout(int seed, CancellationToken cancellation)
+    {
+        var noise = new Random(seed);
+        Span<int> indices = stackalloc int[4];
+        Span<double> values = stackalloc double[4];
+        while (!simulation.IsTerminal)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (simulation.IsChance)
+            {
+                simulation.ResolveChance(new Random(ChanceSeed(seed)));
+                continue;
+            }
+            int count = simulation.WriteMoves(moves, rollout: true);
+            if (count == 0) throw new InvalidOperationException("模拟局面没有合法动作。");
+            bool refine = count > 1 && simulation.HasContinuation(true);
+            bool noisy = noise.NextDouble() < preset.noiseProbability;
+            int length = 0, limit = refine ? 4 : 1;
+            for (int i = 0; i < count; i++)
+            {
+                double value = simulation.MoveValue(moves[i]) + (noisy ? preset.noiseAmplitude * noise.NextDouble() : 0);
+                int slot = Math.Min(length, limit - 1);
+                if (length == limit && values[slot] >= value) continue;
+                while (slot > 0 && value > values[slot - 1])
+                {
+                    indices[slot] = indices[slot - 1];
+                    values[slot] = values[slot - 1];
+                    slot--;
+                }
+                indices[slot] = i;
+                values[slot] = value;
+                length = Math.Min(length + 1, limit);
+            }
+            int best = indices[0];
+            double bestValue = double.NegativeInfinity;
+            for (int i = 0; i < length; i++)
+            {
+                double value = values[i] + (refine ? simulation.ContinuationAdjustment(moves[indices[i]], thorough: false) : 0);
+                if (value <= bestValue) continue;
+                best = indices[i];
+                bestValue = value;
+            }
+            simulation.Apply(moves[best]);
+        }
+    }
+}

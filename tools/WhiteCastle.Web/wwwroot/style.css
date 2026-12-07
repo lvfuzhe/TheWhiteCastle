@@ -220,3 +220,15 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
   .player-boards { grid-template-columns: minmax(0, 1fr); }
   .configuration-controls { grid-template-columns: minmax(0, 1fr); }
 }
+
+.tree-options { margin-top: 10px; font-size: .79rem; color: #d5d2c1; }
+.tree-options summary { cursor: pointer; }
+.tree-options .strategy-controls { margin-top: 7px; }
+.tree-options input { color: #faf5e9; border-color: #646b5d; background: #343a31; }
+.tree-navigation { padding: 8px 17px; border-top: 1px solid #4c5147; color: #d5d2c1; font-size: .78rem; }
+.tree-navigation p { margin: 5px 0 0; }
+.tree-path, .branch-buttons { display: flex; align-items: center; gap: 5px; }
+.tree-path > button { flex-shrink: 0; }
+.tree-path > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.branch-buttons { justify-content: end; }
+.comparison-controls .button { padding-inline: 8px; }

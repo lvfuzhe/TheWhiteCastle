@@ -97,27 +97,44 @@
           </div>
           <div class="search-controls">
             <button class="button start" id="start" disabled>开始搜索</button>
+            <button class="button stop" id="focus-search" hidden disabled>集中搜索</button>
             <button class="button stop" id="stop" disabled>停止</button>
           </div>
+          <details class="tree-options">
+            <summary>探索参数</summary>
+            <div class="strategy-controls">
+              <label><span>已展开动作的最低样本</span><input id="minimum-samples" type="number" value="16" min="1" max="100000" required></label>
+              <label><span>强制探索比例（%）</span><input id="exploration-rate" type="number" value="10" min="0" max="100" step="any" required></label>
+            </div>
+          </details>
           <div class="analysis-stats">
-            <div><span>搜索次数</span><strong id="iterations">0</strong></div>
-            <div><span>合法动作</span><strong id="action-count">0</strong></div>
+            <div><span>累计终局模拟</span><strong id="iterations">0</strong></div>
+            <div><span>当前分支数</span><strong id="action-count">0</strong></div>
           </div>
           <form class="comparison-controls" id="comparison">
-            <label><span>每个动作的终局样本数</span><input id="samples" type="number" value="500" required min="1" max="2147483647"></label>
-            <button class="button secondary" id="compare" disabled>比较选中动作</button>
+            <label><span>每个动作的终局样本数</span><input id="samples" type="number" value="16" required min="1" max="2147483647"></label>
+            <button class="button secondary" id="balance" type="button" disabled>均衡采样</button>
+            <button class="button secondary" id="compare" disabled>补采样</button>
           </form>
-          <p class="comparison-progress" id="comparison-progress">开始搜索会自动估算均分，也可勾选动作单独比较。</p>
+          <p class="comparison-progress" id="comparison-progress">均衡采样给全部合法动作追加等量样本，也可勾选动作补采样。</p>
         </div>
+        <nav class="tree-navigation" aria-label="搜索树路径">
+          <div class="tree-path">
+            <button class="button execute" id="tree-root" disabled>根节点</button>
+            <button class="button execute" id="tree-up" hidden disabled>上一级</button>
+            <span id="tree-trail" title=""></span>
+          </div>
+          <p id="tree-info">点击动作旁的「深入」浏览后续节点。</p>
+        </nav>
         <div class="actions-head">
-          <p>访问占比 = 动作访问次数 ÷ 总次数</p>
+          <p id="visit-label">访问占比按本节点的分支访问次数计算</p>
           <label class="sort-label">排序<select id="sort">
             <option value="rules">规则顺序</option>
             <option value="visits">访问占比</option>
             <option value="margin">平均分差</option>
           </select></label>
         </div>
-        <div id="actions" class="actions" aria-label="合法动作"></div>
+        <div id="actions" class="actions" aria-label="当前节点的分支"></div>
       </aside>
     </div>
   </main>

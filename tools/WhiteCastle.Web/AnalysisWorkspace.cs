@@ -4,10 +4,14 @@ namespace WhiteCastle.Web;
 
 sealed record SetupRequest(int Seed, int Hand);
 sealed record ChoiceRequest(int Revision, string Id);
-sealed record SearchRequest(int Revision, Guid Id, string OpponentStrategy = null, string OwnStrategy = null);
+sealed record SearchRequest(int Revision, Guid Id, string OpponentStrategy = null, string OwnStrategy = null, int[] Path = null, TreeOptions Options = null);
+sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Samples,
+    string OpponentStrategy = null, string OwnStrategy = null, int[] Path = null, TreeOptions Options = null);
+sealed record TerminalResult(string Id, long Samples, double? Own, double? Opponent, double? Margin,
+    double? WinRate, double? MarginDeviation, double? MarginConfidence = null);
 sealed record SearchVisit(string Id, long Visits);
 sealed record AnalysisFrame(string Status = "running", long Iterations = 0, SearchVisit[] Actions = null,
-    TerminalResult[] Comparison = null, string Error = null);
+    TerminalResult[] Comparison = null, string Error = null, TreeView Tree = null, long Completed = 0, long? Target = null);
 
 sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configurations)
 {
@@ -17,6 +21,9 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
     int[] bridgeBeforePlacement;
     Guid searchId;
     CancellationTokenSource searchCancellation;
+    AnalysisTree tree;
+    DuelGoal treeOwn, treeOpponent;
+    int treeRevision = -1;
 
     public PositionView View()
     {
@@ -30,6 +37,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             RequireIdle();
             rules = PositionEditor.Generate(request.Seed, request.Hand);
             bridgeBeforePlacement = null;
+            tree = null;
             return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
         }
     }
@@ -41,6 +49,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             RequireIdle(edits.Revision);
             rules = PositionEditor.Apply(rules, edits);
             bridgeBeforePlacement = null;
+            tree = null;
             return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
         }
     }
@@ -53,6 +62,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             var previousBridge = rules.State.phase == Phase.Playing && !rules.State.placed
                 ? rules.State.bridge.Select(die => die.id).ToArray() : null;
             rules.Apply(request.Id);
+            tree = null;
             if (rules.State.phase != Phase.Playing || !rules.State.placed) bridgeBeforePlacement = null;
             else if (previousBridge != null) bridgeBeforePlacement = previousBridge;
             return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
@@ -88,6 +98,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 rules = restored;
                 bridgeBeforePlacement = saved.BridgeBeforePlacement;
                 revision++;
+                tree = null;
                 return new LoadedConfiguration(view, saved.Setup);
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or NullReferenceException or KeyNotFoundException)
@@ -97,38 +108,48 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         }
     }
 
+    AnalysisTree GetTree(string own, string opponent)
+    {
+        var ownGoal = ParseGoal(own);
+        var opponentGoal = ParseGoal(opponent);
+        if (tree == null || treeRevision != revision || treeOwn != ownGoal || treeOpponent != opponentGoal)
+        {
+            tree = new AnalysisTree(rules.State, preset, ownGoal, opponentGoal);
+            treeRevision = revision;
+            treeOwn = ownGoal;
+            treeOpponent = opponentGoal;
+        }
+        return tree;
+    }
+
+    public TreeView Inspect(TreeRequest request)
+    {
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            return GetTree(request.OwnStrategy, request.OpponentStrategy).View(request.Path);
+        }
+    }
+
+    static TreeOptions ValidateOptions(TreeOptions options)
+    {
+        options ??= new TreeOptions();
+        if (options.MinimumSamples is < 1 or > 100000 || !(options.ExplorationRate >= 0 && options.ExplorationRate <= 1))
+            throw new InvalidOperationException("最低采样次数须为 1–100000，强制探索比例须为 0–100%。");
+        return options;
+    }
+
     public ChannelReader<AnalysisFrame> Start(SearchRequest request, CancellationToken disconnected)
     {
         lock (gate)
         {
             RequireIdle(request.Revision);
-            var actions = rules.Choices().Select(choice => choice.id).ToArray();
-            if (actions.Length == 0) throw new InvalidOperationException("当前局面没有合法行动。");
-
-            var ownGoal = ParseGoal(request.OwnStrategy);
-            var opponentGoal = ParseGoal(request.OpponentStrategy);
-            var search = CaptureSearch(ownGoal, opponentGoal);
-            var comparison = new TerminalComparison(CaptureSearch(ownGoal, opponentGoal), actions);
+            var options = ValidateOptions(request.Options);
+            var search = GetTree(request.OwnStrategy, request.OpponentStrategy);
+            if (search.View(request.Path).Kind == "terminal")
+                throw new InvalidOperationException("当前节点已到终局。");
             return StartJob(request.Id, disconnected, (report, token) =>
-            {
-                var results = comparison.View();
-                search.AnalyzeWeakDuel(Random.Shared.Next(), (iterations, moves) =>
-                {
-                    try
-                    {
-                        if (!token.IsCancellationRequested)
-                        {
-                            comparison.Sample(token);
-                            results = comparison.View();
-                        }
-                    }
-                    finally
-                    {
-                        report(new AnalysisFrame(Iterations: iterations, Comparison: results,
-                            Actions: moves.Select(move => new SearchVisit(move.Move.Id, move.Visits)).ToArray()));
-                    }
-                }, token);
-            });
+                search.Run(request.Path, options, null, 0, report, token));
         }
     }
 
@@ -138,16 +159,17 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         {
             RequireIdle(request.Revision);
             if (request.Samples < 1) throw new InvalidOperationException("每个动作至少模拟一次。");
-            var legal = rules.Choices().Select(choice => choice.id).ToHashSet(StringComparer.Ordinal);
+            var options = ValidateOptions(request.Options);
+            var search = GetTree(request.OwnStrategy, request.OpponentStrategy);
+            var view = search.View(request.Path);
+            var legal = view.Actions.Select(action => action.Id).ToHashSet(StringComparer.Ordinal);
             var actions = request.Actions;
-            if (actions == null || actions.Length == 0 || actions.Length > legal.Count ||
+            if (view.Kind != "decision" || actions == null || actions.Length == 0 || actions.Length > legal.Count ||
                 actions.Distinct(StringComparer.Ordinal).Count() != actions.Length || !actions.All(legal.Contains))
-                throw new InvalidOperationException("请选择当前局面的合法动作，每个动作只能选一次。");
+                throw new InvalidOperationException("请选择当前决策节点的合法动作，每个动作只能选一次。");
 
-            var comparison = new TerminalComparison(CaptureSearch(ParseGoal(request.OwnStrategy), ParseGoal(request.OpponentStrategy)), actions);
             return StartJob(request.Id, disconnected, (report, token) =>
-                comparison.Run(request.Samples,
-                    results => report(new AnalysisFrame(Comparison: results)), token));
+                search.Run(request.Path, options, actions, request.Samples, report, token));
         }
     }
 
@@ -164,13 +186,6 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         "raise-own-score" => DuelGoal.RaiseOwnScore,
         _ => throw new InvalidOperationException("请选择有效的策略。")
     };
-
-    CastleSearch CaptureSearch(DuelGoal ownGoal, DuelGoal opponentGoal)
-    {
-        var search = CastleSearch.ForAnalysis(preset, ownGoal, opponentGoal);
-        search.Capture(rules.State);
-        return search;
-    }
 
     ChannelReader<AnalysisFrame> StartJob(Guid id, CancellationToken disconnected,
         Action<Action<AnalysisFrame>, CancellationToken> run)
