@@ -1669,12 +1669,12 @@ namespace WhiteCastle
             if(seatGesture.IsPlacementValid()) throw new Exception("Smoke: pinch stopped before the collision boundary");
             seat.localScale=safeSize;
             yield return Pinch(seatGesture,.1f,0f);
-            if(Vector3.Distance(seat.localScale,sizes[1]*.5f)>.001f)
+            if(Vector3.Distance(seat.localScale,sizes[1]*.15f)>.001f)
                 throw new Exception("Smoke: pinching inward did not recover from the enlargement limit");
 
             seat.anchoredPosition=new Vector2(table.rect.xMin+seat.rect.width*seat.localScale.x*.5f+5f,0);
             yield return Pinch(seatGesture,3f,0f);
-            if(seat.localScale.x>=sizes[1].x*.6f || !seatGesture.IsPlacementValid())
+            if(seat.localScale.x>=sizes[1].x*.25f || !seatGesture.IsPlacementValid())
                 throw new Exception("Smoke: screen edge did not stop enlargement");
             var center=RectTransformUtility.WorldToScreenPoint(UiEventCamera,seat.position);
             var single=TestFinger(102,center);
@@ -1735,6 +1735,22 @@ namespace WhiteCastle
             yield return Pinch(gesture, 1.2f, 0f);
             if (moving.localScale.x < 1.19f || !gesture.IsPlacementValid())
                 throw new Exception("Smoke: dragging away must make room to grow again");
+
+            gesture.ResetLayout();
+            var center = moving.position;
+            var first = TestFinger(103, RectTransformUtility.WorldToScreenPoint(UiEventCamera, center - area.TransformVector(new Vector3(80,0))));
+            var second = TestFinger(104, RectTransformUtility.WorldToScreenPoint(UiEventCamera, center + area.TransformVector(new Vector3(80,0))));
+            gesture.OnPointerDown(first); gesture.OnPointerDown(second);
+            gesture.OnInitializePotentialDrag(second);
+            second.position = RectTransformUtility.WorldToScreenPoint(UiEventCamera, center + area.TransformVector(new Vector3(40,0)));
+            yield return new WaitForEndOfFrame();
+            gesture.OnPointerUp(first);
+            if (moving.anchoredPosition != Vector2.zero || Mathf.Abs(moving.localScale.x - .75f) > .001f)
+                throw new Exception("Smoke: lifting one finger changed the last pinch transform");
+            second.position = RectTransformUtility.WorldToScreenPoint(UiEventCamera, center + area.TransformVector(new Vector3(16,0)));
+            gesture.OnDrag(second); gesture.OnEndDrag(second);
+            if (Vector2.Distance(moving.anchoredPosition, new Vector2(-24,0)) > .05f || second.eligibleForClick || second.useDragThreshold)
+                throw new Exception("Smoke: the remaining finger did not continue dragging the board without a click");
 
             Destroy(area.gameObject);
             Debug.Log("WHITE_CASTLE_BOARD_CONTACT_OK");

@@ -8,7 +8,7 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
 {
     private const float ContactBackoff = 0.002f;
     private const float Clearance = 6f;
-    private const float MinimumScale = 0.5f;
+    private const float MinimumScale = 0.15f;
     private readonly List<PointerEventData> pointers = new List<PointerEventData>();
     private readonly List<RectTransform> blockers = new List<RectTransform>();
     private readonly Vector3[] corners = new Vector3[4];
@@ -22,7 +22,6 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
     private Vector2 defaultPosition, lastDragPosition, lastPinchVector;
     private Quaternion defaultRotation;
     private Vector3 defaultScale;
-    private bool pinching;
     private bool inputSuspended;
     private TabletopBoardGesture relay;
     private TabletopBoardGesture Receiver => relay != null ? relay : this;
@@ -68,7 +67,7 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
         CancelPointers();
     }
 
-    public void OnInitializePotentialDrag(PointerEventData e) { e.useDragThreshold = true; }
+    public void OnInitializePotentialDrag(PointerEventData e) { e.useDragThreshold = Receiver.pointers.Count < 2; }
     public void OnPointerDown(PointerEventData e) { Receiver.BeginPointer(e); }
     public void OnPointerUp(PointerEventData e) { Receiver.EndPointer(e); }
     public void OnBeginDrag(PointerEventData e)
@@ -90,14 +89,17 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
             lastDragPosition = e.position;
             return;
         }
-        foreach (var pointer in pointers) pointer.eligibleForClick = false;
-        pinching = true;
+        foreach (var pointer in pointers)
+        {
+            pointer.eligibleForClick = false;
+            pointer.useDragThreshold = false;
+        }
         if (pointers.Count == 2) lastPinchVector = GetPinchVector();
     }
 
     private void Drag(PointerEventData e)
     {
-        if (inputSuspended || pinching || pointers.Count != 1 || pointers[0] != e) return;
+        if (inputSuspended || pointers.Count != 1 || pointers[0] != e) return;
         var previous = lastDragPosition;
         lastDragPosition = e.position;
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, e.position, e.pressEventCamera, out var currentLocal)
@@ -298,8 +300,8 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
         int index = pointers.IndexOf(e);
         if (index < 0) return;
         pointers.RemoveAt(index);
-        if (pointers.Count == 0) pinching = false;
-        if (index < 2 && pointers.Count >= 2) lastPinchVector = GetPinchVector();
+        if (pointers.Count == 1) lastDragPosition = pointers[0].position;
+        else if (index < 2 && pointers.Count >= 2) lastPinchVector = GetPinchVector();
     }
 
     private Vector2 GetPinchVector()
@@ -404,7 +406,6 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
         var receiver = Receiver;
         foreach (var pointer in receiver.pointers) pointer.eligibleForClick = false;
         receiver.pointers.Clear();
-        receiver.pinching = false;
     }
     private void OnDisable() { CancelPointers(); }
     private void OnApplicationFocus(bool focused) { if (!focused) CancelPointers(); }
