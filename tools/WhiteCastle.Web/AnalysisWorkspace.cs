@@ -266,6 +266,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         null or "normal" => DuelGoal.Normal,
         "lower-rival-score" => DuelGoal.LowerRivalScore,
         "raise-own-score" => DuelGoal.RaiseOwnScore,
+        "win-rate" => DuelGoal.WinRate,
         _ => throw new InvalidOperationException("请选择有效的策略。")
     };
 

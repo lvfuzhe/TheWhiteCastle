@@ -656,7 +656,7 @@ namespace WhiteCastle
             estimates.ResetOpponentChoices();
             placementPolicyReady = false;
             rules.FillChoices(choices);
-            if (!UsesCustomGoal && (!preset.publicDuelSearch || rollout))
+            if (!UsesCustomMoveGoal && (!preset.publicDuelSearch || rollout))
             {
                 deploymentChoices.Filter(choices);
                 bool keepSimplifiedChoices = rules.SimplifyActions &&
@@ -706,11 +706,11 @@ namespace WhiteCastle
         internal double GardenIncome(int seat) => estimates.GardenOutlook(State.players[seat],seat);
         internal double HeronValue(int seat) => estimates.HeronValue(seat);
         internal double DevelopmentOutlook(int seat) => estimates.DevelopmentOutlook(seat);
-        bool UsesCustomGoal => analysisGoals != null && analysisGoals.HasCustomGoal(PlayerToMove);
-        internal bool HasContinuation(bool rollout) => !UsesCustomGoal && estimates.HasContinuation(rollout);
+        bool UsesCustomMoveGoal => analysisGoals?.HasCustomMoveGoal(PlayerToMove) == true;
+        internal bool HasContinuation(bool rollout) => !UsesCustomMoveGoal && estimates.HasContinuation(rollout);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
-        public double MoveValue(CastleMove move) => UsesCustomGoal
+        public double MoveValue(CastleMove move) => UsesCustomMoveGoal
             ? analysisGoals.MoveValue(this,move) : estimates.MoveValue(move);
         internal double SelfInterestedMoveValue(CastleMove move) => estimates.MoveValue(move,out _,out _,assessOpponent:false);
         internal double PlacementValue(CastleMove move) => SelfInterestedMoveValue(move);
@@ -771,8 +771,8 @@ namespace WhiteCastle
                 else
                 {
                     Span<double> scores = stackalloc double[2];
-                    estimates.Evaluate(utilities,scores);
-                    analysisGoals.SetUtilities(scores,utilities);
+                    int winner = estimates.Evaluate(utilities,scores);
+                    analysisGoals.SetUtilities(scores,winner,utilities);
                 }
                 return;
             }

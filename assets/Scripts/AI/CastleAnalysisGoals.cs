@@ -2,7 +2,7 @@ using System;
 
 namespace WhiteCastle
 {
-    internal enum DuelGoal { Normal, LowerRivalScore, RaiseOwnScore }
+    internal enum DuelGoal { Normal, LowerRivalScore, RaiseOwnScore, WinRate }
 
     internal sealed class CastleAnalysisGoals
     {
@@ -30,7 +30,8 @@ namespace WhiteCastle
                 startingScores[i] = root.EstimatedScore(i);
         }
 
-        internal bool HasCustomGoal(int seat) => goalsBySeat[seat] != DuelGoal.Normal;
+        internal bool HasCustomMoveGoal(int seat) =>
+            goalsBySeat[seat] is DuelGoal.LowerRivalScore or DuelGoal.RaiseOwnScore;
 
         internal double MoveValue(CastleSimulation simulation, CastleMove move)
         {
@@ -47,7 +48,7 @@ namespace WhiteCastle
             return -rivalScore + .001*Math.Tanh(ownGain);
         }
 
-        internal void SetUtilities(ReadOnlySpan<double> scores, double[] utilities)
+        internal void SetUtilities(ReadOnlySpan<double> scores, int winner, double[] utilities)
         {
             // Keep terminal points linear so the tree optimizes the mean score.
             for (int seat = 0; seat < goalsBySeat.Length; seat++)
@@ -56,6 +57,8 @@ namespace WhiteCastle
                     utilities[seat] = (scores[seat]-startingScores[seat])/PointsPerUtility;
                 else if (goalsBySeat[seat] == DuelGoal.LowerRivalScore)
                     utilities[seat] = (startingScores[1-seat]-scores[1-seat])/PointsPerUtility;
+                else if (goalsBySeat[seat] == DuelGoal.WinRate && winner >= 0)
+                    utilities[seat] = seat == winner ? 1 : -1;
             }
         }
     }

@@ -435,6 +435,43 @@ static class Checks
                 Require(Math.Sign(after[root]-before[root]) == direction && Math.Sign(after[1-root]-before[1-root]) == -direction,
                     "Both tree utilities must follow the chosen objectives for either starting seat.");
             }
+
+            foreach (bool useForOwnSeat in new[] { true, false })
+            {
+                int target = useForOwnSeat ? root : 1-root;
+                var goals = new CastleAnalysisGoals(useForOwnSeat ? DuelGoal.WinRate : DuelGoal.Normal,
+                    useForOwnSeat ? DuelGoal.Normal : DuelGoal.WinRate,preset,true);
+                goals.Capture(snapshot);
+                var simulation = new CastleSimulation(2,preset,true,analysisGoals:goals);
+                simulation.CopyFrom(snapshot);
+                var baselineUtilities = new double[2];
+                var winUtilities = new double[2];
+                snapshot.Evaluate(baselineUtilities);
+                simulation.Evaluate(winUtilities);
+                Require(winUtilities.SequenceEqual(baselineUtilities),
+                    "Win-rate analysis must keep the heuristic on an unfinished board.");
+
+                simulation.State.phase = Phase.Finished;
+                var score = new Score();
+                simulation.Score(0,score);
+                int firstScore = score.total;
+                simulation.Score(1,score);
+                int margin = firstScore-score.total;
+                if (margin != 0)
+                    simulation.State.players[margin > 0 ? 1 : 0].resources[(int)Resource.Point] += Math.Abs(margin);
+                simulation.State.order[0] = 1-target;
+                simulation.State.order[1] = target;
+
+                simulation.Evaluate(winUtilities);
+                Require(winUtilities[target] == -1 && winUtilities[1-target] == .25,
+                    "Win-rate analysis must respect the terminal tiebreak and the other seat's goal.");
+                simulation.State.players[target].resources[(int)Resource.Point]++;
+                simulation.Evaluate(winUtilities);
+                Require(winUtilities[target] == 1,"A one-point win must have full win utility.");
+                simulation.State.players[target].resources[(int)Resource.Point] += 10;
+                simulation.Evaluate(winUtilities);
+                Require(winUtilities[target] == 1,"Extra points must leave the win utility at its winning value.");
+            }
         }
         Console.WriteLine("PASS analysis strategies: normal play, both sides' rollouts and independent tree utilities.");
     }
