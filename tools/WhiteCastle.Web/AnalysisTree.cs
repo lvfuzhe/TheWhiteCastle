@@ -30,6 +30,7 @@ sealed partial class AnalysisTree
     readonly Score score = new();
     readonly Node root;
     readonly int ownSeat;
+    readonly DuelGoal ownGoal, opponentGoal;
     int nextLink, nextNode;
 
     sealed class Node(int id, int depth, CastleSimulation state)
@@ -40,6 +41,7 @@ sealed partial class AnalysisTree
         public readonly HashSet<Node> Parents = new();
         public Dictionary<Node, Edge> Outcomes;
         public Stats Direct, Estimate;
+        public ReplyEstimate Reply;
         public long Samples;
         public bool Prepared;
     }
@@ -117,6 +119,8 @@ sealed partial class AnalysisTree
     public AnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal, bool prepareRoot = true)
     {
         this.preset = preset;
+        this.ownGoal = ownGoal;
+        this.opponentGoal = opponentGoal;
         var goals = ownGoal == DuelGoal.Normal && opponentGoal == DuelGoal.Normal
             ? null : new CastleAnalysisGoals(ownGoal, opponentGoal, preset, simplifyActions: true,
                 combineCardRewards: true);
@@ -252,15 +256,15 @@ sealed partial class AnalysisTree
         while (parentLength > 0 && trail[parentLength].Node.Kind == "decision" &&
             trail[parentLength].Node.Edges.Count == 1)
             parentLength--;
-        var replies = options != null && node == root && node.Kind == "decision"
-            ? new ReplyAnalysis(ownSeat, options.MinimumSamples) : null;
+        bool showReplies = options != null && node == root && node.Kind == "decision";
         return new TreeView(path, path[..parentLength],
             trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
             root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
             node.Edges.Sum(edge => edge.NaturalVisits),
             node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
                 .Select(edge => new TreeAction(edge.Link, edge.Id, edge.Label, edge.Asset, edge.Visits,
-                    edge.NaturalVisits, Result(edge), edge.Closed, replies?.ForAction(edge))).ToArray(),
+                    edge.NaturalVisits, Result(edge), edge.Closed,
+                    showReplies ? DescribeReply(edge, options.MinimumSamples) : null)).ToArray(),
             node.Estimate.View("node", node.Samples), trail.Any(step => step.Edge.Closed));
     }
 
@@ -370,7 +374,7 @@ sealed partial class AnalysisTree
         return new Sample(node, trail, result);
     }
 
-    static void Commit(Sample sample)
+    void Commit(Sample sample)
     {
         sample.Leaf.Direct.Mix(sample.Result, 1);
         sample.Leaf.Samples++;
@@ -386,14 +390,14 @@ sealed partial class AnalysisTree
 
     // Chance frequencies come only from natural draws. Manual conditional samples
     // improve an outcome's estimate without changing its probability at the parent.
-    static void RefreshAncestors(Node leaf, List<Step> trail)
+    void RefreshAncestors(Node leaf, List<Step> trail)
     {
         var affected = new HashSet<Node> { leaf };
         foreach (var step in trail) affected.Add(step.Node);
         RefreshAncestors(affected);
     }
 
-    static void RefreshAncestors(HashSet<Node> affected)
+    void RefreshAncestors(HashSet<Node> affected)
     {
         var pending = new Queue<Node>(affected);
         while (pending.TryDequeue(out var node))
@@ -403,12 +407,13 @@ sealed partial class AnalysisTree
         foreach (var node in affected.OrderByDescending(node => node.Depth)) RefreshEstimate(node);
     }
 
-    static void RefreshEstimate(Node node)
+    void RefreshEstimate(Node node)
     {
         node.Estimate = node.Direct;
         foreach (var edge in node.Edges)
             if (!edge.Closed && edge.Target != null)
                 node.Estimate.Mix(edge.Target.Estimate, node.Kind == "chance" ? edge.NaturalVisits : edge.Visits);
+        node.Reply = EstimateReply(node);
     }
 
     Edge Select(Node node, TreeOptions options)
@@ -425,7 +430,10 @@ sealed partial class AnalysisTree
         if (least.Visits < options.MinimumSamples || (NextRandom() >> 11) * (1.0 / (1UL << 53)) < options.ExplorationRate)
             return least;
 
-        double Mean(Edge edge) => edge.Target.Estimate.Mean(node.Seat);
+        var goal = node.Seat == ownSeat ? ownGoal : opponentGoal;
+        double Mean(Edge edge) => goal == DuelGoal.WinRate
+            ? ReplyUtility(node.Seat, edge, options.MinimumSamples)
+            : edge.Target.Estimate.Mean(node.Seat);
         double Error(Edge edge) => edge.Target.Estimate.UtilityError(node.Seat);
         var best = candidates.MaxBy(Mean);
         // With overlapping intervals, give uncertain alternatives a larger exploration bonus.

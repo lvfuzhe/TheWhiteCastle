@@ -34,7 +34,7 @@ sealed partial class AnalysisTree
         if (tree.positions.Count != nodes.Length || links.Count != tree.nextLink)
             throw new InvalidDataException("Disconnected checkpoint entries.");
         tree.nextNode = nodes.Length;
-        foreach (var node in nodes.OrderByDescending(node => node.Depth)) RefreshEstimate(node);
+        foreach (var node in nodes.OrderByDescending(node => node.Depth)) tree.RefreshEstimate(node);
         return tree;
     }
 

@@ -332,6 +332,7 @@ function renderActions(previousSelections = []) {
     const terminalValues = terminalLabels.map((_, i) => element('strong', i === 2 ? 'margin' : '', '—'));
     const terminal = element('p', 'action-terminal',
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
+    terminal.children[3].title = '根据当前各分支的访问次数加权，包含探索和早期模拟样本';
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
     let reply;
     if (root && !chance) {
