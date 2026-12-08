@@ -348,6 +348,7 @@ function renderActions(previousSelections = []) {
 }
 
 function showTree(next) {
+  branchError();
   const samePath = currentTree?.path.join() === next.path.join();
   const sameActions = samePath && currentTree.actions.map(item => item.id + ':' + Boolean(item.closed)).join()
     === next.actions.map(item => item.id + ':' + Boolean(item.closed)).join();
@@ -396,11 +397,19 @@ function showTree(next) {
 function toggleBranch(id, closed) {
   if (dirty) return;
   return runWorkspaceRequest(async () => {
+    branchError();
     const next = await (await request('/api/tree/branch', analysisPayload({
       path: currentTree?.path ?? [], id, closed
     }))).json();
     showTree(next);
-  });
+  }, error => branchError(error.status === 404
+    ? '当前网页服务版本过旧。请重启服务并刷新页面。' : error.message));
+}
+
+function branchError(message = '') {
+  const status = byId('branch-error');
+  status.textContent = message;
+  status.hidden = !message;
 }
 
 function inspectTree(actionId, path) {
@@ -440,6 +449,7 @@ function setStatus(state) {
 function resetAnalysis() {
   currentTree = undefined;
   rootSamples = 0;
+  branchError();
   renderActions();
   byId('iterations').textContent = '0';
   byId('tree-trail').textContent = byId('tree-trail').title = '';
@@ -463,7 +473,9 @@ async function request(path, payload) {
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
-    throw new Error(problem.error || '请求失败（' + response.status + '）');
+    const error = new Error(problem.error || '请求失败（' + response.status + '）');
+    error.status = response.status;
+    throw error;
   }
   return response;
 }
@@ -481,7 +493,7 @@ function showPosition(next) {
   resetAnalysis();
 }
 
-async function runWorkspaceRequest(action) {
+async function runWorkspaceRequest(action, showError = error => notice(error.message)) {
   if (busy || searchId) return;
   busy = true;
   notice();
@@ -489,7 +501,7 @@ async function runWorkspaceRequest(action) {
   try {
     await action();
   } catch (error) {
-    notice(error.message);
+    showError(error);
   } finally {
     busy = false;
     updateControls();
