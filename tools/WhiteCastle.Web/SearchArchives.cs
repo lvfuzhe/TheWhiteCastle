@@ -14,7 +14,7 @@ sealed record SearchArchive(State State, int[] BridgeBeforePlacement, SetupReque
 sealed class SearchArchives(string directory, string presetSignature, ILogger<SearchArchives> logger)
 {
     // Bump when rules or search changes invalidate old checkpoints.
-    const int CurrentVersion = 1;
+    const int CurrentVersion = 2;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         IncludeFields = true,

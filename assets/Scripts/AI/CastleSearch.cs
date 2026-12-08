@@ -606,9 +606,10 @@ namespace WhiteCastle
         internal void FillAnalysisChoices(List<Choice> destination) => rules.FillChoices(destination);
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
-            CastleAnalysisGoals analysisGoals = null)
+            CastleAnalysisGoals analysisGoals = null, bool combineCardRewards = false)
         {
-            rules = Rules.ForSimulation(count, simplifyActions, useSeatPolicy ? preset.SimplifyForSeat : null);
+            rules = Rules.ForSimulation(count, simplifyActions, useSeatPolicy ? preset.SimplifyForSeat : null,
+                combineCardRewards);
             this.preset = preset;
             this.analysisGoals = analysisGoals;
             estimates = new CastleHeuristics(rules, preset, count);

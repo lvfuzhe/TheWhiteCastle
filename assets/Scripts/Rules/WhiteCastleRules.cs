@@ -11,6 +11,7 @@ namespace WhiteCastle
         public Player Current { get { return State.players[State.active]; } }
         internal bool SimplifyAllActions { get; }
         readonly Func<int,bool> simplifyForSeat;
+        readonly bool combineCardRewards;
         internal bool SimplifyActions => SimplifyAllActions || simplifyForSeat?.Invoke(State.active) == true;
         public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
@@ -22,9 +23,10 @@ namespace WhiteCastle
 
         public Rules(State state, bool resume = false) : this(state, resume, simplifyActions:false) { }
 
-        internal Rules(State state, bool resume, bool simplifyActions)
+        internal Rules(State state, bool resume, bool simplifyActions, bool combineCardRewards = false)
         {
             SimplifyAllActions = simplifyActions;
+            this.combineCardRewards = combineCardRewards;
             if (state?.version == WhiteCastle.State.LegacyDiceVersion)
             {
                 state = state.Copy();
@@ -37,16 +39,17 @@ namespace WhiteCastle
                 Validate(state);
                 State = state.Copy();
             }
-            if (resume && State.tasks.Count > 0) Pump();
+            if (State.tasks.Count > 0 && (resume || combineCardRewards)) Pump();
         }
         // This rules instance belongs to one search or match worker.
-        internal static Rules ForSimulation(int count, bool simplifyActions = false, Func<int,bool> simplifyForSeat = null) =>
-            new Rules(count, simplifyActions, simplifyForSeat);
-        Rules(int count, bool simplifyActions, Func<int,bool> simplifyForSeat)
+        internal static Rules ForSimulation(int count, bool simplifyActions = false, Func<int,bool> simplifyForSeat = null,
+            bool combineCardRewards = false) => new Rules(count, simplifyActions, simplifyForSeat, combineCardRewards);
+        Rules(int count, bool simplifyActions, Func<int,bool> simplifyForSeat, bool combineCardRewards)
         {
             State = WhiteCastle.State.CreateBuffer(count);
             SimplifyAllActions = simplifyActions;
             this.simplifyForSeat = simplifyForSeat;
+            this.combineCardRewards = combineCardRewards;
         }
 
         public static Rules NewGame(int count, int seed, string[] names = null, SeatControl[] controls = null)
@@ -1023,6 +1026,43 @@ namespace WhiteCastle
             if (influence > 0) Push(Catalog.Gain(Resource.Influence, influence));
             if (sealReward != null && sealsFit) Push(sealReward);
         }
+
+        bool TryCombineCardRewards(Effect actions)
+        {
+            if (!combineCardRewards || actions.children.Count != 2) return false;
+            var rewards = actions.children.SelectMany(row => ExpandRewards(row.children[0])).ToArray();
+            int seals = 0, influence = 0, flexible = 0;
+            Span<int> fixedResources = stackalloc int[3];
+            fixedResources.Clear();
+            foreach (var reward in rewards)
+            {
+                if (reward.kind != "gain" || reward.amount < 0) return false;
+                var resource = (Resource)reward.arg;
+                if (resource <= Resource.Pearl) fixedResources[(int)resource] += reward.amount;
+                else if (resource == Resource.Seal) seals += reward.amount;
+                else if (resource == Resource.Influence) influence += reward.amount;
+                else if (resource == Resource.Any) flexible += reward.amount;
+            }
+            if (Current.Get(Resource.Seal) + seals > SealLimit) return false;
+            int start = Current.Get(Resource.Influence);
+            for (int position = start; position < Math.Min(start + influence, LastInfluenceSpace); position++)
+                if (InfluenceCrossingCost(position) > 0) return false;
+            if (flexible > 0)
+            {
+                int remaining = 0;
+                for (int resource = 0; resource < fixedResources.Length; resource++)
+                {
+                    int room = ResourceLimit((Resource)resource) - Current.resources[resource] - fixedResources[resource];
+                    if (room < 0) return false;
+                    remaining += room;
+                }
+                if (remaining < flexible) return false;
+            }
+            State.tasks.RemoveAt(0);
+            SettleRewardGroup(Catalog.All(rewards));
+            return true;
+        }
+
         void Pump(bool stopAtChance = false)
         {
             // Fixed rewards settle immediately. Pause for resource choices, seal overflow, or a paid crossing.
@@ -1050,6 +1090,9 @@ namespace WhiteCastle
                         Gain(Resource.Influence,1);task.amount--;
                         if(task.amount>0) continue;
                         break;
+                    case "card-actions":
+                        if (TryCombineCardRewards(task)) continue;
+                        return;
                     case "order":
                         // Older saves may still have fixed rewards waiting in an order menu.
                         if (!task.children.Any(child => child.kind == "all" || child.kind == "lantern" ||

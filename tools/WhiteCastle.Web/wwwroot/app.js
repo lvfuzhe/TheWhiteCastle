@@ -406,14 +406,14 @@ function toggleBranch(id, closed) {
 function inspectTree(actionId, path) {
   if (dirty) return;
   return runWorkspaceRequest(async () => {
-    const inspect = async path => (await (await request('/api/tree', analysisPayload({ path }))).json());
+    const inspect = async (path, fold = false) => (await (await request('/api/tree', analysisPayload({ path, fold }))).json());
     if (actionId != null) {
       const node = currentTree ?? await inspect([]);
       const link = node.actions.find(action => action.id === actionId)?.link;
       if (link == null) throw new Error('搜索路径已更新，请重试。');
       path = [...node.path, link];
     }
-    showTree(await inspect(path));
+    showTree(await inspect(path, actionId != null));
   });
 }
 
@@ -637,7 +637,7 @@ for (const selector of [ownStrategy, opponentStrategy]) {
   });
 }
 byId('tree-root').addEventListener('click', () => inspectTree(null, []));
-byId('tree-up').addEventListener('click', () => inspectTree(null, currentTree.path.slice(0, -1)));
+byId('tree-up').addEventListener('click', () => inspectTree(null, currentTree.parentPath));
 byId('start').addEventListener('click', () => runAnalysis('search', { path: [] }));
 byId('focus-search').addEventListener('click', () => runAnalysis('search', { path: currentTree.path }));
 byId('comparison').addEventListener('submit', event => {

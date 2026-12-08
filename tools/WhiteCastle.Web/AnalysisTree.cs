@@ -3,12 +3,13 @@ using System.Diagnostics;
 namespace WhiteCastle.Web;
 
 sealed record TreeOptions(int MinimumSamples = 16, double ExplorationRate = .1);
-sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null);
+sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null,
+    bool Fold = false);
 sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
     string OpponentStrategy = null, string OwnStrategy = null);
 sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
     TerminalResult Result, bool Closed = false);
-sealed record TreeView(int[] Path, string[] Breadcrumbs, int Seat, string Kind, int Hand,
+sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
     long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
     TerminalResult Result, bool PathClosed);
 
@@ -116,12 +117,14 @@ sealed partial class AnalysisTree
     {
         this.preset = preset;
         var goals = ownGoal == DuelGoal.Normal && opponentGoal == DuelGoal.Normal
-            ? null : new CastleAnalysisGoals(ownGoal, opponentGoal, preset, simplifyActions: true);
-        rootState = new CastleSimulation(2, preset, simplifyActions: true);
+            ? null : new CastleAnalysisGoals(ownGoal, opponentGoal, preset, simplifyActions: true,
+                combineCardRewards: true);
+        rootState = new CastleSimulation(2, preset, simplifyActions: true, combineCardRewards: true);
         rootState.State.CopyFrom(state, includeHidden: false);
         rootState.ForgetHiddenOrder();
         goals?.Capture(rootState);
-        simulation = new CastleSimulation(2, preset, simplifyActions: true, analysisGoals: goals);
+        simulation = new CastleSimulation(2, preset, simplifyActions: true, analysisGoals: goals,
+            combineCardRewards: true);
         simulation.CopyFrom(rootState);
         ownSeat = simulation.PlayerToMove;
         root = FindNode(0);
@@ -150,7 +153,7 @@ sealed partial class AnalysisTree
             var move = new CastleMove(choice);
             node.Edges.Add(new Edge(++nextLink, choice.id, choice.label, choice.asset, move)
             {
-                Priority = simulation.MoveValue(move)
+                Priority = choices.Count > 1 ? simulation.MoveValue(move) : 0
             });
         }
     }
@@ -183,11 +186,35 @@ sealed partial class AnalysisTree
         return node;
     }
 
-    public TreeView View(int[] path)
+    public TreeView View(int[] path, bool fold = false)
     {
         var trail = new List<Step>();
         var node = Replay(path, trail);
+        if (fold) node = FollowForced(node, trail, onlyLegal: true);
         return Describe(node, trail);
+    }
+
+    Node FollowForced(Node node, List<Step> trail, CancellationToken cancellation = default, bool onlyLegal = false)
+    {
+        while (node.Kind == "decision")
+        {
+            cancellation.ThrowIfCancellationRequested();
+            Prepare(node);
+            var edge = node.Edges.Count == 1 ? node.Edges[0] : null;
+            if (edge == null && !onlyLegal)
+            {
+                foreach (var candidate in node.Edges)
+                {
+                    if (candidate.Closed) continue;
+                    if (edge != null) return node;
+                    edge = candidate;
+                }
+            }
+            if (edge == null) return node;
+            trail.Add(new Step(node, edge));
+            node = Follow(node, edge);
+        }
+        return node;
     }
 
     public TreeView SetBranchClosed(int[] path, string id, bool closed)
@@ -219,7 +246,12 @@ sealed partial class AnalysisTree
 
     TreeView Describe(Node node, List<Step> trail)
     {
-        return new TreeView(trail.Select(step => step.Edge.Link).ToArray(),
+        var path = trail.Select(step => step.Edge.Link).ToArray();
+        int parentLength = Math.Max(0, path.Length - 1);
+        while (parentLength > 0 && trail[parentLength].Node.Kind == "decision" &&
+            trail[parentLength].Node.Edges.Count == 1)
+            parentLength--;
+        return new TreeView(path, path[..parentLength],
             trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
             root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
             node.Edges.Sum(edge => edge.NaturalVisits),
@@ -295,7 +327,8 @@ sealed partial class AnalysisTree
             while (node.Kind != "terminal")
             {
                 cancellation.ThrowIfCancellationRequested();
-                Prepare(node);
+                node = FollowForced(node, trail, cancellation);
+                if (node.Kind == "terminal") break;
                 if (node.Kind == "chance")
                 {
                     var edge = SampleChance(node, ChanceSeed(seed));
@@ -314,13 +347,14 @@ sealed partial class AnalysisTree
             }
         }
 
+        node = FollowForced(node, trail, cancellation);
         // Expose an immediate public event even when the decision stopped at a rollout leaf.
         while (node.Kind == "chance")
         {
             cancellation.ThrowIfCancellationRequested();
             var edge = SampleChance(node, ChanceSeed(rolloutSeed));
             trail.Add(new Step(node, edge, Natural: true));
-            node = edge.Target;
+            node = FollowForced(edge.Target, trail, cancellation);
         }
         Rollout(node.Depth, rolloutSeed, cancellation);
         simulation.Score(ownSeat, score);
