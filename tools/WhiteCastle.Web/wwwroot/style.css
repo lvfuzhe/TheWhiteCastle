@@ -180,6 +180,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
   gap: 4px 9px; padding: 8px 6px; border-top: 1px solid #464c42;
 }
+.action[data-closed="true"] { opacity: .62; }
+.action[data-closed="true"] meter { opacity: .55; }
 .action-description { display: flex; align-items: start; gap: 6px; font-size: .83rem; cursor: pointer; }
 .action-description > span { color: inherit; font-size: inherit; overflow-wrap: anywhere; }
 .action-description input { flex-shrink: 0; margin: 3px 0 0; accent-color: var(--gold); }
@@ -199,6 +201,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .action-terminal .margin { color: var(--gold); }
 .execute { justify-self: end; min-height: 0; background: transparent; border-color: #5a6152; color: #f7f2e6; padding: 2px 7px; font-size: .75rem; }
 .execute:hover:enabled { background: #434b3f; }
+.branch-toggle { color: #e4c98d; }
+.action[data-closed="true"] .branch-toggle { color: #b8d2ae; }
 .empty { color: #d4d3c3; font-size: .85rem; padding: 15px 5px; }
 
 @media (max-width: 1080px) {

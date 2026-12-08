@@ -4,7 +4,8 @@ sealed partial class AnalysisTree
 {
     internal sealed record Checkpoint(ulong RandomState, ulong TrialSalt, NodeCheckpoint[] Nodes);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
-    internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits, double Priority, int ChanceSeed);
+    internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
+        double Priority, int ChanceSeed, bool Closed = false);
 
     internal Checkpoint CaptureCheckpoint()
     {
@@ -12,7 +13,7 @@ sealed partial class AnalysisTree
         foreach (var node in positions.Values)
             nodes[node.Id - 1] = new NodeCheckpoint(node.Prepared, node.Samples, node.Direct,
                 node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
-                    edge.NaturalVisits, edge.Priority, edge.ChanceSeed)).ToArray());
+                    edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed)).ToArray());
         return new Checkpoint(randomState, trialSalt, nodes);
     }
 
@@ -84,7 +85,7 @@ sealed partial class AnalysisTree
             if (entry == null || entry.Link < 1 || !links.Add(entry.Link) ||
                 entry.Visits < 0 || entry.Visits > remaining ||
                 entry.NaturalVisits < 0 || entry.NaturalVisits > entry.Visits || !double.IsFinite(entry.Priority) ||
-                (chance ? entry.Target == 0 : entry.NaturalVisits != 0) ||
+                (chance ? entry.Target == 0 || entry.Closed : entry.NaturalVisits != 0) ||
                 (entry.Target == 0 && entry.Visits != 0))
                 throw new InvalidDataException("Invalid checkpoint link.");
             remaining -= entry.Visits;
@@ -107,6 +108,7 @@ sealed partial class AnalysisTree
             edge.Visits = entry.Visits;
             edge.NaturalVisits = entry.NaturalVisits;
             edge.Priority = entry.Priority;
+            if (entry.Closed) SetClosed(node, edge, true);
             edge.Open = entry.Visits != 0;
             if (entry.Target != 0)
             {
@@ -118,6 +120,8 @@ sealed partial class AnalysisTree
         }
         if (remaining < 0 || node.Direct.Weight != remaining || node.Direct.SampleWeightSquared != remaining)
             throw new InvalidDataException("Inconsistent checkpoint samples.");
+        if (node.Kind == "decision" && node.Prepared && node.Edges.All(edge => edge.Closed))
+            throw new InvalidDataException("Missing enabled decision branch.");
         return node;
     }
 }

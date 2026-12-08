@@ -4,10 +4,13 @@ namespace WhiteCastle.Web;
 
 sealed record TreeOptions(int MinimumSamples = 16, double ExplorationRate = .1);
 sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null);
+sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
+    string OpponentStrategy = null, string OwnStrategy = null);
 sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
-    TerminalResult Result);
+    TerminalResult Result, bool Closed = false);
 sealed record TreeView(int[] Path, string[] Breadcrumbs, int Seat, string Kind, int Hand,
-    long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions, TerminalResult Result);
+    long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
+    TerminalResult Result, bool PathClosed);
 
 // The web analysis owns a persistent public-state tree. The game AI keeps its existing search.
 sealed partial class AnalysisTree
@@ -16,6 +19,7 @@ sealed partial class AnalysisTree
     readonly AiPreset preset;
     readonly CastlePositionKeys positionKeys = new();
     readonly Dictionary<(int Depth, CastlePosition Position), Node> positions = new();
+    readonly Dictionary<int, int> closedBranchesByDepth = new();
     readonly List<Choice> choices = new();
     readonly CastleMove[] moves = new CastleMove[512];
     ulong randomState = (ulong)Random.Shared.NextInt64();
@@ -47,7 +51,7 @@ sealed partial class AnalysisTree
         public int ChanceSeed;
         public long Visits, NaturalVisits;
         public double Priority;
-        public bool Open;
+        public bool Open, Closed;
     }
 
     readonly record struct Step(Node Node, Edge Edge, bool Natural = false);
@@ -186,14 +190,43 @@ sealed partial class AnalysisTree
         return Describe(node, trail);
     }
 
+    public TreeView SetBranchClosed(int[] path, string id, bool closed)
+    {
+        var trail = new List<Step>();
+        var node = Replay(path, trail);
+        if (node.Kind != "decision")
+            throw new InvalidOperationException("只有决策节点可以关闭动作分支。");
+        var edge = node.Edges.Find(candidate => candidate.Id == id);
+        if (edge == null)
+            throw new InvalidOperationException("找不到要修改的动作分支。");
+        if (edge.Closed != closed)
+        {
+            if (closed && node.Edges.All(candidate => candidate.Closed || candidate == edge))
+                throw new InvalidOperationException("至少保留一个开启的动作分支。");
+            SetClosed(node, edge, closed);
+            RefreshAncestors(new HashSet<Node> { node });
+        }
+        return Describe(node, trail);
+    }
+
+    void SetClosed(Node node, Edge edge, bool closed)
+    {
+        edge.Closed = closed;
+        int count = closedBranchesByDepth.GetValueOrDefault(node.Depth) + (closed ? 1 : -1);
+        if (count == 0) closedBranchesByDepth.Remove(node.Depth);
+        else closedBranchesByDepth[node.Depth] = count;
+    }
+
     TreeView Describe(Node node, List<Step> trail)
     {
         return new TreeView(trail.Select(step => step.Edge.Link).ToArray(),
             trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
-            root.Samples, node.Samples, node.Edges.Sum(edge => edge.Visits), node.Edges.Sum(edge => edge.NaturalVisits),
+            root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
+            node.Edges.Sum(edge => edge.NaturalVisits),
             node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
                 .Select(edge => new TreeAction(edge.Link, edge.Id, edge.Label, edge.Asset, edge.Visits,
-                edge.NaturalVisits, Result(edge))).ToArray(), node.Estimate.View("node", node.Samples));
+                    edge.NaturalVisits, Result(edge), edge.Closed)).ToArray(),
+            node.Estimate.View("node", node.Samples), trail.Any(step => step.Edge.Closed));
     }
 
     static TerminalResult Result(Edge edge) => edge.Target == null
@@ -289,7 +322,7 @@ sealed partial class AnalysisTree
             trail.Add(new Step(node, edge, Natural: true));
             node = edge.Target;
         }
-        Rollout(rolloutSeed, cancellation);
+        Rollout(node.Depth, rolloutSeed, cancellation);
         simulation.Score(ownSeat, score);
         int own = score.total;
         simulation.Score(1 - ownSeat, score);
@@ -320,6 +353,11 @@ sealed partial class AnalysisTree
     {
         var affected = new HashSet<Node> { leaf };
         foreach (var step in trail) affected.Add(step.Node);
+        RefreshAncestors(affected);
+    }
+
+    static void RefreshAncestors(HashSet<Node> affected)
+    {
         var pending = new Queue<Node>(affected);
         while (pending.TryDequeue(out var node))
             foreach (var parent in node.Parents)
@@ -332,17 +370,17 @@ sealed partial class AnalysisTree
     {
         node.Estimate = node.Direct;
         foreach (var edge in node.Edges)
-            if (edge.Target != null)
+            if (!edge.Closed && edge.Target != null)
                 node.Estimate.Mix(edge.Target.Estimate, node.Kind == "chance" ? edge.NaturalVisits : edge.Visits);
     }
 
     Edge Select(Node node, TreeOptions options)
     {
         int width = Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
-        var candidates = node.Edges.Where(edge => edge.Open).ToList();
+        var candidates = node.Edges.Where(edge => !edge.Closed && edge.Open).ToList();
         if (candidates.Count < width)
         {
-            var unopened = node.Edges.Where(edge => !edge.Open).OrderByDescending(edge => edge.Priority)
+            var unopened = node.Edges.Where(edge => !edge.Closed && !edge.Open).OrderByDescending(edge => edge.Priority)
                 .Take(width - candidates.Count);
             candidates.AddRange(unopened);
         }
@@ -414,12 +452,32 @@ sealed partial class AnalysisTree
         return new Edge(link, "chance:" + targetId, label, asset) { ChanceSeed = seed };
     }
 
-    void Rollout(int seed, CancellationToken cancellation)
+    int ReadRolloutMoves(int depth)
+    {
+        int count = simulation.WriteMoves(moves, rollout: true);
+        if (!closedBranchesByDepth.ContainsKey(depth) ||
+            !positions.TryGetValue((depth, positionKeys.ReadPublic(simulation.State)), out var node))
+            return count;
+
+        int remaining = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var move = moves[i];
+            if (!node.Edges.Exists(edge => edge.Closed && edge.Move.Equals(move)))
+                moves[remaining++] = move;
+        }
+        if (remaining == 0)
+            foreach (var edge in node.Edges)
+                if (!edge.Closed) moves[remaining++] = edge.Move;
+        return remaining;
+    }
+
+    void Rollout(int depth, int seed, CancellationToken cancellation)
     {
         var noise = new Random(seed);
         Span<int> indices = stackalloc int[4];
         Span<double> values = stackalloc double[4];
-        while (!simulation.IsTerminal)
+        for (; !simulation.IsTerminal; depth++)
         {
             cancellation.ThrowIfCancellationRequested();
             if (simulation.IsChance)
@@ -427,7 +485,7 @@ sealed partial class AnalysisTree
                 simulation.ResolveChance(new Random(ChanceSeed(seed)));
                 continue;
             }
-            int count = simulation.WriteMoves(moves, rollout: true);
+            int count = ReadRolloutMoves(depth);
             if (count == 0) throw new InvalidOperationException("模拟局面没有合法动作。");
             bool refine = count > 1 && simulation.HasContinuation(true);
             bool noisy = noise.NextDouble() < preset.noiseProbability;

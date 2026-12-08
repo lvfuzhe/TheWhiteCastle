@@ -196,6 +196,16 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         }
     }
 
+    public TreeView SetBranchClosed(TreeBranchRequest request)
+    {
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            return GetTree(request.OwnStrategy, request.OpponentStrategy)
+                .SetBranchClosed(request.Path, request.Id, request.Closed);
+        }
+    }
+
     static TreeOptions ValidateOptions(TreeOptions options)
     {
         options ??= new TreeOptions();
@@ -211,7 +221,10 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             RequireIdle(request.Revision);
             var options = ValidateOptions(request.Options);
             var search = GetTree(request.OwnStrategy, request.OpponentStrategy);
-            if (search.View(request.Path).Kind == "terminal")
+            var view = search.View(request.Path);
+            if (view.PathClosed)
+                throw new InvalidOperationException("请先重新开启路径上的动作分支。");
+            if (view.Kind == "terminal")
                 throw new InvalidOperationException("当前节点已到终局。");
             return StartJob(request.Id, disconnected, (report, token) =>
                 search.Run(request.Path, options, null, 0, report, token));
@@ -227,11 +240,14 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             var options = ValidateOptions(request.Options);
             var search = GetTree(request.OwnStrategy, request.OpponentStrategy);
             var view = search.View(request.Path);
-            var legal = view.Actions.Select(action => action.Id).ToHashSet(StringComparer.Ordinal);
+            if (view.PathClosed)
+                throw new InvalidOperationException("请先重新开启路径上的动作分支。");
+            var open = view.Actions.Where(action => !action.Closed).Select(action => action.Id)
+                .ToHashSet(StringComparer.Ordinal);
             var actions = request.Actions;
-            if (view.Kind != "decision" || actions == null || actions.Length == 0 || actions.Length > legal.Count ||
-                actions.Distinct(StringComparer.Ordinal).Count() != actions.Length || !actions.All(legal.Contains))
-                throw new InvalidOperationException("请选择当前决策节点的合法动作，每个动作只能选一次。");
+            if (view.Kind != "decision" || actions == null || actions.Length == 0 || actions.Length > open.Count ||
+                actions.Distinct(StringComparer.Ordinal).Count() != actions.Length || !actions.All(open.Contains))
+                throw new InvalidOperationException("请选择当前决策节点已开启的动作，每个动作只能选一次。");
 
             return StartJob(request.Id, disconnected, (report, token) =>
                 search.Run(request.Path, options, actions, request.Samples, report, token));

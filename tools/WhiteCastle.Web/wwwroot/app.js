@@ -19,7 +19,7 @@ let actionRows = new Map();
 let configurations = [];
 let searchArchives = [];
 let analysisMode = 'search';
-const comparisonHelp = '均衡采样给全部合法动作追加等量样本，也可勾选动作补采样。';
+const comparisonHelp = '均衡采样给所有开启的动作追加等量样本，也可勾选动作补采样。';
 let currentTree, rootSamples = 0;
 const terminalLabels = ['己方终局均分', '对手终局均分', '平均分差', '模拟胜率', '分差标准差', '分差 95% 区间'];
 
@@ -269,11 +269,11 @@ function updateControls() {
   byId('load-search').disabled = held || !position || !searchArchiveList.value;
   const locked = held || dirty || !position;
   const depth = currentTree?.path.length ?? 0;
-  const canCompare = currentTree ? currentTree.kind === 'decision' : Boolean(position?.actions.length);
+  const canCompare = currentTree ? currentTree.kind === 'decision' && !currentTree.pathClosed : Boolean(position?.actions.length);
   byId('start').disabled = locked || !position?.actions.length;
   byId('start').textContent = rootSamples ? '继续根节点搜索' : '开始搜索';
   byId('focus-search').hidden = !depth || currentTree.kind === 'terminal';
-  byId('focus-search').disabled = locked;
+  byId('focus-search').disabled = locked || Boolean(currentTree?.pathClosed);
   byId('stop').disabled = !connected || stopping;
   ownStrategy.disabled = opponentStrategy.disabled = held || !position;
   byId('tree-root').disabled = locked || !depth;
@@ -282,17 +282,19 @@ function updateControls() {
   byId('minimum-samples').disabled = byId('exploration-rate').disabled = held;
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
   byId('compare').disabled = locked || !canCompare || ![...actionRows.values()].some(row => row.selected?.checked);
+  const openBranches = [...actionRows.values()].filter(row => !row.closed).length;
   for (const row of actionRows.values()) {
     if (row.execute) row.execute.disabled = locked;
     row.dive.disabled = locked;
-    if (row.selected) row.selected.disabled = locked;
+    if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
+    if (row.selected) row.selected.disabled = locked || !canCompare || row.closed;
   }
 }
 
 function renderActions(previousSelections = []) {
   const root = !currentTree?.path.length;
   const chance = currentTree?.kind === 'chance';
-  const entries = root ? position.actions : currentTree.actions;
+  const entries = currentTree ? currentTree.actions : position.actions;
   actionRows = new Map();
   actions.replaceChildren();
   byId('action-count').textContent = formatter.format(entries.length);
@@ -303,9 +305,10 @@ function renderActions(previousSelections = []) {
       asset = position.board.draftResources[slot] ? catalog.starting.find(item => item.id === position.board.draftResources[slot])?.asset : null;
     }
     const selected = chance ? null : element('input');
+    const closed = Boolean(action.closed);
     if (selected) {
       selected.type = 'checkbox';
-      selected.checked = previousSelections.includes(action.id);
+      selected.checked = !closed && previousSelections.includes(action.id);
       selected.setAttribute('aria-label', '补采样 ' + action.label);
       selected.addEventListener('change', updateControls);
     }
@@ -319,16 +322,22 @@ function renderActions(previousSelections = []) {
     const dive = element('button', 'button execute dive', '深入');
     dive.setAttribute('aria-label', '深入 ' + action.label);
     dive.addEventListener('click', () => inspectTree(action.id));
+    const toggleLabel = closed ? '重新开启' : '关闭';
+    const toggle = chance ? null : element('button', 'button execute branch-toggle', toggleLabel);
+    toggle?.setAttribute('aria-label', toggleLabel + '分支 ' + action.label);
+    toggle?.addEventListener('click', () => toggleBranch(action.id, !closed));
     const execute = root ? element('button', 'button execute', '执行') : null;
     execute?.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
     const terminalValues = terminalLabels.map((_, i) => element('strong', i === 2 ? 'margin' : '', '—'));
     const terminal = element('p', 'action-terminal',
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
-    const buttons = element('div', 'branch-buttons', dive, ...(execute ? [execute] : []));
+    const buttons = element('div', 'branch-buttons', ...(toggle ? [toggle] : []), dive, ...(execute ? [execute] : []));
     const card = element('div', 'action', text, buttons, element('div', 'action-number', percent, count), meter, terminal);
     card.dataset.action = action.id;
-    actionRows.set(action.id, { card, percent, count, meter, execute, dive, selected, terminalValues, visits: 0, margin: null });
+    card.dataset.closed = String(closed);
+    actionRows.set(action.id, { card, percent, count, meter, execute, dive, toggle, selected, terminalValues,
+      visits: 0, margin: null, closed });
     actions.append(card);
   }
   if (!actionRows.size) {
@@ -340,7 +349,8 @@ function renderActions(previousSelections = []) {
 
 function showTree(next) {
   const samePath = currentTree?.path.join() === next.path.join();
-  const sameActions = samePath && currentTree.actions.map(item => item.id).join() === next.actions.map(item => item.id).join();
+  const sameActions = samePath && currentTree.actions.map(item => item.id + ':' + Boolean(item.closed)).join()
+    === next.actions.map(item => item.id + ':' + Boolean(item.closed)).join();
   const checked = samePath ? [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id) : [];
   currentTree = next;
   rootSamples = next.rootSamples;
@@ -356,18 +366,19 @@ function showTree(next) {
     : chance ? '随机节点，' + formatter.format(next.naturalVisits) + ' 次自然抽样'
     : next.path.length ? (next.hand ? '第 ' + next.hand + ' 手' : '开局选牌') + ' · ' + seatNames[next.seat] + '行动' : '当前局面';
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
-    + (next.result.own === null ? '' : ' · 己方 ' + next.result.own.toFixed(1) + ' / 对手 ' + next.result.opponent.toFixed(1));
-  byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点的分支访问次数计算';
+    + (next.result.own === null ? '' : ' · 己方 ' + next.result.own.toFixed(1) + ' / 对手 ' + next.result.opponent.toFixed(1))
+    + (next.pathClosed ? ' · 路径经过已关闭分支' : '');
+  byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
   const byAction = new Map(next.actions.map(action => [action.id, action]));
   const total = chance ? next.naturalVisits : next.outgoingVisits;
   for (const [id, row] of actionRows) {
     const action = byAction.get(id);
     const visits = action?.visits ?? 0;
-    const ratio = total ? (chance ? action?.naturalVisits ?? 0 : visits) / total : 0;
+    const ratio = total && !row.closed ? (chance ? action?.naturalVisits ?? 0 : visits) / total : 0;
     const result = action?.result;
     row.visits = chance ? action?.naturalVisits ?? 0 : visits;
     row.margin = result?.margin ?? null;
-    row.percent.textContent = total ? (ratio * 100).toFixed(1) + '%' : '—';
+    row.percent.textContent = row.closed ? '已关闭' : total ? (ratio * 100).toFixed(1) + '%' : '—';
     row.count.textContent = formatter.format(visits) + ' 次访问 / ' + formatter.format(result?.samples ?? 0) + ' 样本';
     row.meter.value = ratio;
     const values = result?.samples ? [
@@ -380,6 +391,16 @@ function showTree(next) {
   }
   orderRows();
   updateControls();
+}
+
+function toggleBranch(id, closed) {
+  if (dirty) return;
+  return runWorkspaceRequest(async () => {
+    const next = await (await request('/api/tree/branch', analysisPayload({
+      path: currentTree?.path ?? [], id, closed
+    }))).json();
+    showTree(next);
+  });
 }
 
 function inspectTree(actionId, path) {
@@ -423,7 +444,7 @@ function resetAnalysis() {
   byId('iterations').textContent = '0';
   byId('tree-trail').textContent = byId('tree-trail').title = '';
   byId('tree-info').textContent = '点击动作旁的「深入」浏览后续节点。';
-  byId('visit-label').textContent = '访问占比按本节点的分支访问次数计算';
+  byId('visit-label').textContent = '访问占比按本节点开启的分支计算';
   byId('comparison-progress').textContent = comparisonHelp;
   setStatus('idle');
   updateControls();
@@ -621,10 +642,11 @@ byId('start').addEventListener('click', () => runAnalysis('search', { path: [] }
 byId('focus-search').addEventListener('click', () => runAnalysis('search', { path: currentTree.path }));
 byId('comparison').addEventListener('submit', event => {
   event.preventDefault();
-  const selected = [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id);
+  const selected = [...actionRows].filter(([, row]) => row.selected?.checked && !row.closed).map(([id]) => id);
   if (selected.length) compareActions(selected);
 });
-byId('balance').addEventListener('click', () => compareActions([...actionRows.keys()]));
+byId('balance').addEventListener('click', () => compareActions([...actionRows]
+  .filter(([, row]) => !row.closed).map(([id]) => id)));
 
 function compareActions(actions) {
   if (!byId('samples').reportValidity()) return;
@@ -718,6 +740,7 @@ try {
   const [catalogResponse, positionResponse] = await Promise.all([request('/api/catalog'), request('/api/position')]);
   catalog = await catalogResponse.json();
   showPosition(await positionResponse.json());
+  showTree(await (await request('/api/tree', analysisPayload({ path: [] }))).json());
   configurations = await (await request('/api/configurations')).json();
   showConfigurations();
   const archivesResponse = await fetch('/api/search/archives');

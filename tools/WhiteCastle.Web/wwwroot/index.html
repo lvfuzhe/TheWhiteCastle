@@ -130,7 +130,7 @@
             <button class="button secondary" id="balance" type="button" disabled>均衡采样</button>
             <button class="button secondary" id="compare" disabled>补采样</button>
           </form>
-          <p class="comparison-progress" id="comparison-progress">均衡采样给全部合法动作追加等量样本，也可勾选动作补采样。</p>
+          <p class="comparison-progress" id="comparison-progress">均衡采样给所有开启的动作追加等量样本，也可勾选动作补采样。</p>
         </div>
         <nav class="tree-navigation" aria-label="搜索树路径">
           <div class="tree-path">
@@ -141,7 +141,7 @@
           <p id="tree-info">点击动作旁的「深入」浏览后续节点。</p>
         </nav>
         <div class="actions-head">
-          <p id="visit-label">访问占比按本节点的分支访问次数计算</p>
+          <p id="visit-label">访问占比按本节点开启的分支计算</p>
           <label class="sort-label">排序<select id="sort">
             <option value="rules">规则顺序</option>
             <option value="visits">访问占比</option>
