@@ -1,0 +1,361 @@
+{
+  "version": 1,
+  "info": {
+    "id": "ac8efa6a-44b5-4bc4-91ed-4c13f293c408",
+    "name": "mountain",
+    "savedAt": "2026-12-08T04:47:26.755342+00:00",
+    "hand": 0
+  },
+  "state": {
+    "version": 6,
+    "random": 4000578235,
+    "upcomingDice": [
+      1,
+      5,
+      4,
+      3,
+      3,
+      3,
+      4,
+      5,
+      1,
+      2,
+      6,
+      4,
+      4,
+      5,
+      5,
+      2,
+      5,
+      2
+    ],
+    "phase": 0,
+    "round": 1,
+    "turn": 0,
+    "active": 0,
+    "draftIndex": 0,
+    "stamp": 2,
+    "nextDie": 9,
+    "domainBonusMask": 0,
+    "placed": false,
+    "players": [
+      {
+        "name": "\u73A9\u5BB6 1",
+        "control": 0,
+        "resources": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "courtiers": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "gardeners": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "warriors": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "actionCard": 0,
+        "startingResource": 0,
+        "lantern": [],
+        "lanternCards": [],
+        "influenceStamp": 1
+      },
+      {
+        "name": "\u73A9\u5BB6 2",
+        "control": 0,
+        "resources": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "courtiers": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "gardeners": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "warriors": [
+          -1,
+          -1,
+          -1,
+          -1,
+          -1
+        ],
+        "actionCard": 0,
+        "startingResource": 0,
+        "lantern": [],
+        "lanternCards": [],
+        "influenceStamp": 2
+      }
+    ],
+    "order": [
+      1,
+      0
+    ],
+    "bridge": [
+      {
+        "id": 0,
+        "color": 0,
+        "value": 1
+      },
+      {
+        "id": 1,
+        "color": 0,
+        "value": 3
+      },
+      {
+        "id": 2,
+        "color": 0,
+        "value": 5
+      },
+      {
+        "id": 3,
+        "color": 1,
+        "value": 1
+      },
+      {
+        "id": 4,
+        "color": 1,
+        "value": 5
+      },
+      {
+        "id": 5,
+        "color": 1,
+        "value": 6
+      },
+      {
+        "id": 6,
+        "color": 2,
+        "value": 1
+      },
+      {
+        "id": 7,
+        "color": 2,
+        "value": 3
+      },
+      {
+        "id": 8,
+        "color": 2,
+        "value": 4
+      }
+    ],
+    "rightBridgeMask": 0,
+    "spaces": [
+      {
+        "id": 0,
+        "value": 3,
+        "owner": -1,
+        "name": "\u4E00\u5C42\u623F\u95F4 1",
+        "dice": []
+      },
+      {
+        "id": 1,
+        "value": 3,
+        "owner": -1,
+        "name": "\u4E00\u5C42\u623F\u95F4 2",
+        "dice": []
+      },
+      {
+        "id": 2,
+        "value": 3,
+        "owner": -1,
+        "name": "\u4E00\u5C42\u623F\u95F4 3",
+        "dice": []
+      },
+      {
+        "id": 3,
+        "value": 4,
+        "owner": -1,
+        "name": "\u4E8C\u5C42\u623F\u95F4 1",
+        "dice": []
+      },
+      {
+        "id": 4,
+        "value": 4,
+        "owner": -1,
+        "name": "\u4E8C\u5C42\u623F\u95F4 2",
+        "dice": []
+      },
+      {
+        "id": 5,
+        "value": 5,
+        "owner": -1,
+        "name": "\u57CE\u5916 \u00B7 \u56ED\u4E01 / \u5BB6\u81E3",
+        "dice": []
+      },
+      {
+        "id": 6,
+        "value": 5,
+        "owner": -1,
+        "name": "\u57CE\u5916 \u00B7 \u5BB6\u81E3 / \u6B66\u58EB",
+        "dice": []
+      },
+      {
+        "id": 7,
+        "value": 1,
+        "owner": -1,
+        "name": "\u6C34\u4E95",
+        "dice": []
+      },
+      {
+        "id": 8,
+        "value": 6,
+        "owner": 0,
+        "name": "\u73A9\u5BB6 1 \u00B7 \u7EA2\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 9,
+        "value": 6,
+        "owner": 0,
+        "name": "\u73A9\u5BB6 1 \u00B7 \u9ED1\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 10,
+        "value": 6,
+        "owner": 0,
+        "name": "\u73A9\u5BB6 1 \u00B7 \u767D\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 11,
+        "value": 6,
+        "owner": 1,
+        "name": "\u73A9\u5BB6 2 \u00B7 \u7EA2\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 12,
+        "value": 6,
+        "owner": 1,
+        "name": "\u73A9\u5BB6 2 \u00B7 \u9ED1\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 13,
+        "value": 6,
+        "owner": 1,
+        "name": "\u73A9\u5BB6 2 \u00B7 \u767D\u8272\u9886\u5730",
+        "dice": []
+      }
+    ],
+    "stewardDeck": [
+      110,
+      102,
+      113,
+      104,
+      105,
+      115
+    ],
+    "diplomatDeck": [
+      202,
+      210,
+      206,
+      208,
+      211,
+      204,
+      205
+    ],
+    "rooms": [
+      107,
+      109,
+      112,
+      203,
+      207
+    ],
+    "roomColors": [
+      2,
+      0,
+      1,
+      1,
+      1,
+      2,
+      0,
+      0,
+      2,
+      1,
+      0,
+      0,
+      2
+    ],
+    "well": [
+      1,
+      0
+    ],
+    "gardens": [
+      4,
+      9,
+      5,
+      6,
+      3,
+      10
+    ],
+    "yards": [
+      14,
+      0,
+      4,
+      9
+    ],
+    "daimyo": 1,
+    "favorOwners": [
+      -1,
+      -1,
+      -1
+    ],
+    "favorPieces": [
+      -1,
+      -1,
+      -1
+    ],
+    "daimyoArrivals": [],
+    "draftResources": [
+      6,
+      5,
+      7
+    ],
+    "draftActions": [
+      302,
+      303,
+      301
+    ],
+    "tasks": [],
+    "roundGardeners": [],
+    "last": ""
+  },
+  "bridgeBeforePlacement": null,
+  "setup": {
+    "seed": 42,
+    "hand": 0
+  }
+}
