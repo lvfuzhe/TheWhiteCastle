@@ -4,11 +4,12 @@ namespace WhiteCastle.Web;
 
 sealed record TreeOptions(int MinimumSamples = 16, double ExplorationRate = .1);
 sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null,
-    bool Fold = false);
+    bool Fold = false, TreeOptions Options = null);
 sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
-    string OpponentStrategy = null, string OwnStrategy = null);
+    string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null);
 sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
-    TerminalResult Result, bool Closed = false);
+    TerminalResult Result, bool Closed = false, BestReply Reply = null);
+sealed record BestReply(double? WinRate, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome);
 sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
     long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
     TerminalResult Result, bool PathClosed);
@@ -186,12 +187,12 @@ sealed partial class AnalysisTree
         return node;
     }
 
-    public TreeView View(int[] path, bool fold = false)
+    public TreeView View(int[] path, bool fold = false, TreeOptions options = null)
     {
         var trail = new List<Step>();
         var node = Replay(path, trail);
         if (fold) node = FollowForced(node, trail, onlyLegal: true);
-        return Describe(node, trail);
+        return Describe(node, trail, options);
     }
 
     Node FollowForced(Node node, List<Step> trail, CancellationToken cancellation = default, bool onlyLegal = false)
@@ -217,7 +218,7 @@ sealed partial class AnalysisTree
         return node;
     }
 
-    public TreeView SetBranchClosed(int[] path, string id, bool closed)
+    public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options)
     {
         var trail = new List<Step>();
         var node = Replay(path, trail);
@@ -233,7 +234,7 @@ sealed partial class AnalysisTree
             SetClosed(node, edge, closed);
             RefreshAncestors(new HashSet<Node> { node });
         }
-        return Describe(node, trail);
+        return Describe(node, trail, options);
     }
 
     void SetClosed(Node node, Edge edge, bool closed)
@@ -244,20 +245,22 @@ sealed partial class AnalysisTree
         else closedBranchesByDepth[node.Depth] = count;
     }
 
-    TreeView Describe(Node node, List<Step> trail)
+    TreeView Describe(Node node, List<Step> trail, TreeOptions options)
     {
         var path = trail.Select(step => step.Edge.Link).ToArray();
         int parentLength = Math.Max(0, path.Length - 1);
         while (parentLength > 0 && trail[parentLength].Node.Kind == "decision" &&
             trail[parentLength].Node.Edges.Count == 1)
             parentLength--;
+        var replies = options != null && node == root && node.Kind == "decision"
+            ? new ReplyAnalysis(ownSeat, options.MinimumSamples) : null;
         return new TreeView(path, path[..parentLength],
             trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
             root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
             node.Edges.Sum(edge => edge.NaturalVisits),
             node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
                 .Select(edge => new TreeAction(edge.Link, edge.Id, edge.Label, edge.Asset, edge.Visits,
-                    edge.NaturalVisits, Result(edge), edge.Closed)).ToArray(),
+                    edge.NaturalVisits, Result(edge), edge.Closed, replies?.ForAction(edge))).ToArray(),
             node.Estimate.View("node", node.Samples), trail.Any(step => step.Edge.Closed));
     }
 
@@ -265,9 +268,9 @@ sealed partial class AnalysisTree
         ? new(edge.Id, 0, null, null, null, null, null)
         : edge.Target.Estimate.View(edge.Id, edge.Target.Samples);
 
-    AnalysisFrame Frame(int[] path, long completed, long? target)
+    AnalysisFrame Frame(int[] path, TreeOptions options, long completed, long? target)
     {
-        var view = View(path);
+        var view = View(path, options: options);
         return new AnalysisFrame(Iterations: root.Samples,
             Actions: root.Edges.Select(edge => new SearchVisit(edge.Id, edge.Visits)).ToArray(),
             Comparison: root.Edges.Select(Result).ToArray(), Tree: view, Completed: completed, Target: target);
@@ -304,12 +307,12 @@ sealed partial class AnalysisTree
                     completed += selected.Length;
                 }
                 if (Stopwatch.GetTimestamp() < nextReport) continue;
-                report(Frame(path, completed, target));
+                report(Frame(path, options, completed, target));
                 nextReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
                 if (focus.Kind == "terminal") break;
             }
         }
-        finally { report(Frame(path, completed, target)); }
+        finally { report(Frame(path, options, completed, target)); }
     }
 
     Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation)

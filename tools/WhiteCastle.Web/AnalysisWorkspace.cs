@@ -144,7 +144,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 var opponentGoal = ParseGoal(settings.OpponentStrategy);
                 var restored = PositionEditor.Open(saved.State);
                 var restoredTree = AnalysisTree.Restore(restored.State, preset, ownGoal, opponentGoal, saved.Checkpoint);
-                var view = restoredTree.View(saved.Path);
+                var view = restoredTree.View(saved.Path, options: settings.Options);
                 var position = PositionEditor.View(restored, revision + 1, saved.BridgeBeforePlacement);
                 rules = restored;
                 bridgeBeforePlacement = saved.BridgeBeforePlacement;
@@ -192,7 +192,8 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         lock (gate)
         {
             RequireIdle(request.Revision);
-            return GetTree(request.OwnStrategy, request.OpponentStrategy).View(request.Path, request.Fold);
+            return GetTree(request.OwnStrategy, request.OpponentStrategy).View(request.Path, request.Fold,
+                ValidateOptions(request.Options));
         }
     }
 
@@ -202,7 +203,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         {
             RequireIdle(request.Revision);
             return GetTree(request.OwnStrategy, request.OpponentStrategy)
-                .SetBranchClosed(request.Path, request.Id, request.Closed);
+                .SetBranchClosed(request.Path, request.Id, request.Closed, ValidateOptions(request.Options));
         }
     }
 

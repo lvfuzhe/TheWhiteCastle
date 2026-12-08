@@ -286,6 +286,7 @@ function updateControls() {
   for (const row of actionRows.values()) {
     if (row.execute) row.execute.disabled = locked;
     row.dive.disabled = locked;
+    if (row.reply) row.reply.pathButton.disabled = locked;
     if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
     if (row.selected) row.selected.disabled = locked || !canCompare || row.closed;
   }
@@ -332,12 +333,25 @@ function renderActions(previousSelections = []) {
     const terminal = element('p', 'action-terminal',
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
+    let reply;
+    if (root && !chance) {
+      const value = element('strong');
+      const status = element('span', 'reply-status');
+      const pathButton = element('button', 'button execute reply-path');
+      const panel = element('div', 'action-reply',
+        element('p', '', '最佳应手下的估计胜率 ', value, status), pathButton);
+      panel.hidden = true;
+      pathButton.type = 'button';
+      pathButton.addEventListener('click', () => inspectTree(null, reply.path));
+      reply = { panel, value, status, pathButton };
+    }
     const buttons = element('div', 'branch-buttons', ...(toggle ? [toggle] : []), dive, ...(execute ? [execute] : []));
     const card = element('div', 'action', text, buttons, element('div', 'action-number', percent, count), meter, terminal);
+    if (reply) card.append(reply.panel);
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
     actionRows.set(action.id, { card, percent, count, meter, execute, dive, toggle, selected, terminalValues,
-      visits: 0, margin: null, closed });
+      visits: 0, margin: null, closed, reply });
     actions.append(card);
   }
   if (!actionRows.size) {
@@ -389,9 +403,24 @@ function showTree(next) {
         + ' 至 ' + (result.margin + result.marginConfidence).toFixed(1)
     ] : [];
     row.terminalValues.forEach((value, i) => { value.textContent = values[i] ?? '—'; });
+    if (row.reply) showReply(row.reply, action?.reply);
   }
   orderRows();
   updateControls();
+}
+
+function showReply(row, reply) {
+  row.panel.hidden = !reply;
+  if (!reply) return;
+  row.value.textContent = reply.winRate == null ? '—' : (reply.winRate * 100).toFixed(1) + '%';
+  row.status.textContent = reply.pending ? '待验证' : '';
+  row.path = reply.path;
+  row.pathButton.hidden = reply.path.length === 0;
+  const label = reply.sampledOutcome ? '随机结果示例'
+    : reply.winRate == null ? '待验证路径' : reply.opponentMove ? '应手路径' : '终局路径';
+  const path = reply.opponentMove || reply.moves.at(-1);
+  row.pathButton.textContent = path ? label + ' · ' + path : '';
+  row.pathButton.title = reply.moves.join(' › ');
 }
 
 function toggleBranch(id, closed) {
@@ -399,7 +428,7 @@ function toggleBranch(id, closed) {
   return runWorkspaceRequest(async () => {
     branchError();
     const next = await (await request('/api/tree/branch', analysisPayload({
-      path: currentTree?.path ?? [], id, closed
+      path: currentTree?.path ?? [], id, closed, options: replyOptions()
     }))).json();
     showTree(next);
   }, error => branchError(error.status === 404
@@ -415,7 +444,8 @@ function branchError(message = '') {
 function inspectTree(actionId, path) {
   if (dirty) return;
   return runWorkspaceRequest(async () => {
-    const inspect = async (path, fold = false) => (await (await request('/api/tree', analysisPayload({ path, fold }))).json());
+    const inspect = async (path, fold = false) =>
+      (await request('/api/tree', analysisPayload({ path, fold, options: replyOptions() }))).json();
     if (actionId != null) {
       const node = currentTree ?? await inspect([]);
       const link = node.actions.find(action => action.id === actionId)?.link;
@@ -650,6 +680,9 @@ for (const selector of [ownStrategy, opponentStrategy]) {
 }
 byId('tree-root').addEventListener('click', () => inspectTree(null, []));
 byId('tree-up').addEventListener('click', () => inspectTree(null, currentTree.parentPath));
+byId('minimum-samples').addEventListener('change', () => {
+  if (replyOptions() && currentTree?.path.length === 0) inspectTree(null, []);
+});
 byId('start').addEventListener('click', () => runAnalysis('search', { path: [] }));
 byId('focus-search').addEventListener('click', () => runAnalysis('search', { path: currentTree.path }));
 byId('comparison').addEventListener('submit', event => {
@@ -674,6 +707,11 @@ function searchOptions() {
     minimumSamples: byId('minimum-samples').valueAsNumber,
     explorationRate: byId('exploration-rate').valueAsNumber / 100
   };
+}
+
+function replyOptions() {
+  const minimum = byId('minimum-samples');
+  return minimum.validity.valid ? { minimumSamples: minimum.valueAsNumber } : undefined;
 }
 
 function validateSearchOptions() {
@@ -752,7 +790,7 @@ try {
   const [catalogResponse, positionResponse] = await Promise.all([request('/api/catalog'), request('/api/position')]);
   catalog = await catalogResponse.json();
   showPosition(await positionResponse.json());
-  showTree(await (await request('/api/tree', analysisPayload({ path: [] }))).json());
+  showTree(await (await request('/api/tree', analysisPayload({ path: [], options: replyOptions() }))).json());
   configurations = await (await request('/api/configurations')).json();
   showConfigurations();
   const archivesResponse = await fetch('/api/search/archives');
