@@ -1,0 +1,411 @@
+{
+  "version": 1,
+  "info": {
+    "id": "8dc74752-787c-4f83-8750-4afa94c2831b",
+    "name": "beining",
+    "savedAt": "2026-12-09T05:37:46.6282435+00:00",
+    "hand": 12
+  },
+  "state": {
+    "version": 6,
+    "random": 4000578235,
+    "upcomingDice": [
+      2,
+      6,
+      4,
+      4,
+      5,
+      5,
+      2,
+      5,
+      2
+    ],
+    "phase": 1,
+    "round": 2,
+    "turn": 5,
+    "active": 1,
+    "draftIndex": 2,
+    "stamp": 11,
+    "nextDie": 18,
+    "domainBonusMask": 0,
+    "placed": false,
+    "players": [
+      {
+        "name": "\u73A9\u5BB6 1",
+        "control": 0,
+        "resources": [
+          0,
+          2,
+          1,
+          6,
+          4,
+          11,
+          5
+        ],
+        "courtiers": [
+          6,
+          5,
+          0,
+          -1,
+          -1
+        ],
+        "gardeners": [
+          3,
+          4,
+          5,
+          -1,
+          -1
+        ],
+        "warriors": [
+          1,
+          2,
+          -1,
+          -1,
+          -1
+        ],
+        "actionCard": 203,
+        "startingResource": 1,
+        "lantern": [
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 2,
+            "children": []
+          },
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 3,
+            "children": []
+          },
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 6,
+            "children": []
+          },
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 3,
+            "children": []
+          },
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 5,
+            "children": []
+          }
+        ],
+        "lanternCards": [
+          301,
+          112,
+          208
+        ],
+        "influenceStamp": 11
+      },
+      {
+        "name": "\u73A9\u5BB6 2",
+        "control": 0,
+        "resources": [
+          3,
+          3,
+          2,
+          8,
+          3,
+          3,
+          4
+        ],
+        "courtiers": [
+          4,
+          0,
+          -1,
+          -1,
+          -1
+        ],
+        "gardeners": [
+          3,
+          1,
+          4,
+          -1,
+          -1
+        ],
+        "warriors": [
+          2,
+          1,
+          -1,
+          -1,
+          -1
+        ],
+        "actionCard": 204,
+        "startingResource": 9,
+        "lantern": [
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 0,
+            "children": []
+          },
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 6,
+            "children": []
+          },
+          {
+            "kind": "gain",
+            "amount": 1,
+            "arg": 3,
+            "children": []
+          }
+        ],
+        "lanternCards": [
+          303,
+          115
+        ],
+        "influenceStamp": 10
+      }
+    ],
+    "order": [
+      0,
+      1
+    ],
+    "bridge": [
+      {
+        "id": 11,
+        "color": 0,
+        "value": 6
+      },
+      {
+        "id": 14,
+        "color": 1,
+        "value": 4
+      },
+      {
+        "id": 15,
+        "color": 2,
+        "value": 2
+      },
+      {
+        "id": 16,
+        "color": 2,
+        "value": 3
+      }
+    ],
+    "rightBridgeMask": 3,
+    "spaces": [
+      {
+        "id": 0,
+        "value": 3,
+        "owner": -1,
+        "name": "\u4E00\u5C42\u623F\u95F4 1",
+        "dice": [
+          {
+            "id": 10,
+            "color": 0,
+            "value": 6
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "value": 3,
+        "owner": -1,
+        "name": "\u4E00\u5C42\u623F\u95F4 2",
+        "dice": [
+          {
+            "id": 12,
+            "color": 1,
+            "value": 2
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "value": 3,
+        "owner": -1,
+        "name": "\u4E00\u5C42\u623F\u95F4 3",
+        "dice": [
+          {
+            "id": 9,
+            "color": 0,
+            "value": 5
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "value": 4,
+        "owner": -1,
+        "name": "\u4E8C\u5C42\u623F\u95F4 1",
+        "dice": [
+          {
+            "id": 17,
+            "color": 2,
+            "value": 4
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "value": 4,
+        "owner": -1,
+        "name": "\u4E8C\u5C42\u623F\u95F4 2",
+        "dice": [
+          {
+            "id": 13,
+            "color": 1,
+            "value": 2
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "value": 5,
+        "owner": -1,
+        "name": "\u57CE\u5916 \u00B7 \u56ED\u4E01 / \u5BB6\u81E3",
+        "dice": []
+      },
+      {
+        "id": 6,
+        "value": 5,
+        "owner": -1,
+        "name": "\u57CE\u5916 \u00B7 \u5BB6\u81E3 / \u6B66\u58EB",
+        "dice": []
+      },
+      {
+        "id": 7,
+        "value": 1,
+        "owner": -1,
+        "name": "\u6C34\u4E95",
+        "dice": []
+      },
+      {
+        "id": 8,
+        "value": 6,
+        "owner": 0,
+        "name": "\u73A9\u5BB6 1 \u00B7 \u7EA2\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 9,
+        "value": 6,
+        "owner": 0,
+        "name": "\u73A9\u5BB6 1 \u00B7 \u9ED1\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 10,
+        "value": 6,
+        "owner": 0,
+        "name": "\u73A9\u5BB6 1 \u00B7 \u767D\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 11,
+        "value": 6,
+        "owner": 1,
+        "name": "\u73A9\u5BB6 2 \u00B7 \u7EA2\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 12,
+        "value": 6,
+        "owner": 1,
+        "name": "\u73A9\u5BB6 2 \u00B7 \u9ED1\u8272\u9886\u5730",
+        "dice": []
+      },
+      {
+        "id": 13,
+        "value": 6,
+        "owner": 1,
+        "name": "\u73A9\u5BB6 2 \u00B7 \u767D\u8272\u9886\u5730",
+        "dice": []
+      }
+    ],
+    "stewardDeck": [
+      107,
+      104,
+      110,
+      109
+    ],
+    "diplomatDeck": [
+      207,
+      202,
+      210,
+      206
+    ],
+    "rooms": [
+      113,
+      105,
+      102,
+      205,
+      211
+    ],
+    "roomColors": [
+      2,
+      0,
+      0,
+      1,
+      1,
+      2,
+      0,
+      1,
+      0,
+      2,
+      1,
+      0,
+      1
+    ],
+    "well": [
+      2,
+      1
+    ],
+    "gardens": [
+      2,
+      10,
+      1,
+      9,
+      4,
+      8
+    ],
+    "yards": [
+      11,
+      7,
+      4,
+      13
+    ],
+    "daimyo": 5,
+    "favorOwners": [
+      0,
+      -1,
+      -1
+    ],
+    "favorPieces": [
+      0,
+      -1,
+      -1
+    ],
+    "daimyoArrivals": [
+      0
+    ],
+    "draftResources": [
+      0,
+      0,
+      3
+    ],
+    "draftActions": [
+      303,
+      301,
+      301
+    ],
+    "tasks": [],
+    "roundGardeners": [],
+    "last": "\u786E\u5B9A\u672C\u56DE\u5408"
+  },
+  "bridgeBeforePlacement": null,
+  "setup": {
+    "seed": 42,
+    "hand": 12
+  }
+}
