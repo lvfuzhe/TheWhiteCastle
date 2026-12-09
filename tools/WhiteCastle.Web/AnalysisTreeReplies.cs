@@ -20,21 +20,23 @@ sealed partial class AnalysisTree
         if (action != null)
         {
             path.Add(action.Link);
-            moves.Add(action.Label);
+            moves.Add(action.LineLabel);
         }
-        string opponentMove = null;
+        string opponentMove = action?.ForcedOpponentMove;
         bool sampledOutcome = false;
         while (node.Reply.Next is { } next)
         {
             sampledOutcome |= node.Kind == "chance";
             if (node.Kind == "decision" && node.Seat != ownSeat)
                 opponentMove ??= next.Label;
+            opponentMove ??= next.ForcedOpponentMove;
             path.Add(next.Link);
-            moves.Add(next.Label);
+            moves.Add(next.LineLabel);
             node = next.Target;
         }
 
-        double? winRate = estimate.HasReply || node.Kind == "terminal" ? estimate.WinRate : null;
+        double? winRate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal"
+            ? estimate.WinRate : null;
         bool pending = winRate == null || coverage < minimumSamples;
         return new(winRate, pending, path.ToArray(), moves.ToArray(), opponentMove, sampledOutcome);
     }
@@ -76,7 +78,8 @@ sealed partial class AnalysisTree
         }
 
         return chosen == null ? FromSamples(node, 0) :
-            new(best.WinRate, coverage, Math.Min(chosen.Visits, best.Samples), chosen, !maximize || best.HasReply);
+            new(best.WinRate, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
+                !maximize || best.HasReply || chosen.ForcedOpponentMove != null);
     }
 
     static ReplyEstimate AverageOutcomes(Node node)
@@ -100,11 +103,12 @@ sealed partial class AnalysisTree
             squaredWeights += edge.NaturalVisits * (double)edge.NaturalVisits /
                 Math.Min(edge.NaturalVisits, outcome.Samples);
             coverage = Math.Min(coverage, outcome.Coverage);
-            if (representative == null || (outcome.HasReply && !hasReply) ||
-                (outcome.HasReply == hasReply && edge.NaturalVisits > representative.NaturalVisits))
+            bool outcomeHasReply = outcome.HasReply || edge.ForcedOpponentMove != null;
+            if (representative == null || (outcomeHasReply && !hasReply) ||
+                (outcomeHasReply == hasReply && edge.NaturalVisits > representative.NaturalVisits))
             {
                 representative = edge;
-                hasReply = outcome.HasReply;
+                hasReply = outcomeHasReply;
             }
         }
 

@@ -14,7 +14,8 @@ sealed record SearchArchive(State State, int[] BridgeBeforePlacement, SetupReque
 sealed class SearchArchives(string directory, string presetSignature, ILogger<SearchArchives> logger)
 {
     // Bump when rules or search changes invalidate old checkpoints.
-    const int CurrentVersion = 2;
+    const int CurrentVersion = 3;
+    const int UncompressedVersion = 2;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         IncludeFields = true,
@@ -81,7 +82,7 @@ sealed class SearchArchives(string directory, string presetSignature, ILogger<Se
         try
         {
             var header = ReadHeader(path, id);
-            if (header.Version != CurrentVersion || header.Preset != presetSignature)
+            if (header.Version is not (CurrentVersion or UncompressedVersion) || header.Preset != presetSignature)
                 throw new InvalidOperationException("搜索存档与当前规则或弱档参数版本不兼容。");
             using var file = File.OpenRead(Path.Combine(path, "tree.json.gz"));
             using var compressed = new GZipStream(file, CompressionMode.Decompress);

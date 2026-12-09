@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace WhiteCastle.Web;
 
 sealed partial class AnalysisTree
@@ -5,7 +7,8 @@ sealed partial class AnalysisTree
     internal sealed record Checkpoint(ulong RandomState, ulong TrialSalt, NodeCheckpoint[] Nodes);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
     internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
-        double Priority, int ChanceSeed, bool Closed = false);
+        double Priority, int ChanceSeed, bool Closed = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FoldedMoves = 0);
 
     internal Checkpoint CaptureCheckpoint()
     {
@@ -13,7 +16,8 @@ sealed partial class AnalysisTree
         foreach (var node in positions.Values)
             nodes[node.Id - 1] = new NodeCheckpoint(node.Prepared, node.Samples, node.Direct,
                 node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
-                    edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed)).ToArray());
+                    edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed,
+                    edge.ForcedMoves?.Length ?? 0)).ToArray());
         return new Checkpoint(randomState, trialSalt, nodes);
     }
 
@@ -75,9 +79,9 @@ sealed partial class AnalysisTree
 
         if (edges.Length > 0)
         {
-            if (buffers.Count == depth) buffers.Add(State.CreateBuffer(2));
+            while (buffers.Count <= depth) buffers.Add(State.CreateBuffer(2));
             buffers[depth].CopyFrom(simulation.State);
-            if (chance) node.Outcomes = new Dictionary<Node, Edge>();
+            if (chance) node.Outcomes = new Dictionary<CastlePosition, Edge>();
         }
         long remaining = saved.Samples;
         for (int i = 0; i < edges.Length; i++)
@@ -86,19 +90,22 @@ sealed partial class AnalysisTree
             if (entry == null || entry.Link < 1 || !links.Add(entry.Link) ||
                 entry.Visits < 0 || entry.Visits > remaining ||
                 entry.NaturalVisits < 0 || entry.NaturalVisits > entry.Visits || !double.IsFinite(entry.Priority) ||
-                (chance ? entry.Target == 0 || entry.Closed : entry.NaturalVisits != 0) ||
-                (entry.Target == 0 && entry.Visits != 0))
+                (chance ? entry.Target == 0 || entry.Closed ||
+                    entry.Id?.StartsWith("chance:", StringComparison.Ordinal) != true : entry.NaturalVisits != 0) ||
+                entry.FoldedMoves < 0 || (entry.Target == 0 && (entry.Visits != 0 || entry.FoldedMoves != 0)))
                 throw new InvalidDataException("Invalid checkpoint link.");
             remaining -= entry.Visits;
             nextLink = Math.Max(nextLink, entry.Link);
 
             simulation.State.CopyFrom(buffers[depth]);
             Edge edge;
+            CastlePosition outcome = null;
             if (chance)
             {
                 int room = simulation.State.tasks.Count == 0 ? -1 : simulation.State.tasks[0].arg;
                 simulation.ResolveChance(new Random(entry.ChanceSeed));
-                edge = DescribeChance(entry.Link, entry.Target, room, entry.ChanceSeed);
+                outcome = positionKeys.ReadPublic(simulation.State);
+                edge = DescribeChance(entry.Link, entry.Id, room, entry.ChanceSeed);
                 node.Edges.Add(edge);
             }
             else
@@ -113,8 +120,9 @@ sealed partial class AnalysisTree
             edge.Open = entry.Visits != 0;
             if (entry.Target != 0)
             {
-                edge.Target = RestoreNode(entry.Target, depth + 1, source, nodes, links, buffers);
-                if (chance && !node.Outcomes.TryAdd(edge.Target, edge))
+                int folded = FoldInto(edge, entry.FoldedMoves);
+                edge.Target = RestoreNode(entry.Target, depth + 1 + folded, source, nodes, links, buffers);
+                if (chance && !node.Outcomes.TryAdd(outcome, edge))
                     throw new InvalidDataException("Duplicate chance outcome.");
                 edge.Target.Parents.Add(node);
             }

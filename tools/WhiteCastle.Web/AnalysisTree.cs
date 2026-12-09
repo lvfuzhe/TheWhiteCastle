@@ -39,7 +39,7 @@ sealed partial class AnalysisTree
         public readonly string Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
         public readonly List<Edge> Edges = new();
         public readonly HashSet<Node> Parents = new();
-        public Dictionary<Node, Edge> Outcomes;
+        public Dictionary<CastlePosition, Edge> Outcomes;
         public Stats Direct, Estimate;
         public ReplyEstimate Reply;
         public long Samples;
@@ -51,6 +51,9 @@ sealed partial class AnalysisTree
         public readonly int Link = link;
         public readonly string Id = id, Label = label, Asset = asset;
         public readonly CastleMove Move = move;
+        public CastleMove[] ForcedMoves;
+        public string LineLabel = label;
+        public string ForcedOpponentMove;
         public Node Target;
         public int ChanceSeed;
         public long Visits, NaturalVisits;
@@ -136,9 +139,9 @@ sealed partial class AnalysisTree
         if (prepareRoot) Prepare(root);
     }
 
-    Node FindNode(int depth)
+    Node FindNode(int depth, CastlePosition position = null)
     {
-        var key = (depth, positionKeys.ReadPublic(simulation.State));
+        var key = (depth, position ?? positionKeys.ReadPublic(simulation.State));
         if (!positions.TryGetValue(key, out var node))
         {
             node = new Node(++nextNode, depth, simulation);
@@ -168,11 +171,52 @@ sealed partial class AnalysisTree
         if (node.Kind == "chance") simulation.ResolveChance(new Random(edge.ChanceSeed));
         else simulation.Apply(edge.Move);
         if (edge.Target == null)
-        {
-            edge.Target = FindNode(node.Depth + 1);
-            edge.Target.Parents.Add(node);
-        }
+            Connect(node, edge);
+        else
+            ReplayForced(edge);
         return edge.Target;
+    }
+
+    void ReplayForced(Edge edge)
+    {
+        if (edge.ForcedMoves == null) return;
+        foreach (var move in edge.ForcedMoves) simulation.Apply(move);
+    }
+
+    void Connect(Node parent, Edge edge, CastlePosition outcome = null)
+    {
+        int folded = FoldInto(edge);
+        edge.Target = FindNode(parent.Depth + 1 + folded, folded == 0 ? outcome : null);
+        edge.Target.Parents.Add(parent);
+    }
+
+    int FoldInto(Edge edge, int? savedLength = null)
+    {
+        if (savedLength == 0) return 0;
+        List<CastleMove> forced = null;
+        List<string> labels = null;
+        // Depth counts rules actions so rollouts and transpositions use the same keys.
+        while (!simulation.IsTerminal && !simulation.IsChance)
+        {
+            simulation.FillAnalysisChoices(choices);
+            if (choices.Count != 1) break;
+            var choice = choices[0];
+            var move = new CastleMove(choice);
+            string label = PositionEditor.ActionLabel(simulation.State, choice);
+            (forced ??= new List<CastleMove>()).Add(move);
+            (labels ??= new List<string> { edge.Label }).Add(label);
+            if (simulation.PlayerToMove != ownSeat) edge.ForcedOpponentMove ??= label;
+            simulation.Apply(move);
+        }
+        int length = forced?.Count ?? 0;
+        if (savedLength.HasValue && length != savedLength)
+            throw new InvalidDataException("Incompatible forced continuation.");
+        if (length > 0)
+        {
+            edge.ForcedMoves = forced.ToArray();
+            edge.LineLabel = string.Join(" → ", labels);
+        }
+        return length;
     }
 
     Node Replay(int[] path, List<Step> trail)
@@ -195,6 +239,7 @@ sealed partial class AnalysisTree
     {
         var trail = new List<Step>();
         var node = Replay(path, trail);
+        // Uncompressed archives can still contain single-action decision nodes.
         if (fold) node = FollowForced(node, trail, onlyLegal: true);
         return Describe(node, trail, options);
     }
@@ -260,11 +305,11 @@ sealed partial class AnalysisTree
         double bestReplyUpper = options != null && PrunesReplies(node)
             ? BestReplyUpperBound(node.Edges, minimum) : 1;
         return new TreeView(path, path[..parentLength],
-            trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
+            trail.Select(step => step.Edge.LineLabel).ToArray(), node.Seat, node.Kind, node.Hand,
             root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
             node.Edges.Sum(edge => edge.NaturalVisits),
             node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
-                .Select(edge => new TreeAction(edge.Link, edge.Id, edge.Label, edge.Asset, edge.Visits,
+                .Select(edge => new TreeAction(edge.Link, edge.Id, edge.LineLabel, edge.Asset, edge.Visits,
                     edge.NaturalVisits, Result(edge), edge.Closed,
                     options == null ? null : DescribeReply(edge.Target, minimum, edge),
                     bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper)).ToArray(),
@@ -489,25 +534,29 @@ sealed partial class AnalysisTree
     {
         int room = simulation.State.tasks.Count == 0 ? -1 : simulation.State.tasks[0].arg;
         simulation.ResolveChance(new Random(seed));
-        var target = FindNode(node.Depth + 1);
-        node.Outcomes ??= new Dictionary<Node, Edge>();
-        if (node.Outcomes.TryGetValue(target, out var edge)) return edge;
-        edge = DescribeChance(++nextLink, target.Id, room, seed);
-        edge.Target = target;
+        var outcome = positionKeys.ReadPublic(simulation.State);
+        node.Outcomes ??= new Dictionary<CastlePosition, Edge>();
+        if (node.Outcomes.TryGetValue(outcome, out var edge))
+        {
+            ReplayForced(edge);
+            return edge;
+        }
+        int link = ++nextLink;
+        edge = DescribeChance(link, "chance:" + link, room, seed);
+        Connect(node, edge, outcome);
         node.Edges.Add(edge);
-        node.Outcomes.Add(target, edge);
-        target.Parents.Add(node);
+        node.Outcomes.Add(outcome, edge);
         return edge;
     }
 
-    Edge DescribeChance(int link, int targetId, int room, int seed)
+    Edge DescribeChance(int link, string id, int room, int seed)
     {
         string label = room < 0
             ? "新一轮骰点 · " + string.Join(" / ", simulation.State.bridge.GroupBy(die => die.color)
                 .Select(group => string.Join(",", group.Select(die => die.value))))
             : "补牌 · 房间 " + (room + 1) + " · #" + simulation.State.rooms[room];
         string asset = room >= 0 && Catalog.Cards.TryGetValue(simulation.State.rooms[room], out var card) ? card.Asset : null;
-        return new Edge(link, "chance:" + targetId, label, asset) { ChanceSeed = seed };
+        return new Edge(link, id, label, asset) { ChanceSeed = seed };
     }
 
     int ReadRolloutMoves(int depth)

@@ -314,6 +314,7 @@ function renderActions(previousSelections = []) {
     }
     const selected = chance ? null : element('input');
     const closed = Boolean(action.closed);
+    const actionLabel = element('span', '', action.label);
     if (selected) {
       selected.type = 'checkbox';
       selected.checked = !closed && previousSelections.includes(action.id);
@@ -321,7 +322,7 @@ function renderActions(previousSelections = []) {
       selected.addEventListener('change', updateControls);
     }
     const text = element(chance ? 'div' : 'label', 'action-description',
-      ...(selected ? [selected] : []), ...(asset ? [picture(asset)] : []), element('span', '', action.label));
+      ...(selected ? [selected] : []), ...(asset ? [picture(asset)] : []), actionLabel);
     const percent = element('strong', '', '—');
     const count = element('small');
     const exploration = element('small', 'reply-status', '降低采样频率');
@@ -358,7 +359,7 @@ function renderActions(previousSelections = []) {
       element('div', 'action-number', element('span', '', percent, exploration), count), meter, terminal, panel);
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
-    actionRows.set(action.id, { card, percent, count, exploration, meter, execute, dive, toggle, selected, terminalValues,
+    actionRows.set(action.id, { card, actionLabel, percent, count, exploration, meter, execute, dive, toggle, selected, terminalValues,
       visits: 0, margin: null, closed, reply });
     actions.append(card);
   }
@@ -400,6 +401,7 @@ function showTree(next) {
   const total = chance ? next.naturalVisits : next.outgoingVisits;
   for (const [id, row] of actionRows) {
     const action = byAction.get(id);
+    if (action && row.actionLabel.textContent !== action.label) row.actionLabel.textContent = action.label;
     const visits = action?.visits ?? 0;
     const ratio = total && !row.closed ? (chance ? action?.naturalVisits ?? 0 : visits) / total : 0;
     const result = action?.result;
