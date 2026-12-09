@@ -293,7 +293,7 @@ function updateControls() {
   for (const row of actionRows.values()) {
     if (row.execute) row.execute.disabled = locked;
     row.dive.disabled = locked;
-    if (row.reply) row.reply.pathButton.disabled = locked;
+    row.reply.pathButton.disabled = locked;
     if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
     if (row.selected) row.selected.disabled = locked || !canCompare || row.closed;
   }
@@ -341,21 +341,17 @@ function renderActions(previousSelections = []) {
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
     terminal.children[3].title = '根据当前各分支的访问次数加权，包含探索和早期模拟样本';
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
-    let reply;
-    if (root && !chance) {
-      const value = element('strong');
-      const status = element('span', 'reply-status');
-      const pathButton = element('button', 'button execute reply-path');
-      const panel = element('div', 'action-reply',
-        element('p', '', '最佳应手下的估计胜率 ', value, status), pathButton);
-      panel.hidden = true;
-      pathButton.type = 'button';
-      pathButton.addEventListener('click', () => inspectTree(null, reply.path));
-      reply = { panel, value, status, pathButton };
-    }
+    const value = element('strong');
+    const status = element('span', 'reply-status');
+    const pathButton = element('button', 'button execute reply-path');
+    const panel = element('div', 'action-reply',
+      element('p', '', '最佳应手下的估计胜率 ', value, status), pathButton);
+    panel.hidden = true;
+    pathButton.type = 'button';
+    const reply = { panel, value, status, pathButton };
+    pathButton.addEventListener('click', () => inspectTree(null, [...currentTree.path, ...reply.path]));
     const buttons = element('div', 'branch-buttons', ...(toggle ? [toggle] : []), dive, ...(execute ? [execute] : []));
-    const card = element('div', 'action', text, buttons, element('div', 'action-number', percent, count), meter, terminal);
-    if (reply) card.append(reply.panel);
+    const card = element('div', 'action', text, buttons, element('div', 'action-number', percent, count), meter, terminal, panel);
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
     actionRows.set(action.id, { card, percent, count, meter, execute, dive, toggle, selected, terminalValues,
@@ -391,6 +387,10 @@ function showTree(next) {
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
     + (next.result.own === null ? '' : ' · 己方 ' + next.result.own.toFixed(1) + ' / 对手 ' + next.result.opponent.toFixed(1))
     + (next.pathClosed ? ' · 路径经过已关闭分支' : '');
+  byId('tree-reply').hidden = !next.reply;
+  byId('tree-reply-seat').textContent = seatNames[next.ownSeat] ?? '';
+  byId('tree-reply-value').textContent = formatReplyWinRate(next.reply?.winRate);
+  byId('tree-reply-status').textContent = next.reply?.pending ? '待验证' : '';
   byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
   const byAction = new Map(next.actions.map(action => [action.id, action]));
   const total = chance ? next.naturalVisits : next.outgoingVisits;
@@ -411,16 +411,20 @@ function showTree(next) {
         + ' 至 ' + (result.margin + result.marginConfidence).toFixed(1)
     ] : [];
     row.terminalValues.forEach((value, i) => { value.textContent = values[i] ?? '—'; });
-    if (row.reply) showReply(row.reply, action?.reply);
+    showReply(row.reply, action?.reply);
   }
   orderRows();
   updateControls();
 }
 
+function formatReplyWinRate(winRate) {
+  return winRate == null ? '—' : (winRate * 100).toFixed(1) + '%';
+}
+
 function showReply(row, reply) {
   row.panel.hidden = !reply;
   if (!reply) return;
-  row.value.textContent = reply.winRate == null ? '—' : (reply.winRate * 100).toFixed(1) + '%';
+  row.value.textContent = formatReplyWinRate(reply.winRate);
   row.status.textContent = reply.pending ? '待验证' : '';
   row.path = reply.path;
   row.pathButton.hidden = reply.path.length === 0;
@@ -492,6 +496,7 @@ function resetAnalysis() {
   byId('iterations').textContent = '0';
   byId('tree-trail').textContent = byId('tree-trail').title = '';
   byId('tree-info').textContent = '点击动作旁的「深入」浏览后续节点。';
+  byId('tree-reply').hidden = true;
   byId('visit-label').textContent = '访问占比按本节点开启的分支计算';
   byId('comparison-progress').textContent = comparisonHelp;
   setStatus('idle');
@@ -689,7 +694,7 @@ for (const selector of [ownStrategy, opponentStrategy]) {
 byId('tree-root').addEventListener('click', () => inspectTree(null, []));
 byId('tree-up').addEventListener('click', () => inspectTree(null, currentTree.parentPath));
 byId('minimum-samples').addEventListener('change', () => {
-  if (replyOptions() && currentTree?.path.length === 0) inspectTree(null, []);
+  if (replyOptions() && currentTree) inspectTree(null, currentTree.path);
 });
 byId('start').addEventListener('click', () => runAnalysis('search', { path: [] }));
 byId('focus-search').addEventListener('click', () => runAnalysis('search', { path: currentTree.path }));

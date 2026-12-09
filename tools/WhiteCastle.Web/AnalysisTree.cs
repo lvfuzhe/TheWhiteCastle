@@ -12,7 +12,7 @@ sealed record TreeAction(int Link, string Id, string Label, string Asset, long V
 sealed record BestReply(double? WinRate, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome);
 sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
     long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
-    TerminalResult Result, bool PathClosed);
+    TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply);
 
 // The web analysis owns a persistent public-state tree. The game AI keeps its existing search.
 sealed partial class AnalysisTree
@@ -256,7 +256,6 @@ sealed partial class AnalysisTree
         while (parentLength > 0 && trail[parentLength].Node.Kind == "decision" &&
             trail[parentLength].Node.Edges.Count == 1)
             parentLength--;
-        bool showReplies = options != null && node == root && node.Kind == "decision";
         return new TreeView(path, path[..parentLength],
             trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
             root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
@@ -264,8 +263,9 @@ sealed partial class AnalysisTree
             node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
                 .Select(edge => new TreeAction(edge.Link, edge.Id, edge.Label, edge.Asset, edge.Visits,
                     edge.NaturalVisits, Result(edge), edge.Closed,
-                    showReplies ? DescribeReply(edge, options.MinimumSamples) : null)).ToArray(),
-            node.Estimate.View("node", node.Samples), trail.Any(step => step.Edge.Closed));
+                    options == null ? null : DescribeReply(edge.Target, options.MinimumSamples, edge))).ToArray(),
+            node.Estimate.View("node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
+            options == null ? null : DescribeReply(node, options.MinimumSamples));
     }
 
     static TerminalResult Result(Edge edge) => edge.Target == null
@@ -273,12 +273,7 @@ sealed partial class AnalysisTree
         : edge.Target.Estimate.View(edge.Id, edge.Target.Samples);
 
     AnalysisFrame Frame(int[] path, TreeOptions options, long completed, long? target)
-    {
-        var view = View(path, options: options);
-        return new AnalysisFrame(Iterations: root.Samples,
-            Actions: root.Edges.Select(edge => new SearchVisit(edge.Id, edge.Visits)).ToArray(),
-            Comparison: root.Edges.Select(Result).ToArray(), Tree: view, Completed: completed, Target: target);
-    }
+        => new(Iterations: root.Samples, Tree: View(path, options: options), Completed: completed, Target: target);
 
     public void Run(int[] path, TreeOptions options, string[] actions, int samples,
         Action<AnalysisFrame> report, CancellationToken cancellation)

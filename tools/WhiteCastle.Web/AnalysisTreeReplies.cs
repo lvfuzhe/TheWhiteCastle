@@ -5,16 +5,22 @@ sealed partial class AnalysisTree
     readonly record struct ReplyEstimate(double? WinRate, long Coverage, double Samples,
         Edge Next = null, bool HasReply = false);
 
-    BestReply DescribeReply(Edge action, int minimumSamples)
+    BestReply DescribeReply(Node node, int minimumSamples, Edge action = null)
     {
-        if (action.Closed) return null;
-        if (action.Visits == 0) return new(null, true, [], [], null, false);
-        var estimate = action.Target.Reply;
-        var path = new List<int> { action.Link };
-        var moves = new List<string> { action.Label };
+        if (action?.Closed == true) return null;
+        if (node == null || action?.Visits == 0) return new(null, true, [], [], null, false);
+        var estimate = node.Reply;
+        long coverage = action == null ? estimate.Coverage : Coverage(action);
+        // Send a suffix so the browser can join it to the visible path, including at shared nodes.
+        var path = new List<int>();
+        var moves = new List<string>();
+        if (action != null)
+        {
+            path.Add(action.Link);
+            moves.Add(action.Label);
+        }
         string opponentMove = null;
         bool sampledOutcome = false;
-        var node = action.Target;
         while (node.Reply.Next is { } next)
         {
             sampledOutcome |= node.Kind == "chance";
@@ -26,7 +32,7 @@ sealed partial class AnalysisTree
         }
 
         double? winRate = estimate.HasReply || node.Kind == "terminal" ? estimate.WinRate : null;
-        bool pending = winRate == null || Coverage(action) < minimumSamples;
+        bool pending = winRate == null || coverage < minimumSamples;
         return new(winRate, pending, path.ToArray(), moves.ToArray(), opponentMove, sampledOutcome);
     }
 

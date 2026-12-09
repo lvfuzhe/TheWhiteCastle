@@ -9,9 +9,8 @@ sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Sam
     string OpponentStrategy = null, string OwnStrategy = null, int[] Path = null, TreeOptions Options = null);
 sealed record TerminalResult(string Id, long Samples, double? Own, double? Opponent, double? Margin,
     double? WinRate, double? MarginDeviation, double? MarginConfidence = null);
-sealed record SearchVisit(string Id, long Visits);
-sealed record AnalysisFrame(string Status = "running", long Iterations = 0, SearchVisit[] Actions = null,
-    TerminalResult[] Comparison = null, string Error = null, TreeView Tree = null, long Completed = 0, long? Target = null);
+sealed record AnalysisFrame(string Status = "running", long Iterations = 0, string Error = null, TreeView Tree = null,
+    long Completed = 0, long? Target = null);
 
 sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configurations, SearchArchives archives)
 {
