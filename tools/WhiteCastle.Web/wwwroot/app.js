@@ -324,6 +324,9 @@ function renderActions(previousSelections = []) {
       ...(selected ? [selected] : []), ...(asset ? [picture(asset)] : []), element('span', '', action.label));
     const percent = element('strong', '', '—');
     const count = element('small');
+    const exploration = element('small', 'reply-status', '降低采样频率');
+    exploration.title = '胜率估计区间暂时落后于更强的应手，搜索仍会定期复查。';
+    exploration.hidden = true;
     const meter = element('meter');
     meter.max = 1;
     meter.setAttribute('aria-label', action.label + (chance ? '的自然抽样占比' : '的访问占比'));
@@ -351,10 +354,11 @@ function renderActions(previousSelections = []) {
     const reply = { panel, value, status, pathButton };
     pathButton.addEventListener('click', () => inspectTree(null, [...currentTree.path, ...reply.path]));
     const buttons = element('div', 'branch-buttons', ...(toggle ? [toggle] : []), dive, ...(execute ? [execute] : []));
-    const card = element('div', 'action', text, buttons, element('div', 'action-number', percent, count), meter, terminal, panel);
+    const card = element('div', 'action', text, buttons,
+      element('div', 'action-number', element('span', '', percent, exploration), count), meter, terminal, panel);
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
-    actionRows.set(action.id, { card, percent, count, meter, execute, dive, toggle, selected, terminalValues,
+    actionRows.set(action.id, { card, percent, count, exploration, meter, execute, dive, toggle, selected, terminalValues,
       visits: 0, margin: null, closed, reply });
     actions.append(card);
   }
@@ -402,6 +406,7 @@ function showTree(next) {
     row.visits = chance ? action?.naturalVisits ?? 0 : visits;
     row.margin = result?.margin ?? null;
     row.percent.textContent = row.closed ? '已关闭' : total ? (ratio * 100).toFixed(1) + '%' : '—';
+    row.exploration.hidden = !action?.reducedExploration;
     row.count.textContent = formatter.format(visits) + ' 次访问 / ' + formatter.format(result?.samples ?? 0) + ' 样本';
     row.meter.value = ratio;
     const values = result?.samples ? [

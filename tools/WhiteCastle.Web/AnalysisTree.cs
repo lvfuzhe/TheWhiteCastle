@@ -8,7 +8,7 @@ sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = nu
 sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
     string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null);
 sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
-    TerminalResult Result, bool Closed = false, BestReply Reply = null);
+    TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false);
 sealed record BestReply(double? WinRate, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome);
 sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
     long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
@@ -256,6 +256,9 @@ sealed partial class AnalysisTree
         while (parentLength > 0 && trail[parentLength].Node.Kind == "decision" &&
             trail[parentLength].Node.Edges.Count == 1)
             parentLength--;
+        int minimum = options?.MinimumSamples ?? 0;
+        double bestReplyUpper = options != null && PrunesReplies(node)
+            ? BestReplyUpperBound(node.Edges, minimum) : 1;
         return new TreeView(path, path[..parentLength],
             trail.Select(step => step.Edge.Label).ToArray(), node.Seat, node.Kind, node.Hand,
             root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
@@ -263,7 +266,8 @@ sealed partial class AnalysisTree
             node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
                 .Select(edge => new TreeAction(edge.Link, edge.Id, edge.Label, edge.Asset, edge.Visits,
                     edge.NaturalVisits, Result(edge), edge.Closed,
-                    options == null ? null : DescribeReply(edge.Target, options.MinimumSamples, edge))).ToArray(),
+                    options == null ? null : DescribeReply(edge.Target, minimum, edge),
+                    bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper)).ToArray(),
             node.Estimate.View("node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
             options == null ? null : DescribeReply(node, options.MinimumSamples));
     }
@@ -421,9 +425,20 @@ sealed partial class AnalysisTree
                 .Take(width - candidates.Count);
             candidates.AddRange(unopened);
         }
-        var least = candidates.OrderBy(edge => edge.Visits).ThenByDescending(edge => edge.Priority).First();
-        if (least.Visits < options.MinimumSamples || (NextRandom() >> 11) * (1.0 / (1UL << 53)) < options.ExplorationRate)
+        var least = LeastVisited(candidates);
+        if (least.Visits < options.MinimumSamples)
             return least;
+
+        if (PrunesReplies(node))
+        {
+            var revisit = KeepCompetitiveReplies(candidates, options.MinimumSamples);
+            if (revisit != null)
+            {
+                if (node.Samples % ReplyRevisitInterval == 0) return revisit;
+                least = LeastVisited(candidates);
+            }
+        }
+        if ((NextRandom() >> 11) * (1.0 / (1UL << 53)) < options.ExplorationRate) return least;
 
         var goal = node.Seat == ownSeat ? ownGoal : opponentGoal;
         double Mean(Edge edge) => goal == DuelGoal.WinRate
@@ -443,6 +458,9 @@ sealed partial class AnalysisTree
             return Mean(edge) + bonus;
         });
     }
+
+    static Edge LeastVisited(List<Edge> candidates) =>
+        candidates.MinBy(edge => (edge.Visits, -edge.Priority));
 
     int ChanceSeed(int seed)
     {

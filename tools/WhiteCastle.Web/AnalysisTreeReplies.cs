@@ -2,6 +2,9 @@ namespace WhiteCastle.Web;
 
 sealed partial class AnalysisTree
 {
+    const int ReplyRevisitInterval = 64;
+    const int MinimumReliableReplySamples = 16;
+
     readonly record struct ReplyEstimate(double? WinRate, long Coverage, double Samples,
         Edge Next = null, bool HasReply = false);
 
@@ -116,7 +119,57 @@ sealed partial class AnalysisTree
         if (reply.WinRate is not double winRate) return mean;
         double replyUtility = seat == ownSeat ? 2 * winRate - 1 : 1 - 2 * winRate;
         // A low-sample continuation can look extreme after taking max/min.
-        double samples = Math.Min(edge.Visits, reply.Samples);
-        return mean + samples / (samples + minimumSamples) * (replyUtility - mean);
+        double weight = edge.Target.Kind == "terminal" ? 1 :
+            Math.Min(1, Math.Min(edge.Visits, reply.Samples) / Math.Max(minimumSamples, MinimumReliableReplySamples));
+        return mean + weight * (replyUtility - mean);
+    }
+
+    bool PrunesReplies(Node node) =>
+        node.Kind == "decision" && node.Seat != ownSeat && opponentGoal == DuelGoal.WinRate;
+
+    static Edge KeepCompetitiveReplies(List<Edge> candidates, int minimumSamples)
+    {
+        double upper = BestReplyUpperBound(candidates, minimumSamples);
+        if (upper >= 1) return null;
+        Edge revisit = null;
+        int remaining = 0;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var edge = candidates[i];
+            if (ReplyLowerBound(edge, minimumSamples) <= upper)
+                candidates[remaining++] = edge;
+            else if (revisit == null || edge.Visits < revisit.Visits)
+                revisit = edge;
+        }
+        candidates.RemoveRange(remaining, candidates.Count - remaining);
+        return revisit;
+    }
+
+    static double BestReplyUpperBound(IEnumerable<Edge> candidates, int minimumSamples)
+    {
+        double upper = 1;
+        foreach (var edge in candidates)
+            upper = Math.Min(upper, ReplyBound(edge, minimumSamples, upper: true));
+        return upper;
+    }
+
+    static double ReplyLowerBound(Edge edge, int minimumSamples) => ReplyBound(edge, minimumSamples, upper: false);
+
+    static double ReplyBound(Edge edge, int minimumSamples, bool upper)
+    {
+        if (!edge.Closed && edge.Visits >= minimumSamples && edge.Target.Reply.WinRate is double rate)
+        {
+            if (edge.Target.Kind == "terminal") return rate;
+            double samples = Math.Min(edge.Visits, edge.Target.Reply.Samples);
+            if (samples >= Math.Max(minimumSamples, MinimumReliableReplySamples))
+            {
+                // Wilson intervals are a guide for revisiting sampled continuations.
+                const double z = 1.96, zSquared = z * z;
+                double center = rate + zSquared / (2 * samples);
+                double half = z * Math.Sqrt((rate * (1 - rate) + zSquared / (4 * samples)) / samples);
+                return Math.Clamp((center + (upper ? half : -half)) / (1 + zSquared / samples), 0, 1);
+            }
+        }
+        return upper ? 1 : 0;
     }
 }
