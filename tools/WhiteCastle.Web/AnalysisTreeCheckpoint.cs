@@ -67,7 +67,8 @@ sealed partial class AnalysisTree
                 var choice = choices[i];
                 var edge = edges[i];
                 if (edge?.Id != choice.id) throw new InvalidDataException("Incompatible legal move.");
-                node.Edges.Add(new Edge(edge.Link, choice.id, choice.label, choice.asset, new CastleMove(choice)));
+                node.Edges.Add(new Edge(edge.Link, choice.id, PositionEditor.ActionLabel(simulation.State, choice),
+                    choice.asset, new CastleMove(choice)));
             }
         }
         else if (!chance && edges.Length > 0) throw new InvalidDataException("Unexpected checkpoint links.");

@@ -156,7 +156,7 @@ sealed partial class AnalysisTree
         foreach (var choice in choices)
         {
             var move = new CastleMove(choice);
-            node.Edges.Add(new Edge(++nextLink, choice.id, choice.label, choice.asset, move)
+            node.Edges.Add(new Edge(++nextLink, choice.id, PositionEditor.ActionLabel(simulation.State, choice), choice.asset, move)
             {
                 Priority = choices.Count > 1 ? simulation.MoveValue(move) : 0
             });

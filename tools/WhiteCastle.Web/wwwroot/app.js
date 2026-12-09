@@ -80,7 +80,10 @@ function cardByIds(ids) {
 }
 
 function renderEditor() {
-  const warning = position.editable ? [] : [element('p', 'editor-warning', '结算完成后可编辑局面，也可以生成指定手数的局面。')];
+  const message = position.phase === 'RoundEnd' && position.pendingGardeners?.length
+    ? '待结算的园丁保留在原花园。可在领取收益前应用卡牌和资源修改。'
+    : position.editable ? '' : '结算完成后可编辑局面，也可以生成指定手数的局面。';
+  const warning = message ? [element('p', 'editor-warning', message)] : [];
   editor.replaceChildren(...warning, ...(tab === 'board' ? renderBoard() : renderPlayer(Number(tab))));
   for (const button of byId('tabs').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.tab === tab));
@@ -108,7 +111,8 @@ function focusEditor(targetTab, label) {
 
 function renderBoard() {
   const b = edits.board;
-  const first = select('本轮先手', seatNames.map((name, i) => option(i, name)), b.first, value => { b.first = value; });
+  const firstLabel = position.phase === 'RoundEnd' ? '下轮先手' : '本轮先手';
+  const first = select(firstLabel, seatNames.map((name, i) => option(i, name)), b.first, value => { b.first = value; });
   first.disabled = !position.firstEditable;
   const lead = select('白鹭同格时领先', seatNames.map((name, i) => option(i, name)), edits.heronLeader,
     value => { edits.heronLeader = value; });
@@ -177,7 +181,7 @@ function renderBoard() {
   ] : []);
 
   return [
-    section('行动顺序', element('div', 'fields', labelled('本轮先手', first), labelled('白鹭同格时领先', lead))),
+    section('行动顺序', element('div', 'fields', labelled(firstLabel, first), labelled('白鹭同格时领先', lead))),
     ...(position.phase === 'Draft' ? [section('起始组合', element('div', 'card-grid', ...draft))] : []),
     element('section', 'editor-section', element('div', 'dice-header', element('h3', '', '桥骰与落点'), placementCount), ...dice),
     section('城堡房间', element('div', 'card-grid', ...rooms)),
@@ -199,12 +203,15 @@ function renderPlayer(seat) {
     element('h3', '', name),
     element('div', 'family-row', ...pieces.map((location, i) => {
       const label = name + ' ' + (i + 1);
-      return labelled(label, select(label, choices, location, id => {
+      const input = select(label, choices, location, id => {
         pieces[i] = id;
         if (name === '家臣' && id !== 6) {
           edits.board.favors = edits.board.favors.map(favor => favor === seat * 5 + i ? -1 : favor);
         }
-      }));
+      });
+      const pending = name === '园丁' && position.pendingGardeners?.includes(seat * 5 + i);
+      input.disabled = Boolean(pending);
+      return labelled(pending ? label + '（待结算）' : label, input);
     }))
   ];
   const family = element('section', 'editor-section',

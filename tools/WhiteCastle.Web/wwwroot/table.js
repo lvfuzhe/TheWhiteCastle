@@ -210,9 +210,10 @@ function drawCourtiers(main, catalog, position, edits, editAt) {
 function drawMarkers(main, catalog, position, edits, editAt) {
   const round = token(main, null, '第 ' + position.round + ' 轮', [2096.88, 40 + (position.round - 1) * 57.5], [58.76, 87.5], null, 'round-token');
   round.firstChild.src = '/art/board/round.png';
+  const nextRound = position.phase === 'RoundEnd';
   [edits.board.first, 1 - edits.board.first].forEach((seat, index) => {
     token(main, pieces + 'heron-' + catalog.playerColors[seat], seatNames[seat] + ' · ' + (index === 0 ? '先手' : '后手'),
-      index === 0 ? [311.5, 15.3] : [228.5, 57.3], [126, 113.4], editAt('board', '本轮先手'), 'board-piece');
+      index === 0 ? [311.5, 15.3] : [228.5, 57.3], [126, 113.4], editAt('board', nextRound ? '下轮先手' : '本轮先手'), 'board-piece');
   });
   const seen = new Set();
   for (const seat of [1 - edits.heronLeader, edits.heronLeader]) {

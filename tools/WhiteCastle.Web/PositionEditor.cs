@@ -10,7 +10,8 @@ sealed record PositionEdits(int Revision, BoardEdit Board, PlayerEdit[] Players,
 sealed record ActionView(string Id, string Label, string Asset);
 sealed record TableView(int[] BridgeBeforePlacement, int[] WellDice, int[] DaimyoCourtiers, int Stewards, int Diplomats);
 sealed record PositionView(int Revision, string Phase, int Round, int Hand, int Active, bool Editable, bool FirstEditable,
-    string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, TableView Table, ActionView[] Actions);
+    string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, TableView Table, ActionView[] Actions,
+    int[] PendingGardeners);
 
 static class PositionEditor
 {
@@ -48,7 +49,25 @@ static class PositionEditor
             s.DaimyoCourtiers().ToArray(), s.stewardDeck.Count, s.diplomatDeck.Count);
         return new PositionView(revision, s.phase.ToString(), s.round, Hand(s), s.active, Editable(s), FirstEditable(s),
             s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1, table,
-            rules.Choices().Select(choice => new ActionView(choice.id, choice.label, choice.asset)).ToArray());
+            rules.Choices().Select(choice => new ActionView(choice.id, ActionLabel(s, choice), choice.asset)).ToArray(),
+            PendingGardeners(s));
+    }
+
+    internal static string ActionLabel(State state, Choice choice)
+    {
+        if (state.tasks.Count == 0 || state.tasks[0].kind != "round-gardens") return choice.label;
+        var task = state.tasks[0];
+        int garden = choice.target;
+        if (garden < 0)
+        {
+            int separator = choice.id.IndexOf(':');
+            if (separator < 0 || !int.TryParse(choice.id.AsSpan(separator + 1), out int index) ||
+                (uint)index >= (uint)task.children.Count)
+                return choice.label;
+            garden = task.children[index].arg;
+        }
+        int piece = Array.IndexOf(state.players[state.active].gardeners, garden);
+        return piece < 0 ? choice.label : $"园丁 {piece + 1} · 花园 {garden + 1} · {choice.label}";
     }
 
     public static object CatalogView() => new
@@ -86,7 +105,9 @@ static class PositionEditor
             "每色桥须有一张岩石花园和一张植物花园，花园牌不可重复。");
 
         state.order = [board.First, 1 - board.First];
-        state.active = state.phase == Phase.Draft ? state.order[1 - state.draftIndex] : state.order[state.turn % 2];
+        // The next round's first player may change while the current gardener is settling.
+        if (state.phase != Phase.RoundEnd)
+            state.active = state.phase == Phase.Draft ? state.order[1 - state.draftIndex] : state.order[state.turn % 2];
         state.rooms = board.Rooms;
         state.roomColors = board.RoomColors;
         state.gardens = board.Gardens;
@@ -103,6 +124,7 @@ static class PositionEditor
             state.draftActions = board.DraftActions;
         }
 
+        var pendingGardeners = PendingGardeners(state);
         for (int seat = 0; seat < 2; seat++)
         {
             var edit = edits.Players[seat];
@@ -110,6 +132,9 @@ static class PositionEditor
             Check(edit != null && Range(edit.Resources, 7, 0, 999999) &&
                 Range(edit.Courtiers, 5, -1, 6) && Range(edit.Gardeners, 5, -1, 5) &&
                 Range(edit.Warriors, 5, -1, 2), "无效的玩家资源或棋子位置。");
+            for (int piece = 0; piece < player.gardeners.Length; piece++)
+                if (pendingGardeners.Contains(seat * 5 + piece))
+                    Check(edit.Gardeners[piece] == player.gardeners[piece], "请先结算这名园丁的轮末收益，再更改其位置。");
             player.resources = edit.Resources;
             player.courtiers = edit.Courtiers;
             player.gardeners = edit.Gardeners;
@@ -192,8 +217,21 @@ static class PositionEditor
     static bool Range(int[] values, int length, int min, int max) =>
         values?.Length == length && values.All(value => value >= min && value <= max);
 
-    static bool Editable(State s) => (s.phase == Phase.Playing || s.phase == Phase.Draft) &&
-        !s.placed && s.tasks.Count == 0;
+    static bool Editable(State s) => s.phase == Phase.RoundEnd ||
+        (s.phase == Phase.Playing || s.phase == Phase.Draft) && !s.placed && s.tasks.Count == 0;
+
+    static int[] PendingGardeners(State state)
+    {
+        if (state.phase != Phase.RoundEnd) return [];
+        var pending = new List<int>(state.roundGardeners);
+        foreach (var task in state.tasks.Where(task => task.kind == "round-gardens"))
+            foreach (var reward in task.children)
+            {
+                int piece = Array.IndexOf(state.players[state.active].gardeners, reward.arg);
+                if (piece >= 0) pending.Add(state.active * 5 + piece);
+            }
+        return pending.ToArray();
+    }
 
     static bool FirstEditable(State s) => s.phase != Phase.Draft || s.draftIndex == 0;
 
