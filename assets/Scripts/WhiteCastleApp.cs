@@ -25,7 +25,7 @@ namespace WhiteCastle
         readonly Dictionary<int,List<RectTransform>> lanternCardRects=new Dictionary<int,List<RectTransform>>();
         readonly List<TabletopBoardGesture> gestures=new List<TabletopBoardGesture>();
         readonly List<TabletopBoardPulse> seatPulses=new List<TabletopBoardPulse>();
-        TMP_FontAsset font, coinFont;
+        TMP_FontAsset font;
         Material counterFontMaterial, coinFontMaterial, boardSurfaceMaterial;
         TabletopMotion motion;
         RectTransform inspectionSource;
@@ -70,7 +70,6 @@ namespace WhiteCastle
             Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
             font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
             if(font==null) throw new Exception("4K SDF UI font asset is missing");
-            coinFont=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF") ?? font;
             if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));
             var canvas=new GameObject("WhiteCastleCanvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             var rootCanvas = canvas.GetComponent<Canvas>();
@@ -555,8 +554,7 @@ namespace WhiteCastle
             var text = Label(image.rectTransform, value.ToString(), Vector2.zero, new Vector2(100,76), maxSize, Color.white);
             if (coin)
             {
-                if (coinFontMaterial == null) coinFontMaterial = CounterMaterial(coinFont, Color.black, .12f);
-                text.font = coinFont;
+                if (coinFontMaterial == null) coinFontMaterial = CounterMaterial(font, Color.black, .12f);
                 text.fontSharedMaterial = coinFontMaterial;
             }
             else

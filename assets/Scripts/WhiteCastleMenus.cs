@@ -358,7 +358,7 @@ namespace WhiteCastle
             if(root.GetComponentsInChildren<Text>(true).Length!=0) throw new Exception("Smoke: legacy bitmap UI text remains");
             foreach(var text in root.GetComponentsInChildren<TMP_Text>())
             {
-                if(text.font!=font && text.fontSharedMaterial!=coinFontMaterial)
+                if(text.font!=font)
                     throw new Exception("Smoke: UI text is not using an approved SDF font");
                 text.ForceMeshUpdate();
             }
