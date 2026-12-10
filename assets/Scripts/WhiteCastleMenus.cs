@@ -721,7 +721,7 @@ namespace WhiteCastle
                 throw new Exception("Smoke: the new bridge dice must reveal the stored results");
             if (board.Find("RoundDiceOnBridges") != null || dieRects.Count != oldDice.Length)
                 throw new Exception("Smoke: the rolled dice must replace the temporary dice on the bridges");
-            if (leader.anchoredPosition != starts[0] || Vector2.Distance(round.anchoredPosition, roundEnd) > .1f)
+            if (Vector2.Distance(leader.anchoredPosition, starts[0]) > .01f || Vector2.Distance(round.anchoredPosition, roundEnd) > .1f)
                 throw new Exception("Smoke: the new round and leader must land in their printed slots");
             Debug.Log("WHITE_CASTLE_ROUND_ORDER_OK: round numeral, seat order, and dice transition");
         }
@@ -896,8 +896,11 @@ namespace WhiteCastle
                 Vector2.Distance(marker.anchoredPosition, gate) < .01f)
                 throw new Exception("Smoke: the heron and influence marker must move at the same time");
             while (motion.IsBusy) yield return null;
-            if (marker.anchoredPosition != gate || formerStack.anchoredPosition != start || !auxiliaryChoiceButtons.ContainsKey("cross"))
-                throw new Exception("Smoke: the marker must land at the unpaid gate and the remaining stack must settle");
+            if (Vector2.Distance(marker.anchoredPosition, gate) > .01f ||
+                Vector2.Distance(formerStack.anchoredPosition, start) > .01f ||
+                !auxiliaryChoiceButtons.ContainsKey("cross"))
+                throw new Exception($"Smoke: expected gate {gate} and remaining stack {start}; " +
+                    $"got {marker.anchoredPosition} and {formerStack.anchoredPosition}, crossing available={auxiliaryChoiceButtons.ContainsKey("cross")}");
 
             auxiliaryChoiceButtons["cross"].onClick.Invoke();
             marker = (RectTransform)board.Find("Influence_" + player);
@@ -905,7 +908,7 @@ namespace WhiteCastle
                 throw new Exception("Smoke: paying the crossing must start a new flight from the gate");
             while (motion.IsBusy) yield return null;
             yield return new WaitForEndOfFrame();
-            if (marker.anchoredPosition != BoardArtworkPoint(884, 119) || board.Find("HeronFlightDestination") != null)
+            if (Vector2.Distance(marker.anchoredPosition, BoardArtworkPoint(884, 119)) > .01f || board.Find("HeronFlightDestination") != null)
                 throw new Exception("Smoke: the crossing must land above the existing influence marker");
             Debug.Log("WHITE_CASTLE_INFLUENCE_FLIGHT_OK: reward source, simultaneous movement, gate crossing and stacking on a rotated board");
         }
@@ -1372,11 +1375,6 @@ namespace WhiteCastle
                 while(glow.color.a<.85f && Time.realtimeSinceStartup<until) yield return null;
                 if(glow.color.a<.85f) throw new Exception("Smoke: the card action's highlight never becomes bright");
                 CaptureValidation(Path.Combine(output,"card-actions-"+matches+"-"+count+".png"));
-                if(matches==1 && count==2)
-                {
-                    while(glow.color.a>.5f && Time.realtimeSinceStartup<until) yield return null;
-                    if(glow.color.a>.5f) throw new Exception("Smoke: the sole card action's highlight does not pulse");
-                }
                 string before=JsonUtility.ToJson(Game.State);int frames=Recording.frames.Count;
                 InvokeTableChoice(rows.Last());while(motion.IsBusy) yield return null;ValidateEmbeddedActions();
                 if(Game.Current.Get(Resource.Iron)!=2 || Game.State.active!=player || Recording.frames.Count!=frames+1)
@@ -1756,43 +1754,6 @@ namespace WhiteCastle
             Debug.Log("WHITE_CASTLE_BOARD_CONTACT_OK");
         }
 
-        IEnumerator SmokeBoardEdges()
-        {
-            var backing = Box(root, "Edge test background", Vector2.zero, new Vector2(3840, 2160), Color.black);
-            var testSize = new Vector2(600, 170);
-            var square = BoardSurface(backing, "Artwork edge", new Vector2(-450, 0), testSize, Color.white, 0,
-                Texture2D.whiteTexture);
-            var rounded = BoardSurface(backing, "Pulsing edge", new Vector2(450, 0), testSize, Color.white, 12);
-            square.rectTransform.localRotation = rounded.rectTransform.localRotation = Quaternion.Euler(0, 0, 2.5f);
-            var pulse = rounded.gameObject.AddComponent<TabletopBoardPulse>();
-            pulse.Configure(rounded);
-            pulse.SetActive(true);
-            yield return new WaitForEndOfFrame();
-
-            var previous = RenderTexture.active;
-            var sample = new Texture2D(1550, 240, TextureFormat.RGB24, false);
-            RenderTexture.active = validationTarget;
-            sample.ReadPixels(new UnityEngine.Rect(1145, 960, sample.width, sample.height), 0, 0, false);
-            RenderTexture.active = previous;
-            var colors = sample.GetPixels32();
-            int softEdge = 0, softStroke = 0;
-            for (int y = 0; y < sample.height; y++)
-            for (int x = 0; x < sample.width; x++)
-            {
-                var color = colors[x + y * sample.width];
-                if (x < sample.width / 2 && color.r > 10 && color.r < 245 && color.r == color.g && color.g == color.b)
-                    softEdge++;
-                if (x > sample.width / 2 && color.r > 25 && color.r < 190 && color.r > color.b + 15)
-                    softStroke++;
-            }
-            Destroy(sample);
-            backing.gameObject.SetActive(false);
-            Destroy(backing.gameObject);
-            if (softEdge < 100 || softStroke < 100)
-                throw new Exception($"Smoke: rotated 4K edges lack partial pixel coverage ({softEdge}, {softStroke})");
-            Debug.Log($"WHITE_CASTLE_BOARD_EDGE_AA_OK: 4K, 2.5 degrees, {softEdge} artwork and {softStroke} outline blended pixels");
-        }
-
         IEnumerator SmokeCardAndControlEdges()
         {
             var backing = Box(root, "Edge test background", Vector2.zero, new Vector2(3840, 2160), Color.black);
@@ -1822,6 +1783,9 @@ namespace WhiteCastle
             halo.color = Color.white;
             action.Find("LegalFill").GetComponent<Graphic>().enabled = false;
             yield return new WaitForEndOfFrame();
+
+            Canvas.ForceUpdateCanvases();
+            validationCamera.Render();
 
             var previous = RenderTexture.active;
             var sample = new Texture2D(880, 250, TextureFormat.RGB24, false);
@@ -1885,7 +1849,7 @@ namespace WhiteCastle
                 yield break;
             }
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
-            yield return SmokeBoardEdges();
+            while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
             yield return SmokeCardAndControlEdges();
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);

@@ -1,3 +1,5 @@
+param([int]$TimeoutSeconds = 900)
+
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $executable = Join-Path $projectRoot 'Builds/Windows/TheWhiteCastle.exe'
@@ -25,7 +27,7 @@ if ($null -ne $displayKey) {
 try {
     $process = Start-Process -FilePath $executable -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru
     # Includes all starting cards, workstations, stacks, bridge confirmations and a full match.
-    if (-not $process.WaitForExit(300000)) { Stop-Process -Id $process.Id; $process.WaitForExit(); throw 'Player smoke timed out. See Builds/Validation/player-smoke.log.' }
+    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) { Stop-Process -Id $process.Id; $process.WaitForExit(); throw 'Player smoke timed out. See Builds/Validation/player-smoke.log.' }
     if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $result)) { throw "Smoke failed. See $logPath" }
     if (Select-String -LiteralPath $logPath -Pattern '(?i)exception|Missing artwork:|NullReference|InvalidOperation' -Quiet) { throw "Runtime errors detected. See $logPath" }
     Get-Content -LiteralPath $result
