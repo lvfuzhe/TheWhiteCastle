@@ -92,7 +92,10 @@ static partial class BgaPosition
             if (action.ValueKind == JsonValueKind.Object) player.actionCard = ActionCard(action);
             foreach (var card in Rows(source, "lanternCards").OrderBy(card => card.Number("locationArg")))
             {
-                if (card.String("type") == "starting-resources")
+                string type = card.String("type");
+                // StartingLantern already includes the decree granted by the resource card.
+                if (type == "decree") continue;
+                if (type == "starting-resources")
                 {
                     player.startingResource = card.Number("typeArg");
                     player.lantern.AddRange(Catalog.StartingLantern(player.startingResource));
