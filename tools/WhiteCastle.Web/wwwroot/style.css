@@ -62,11 +62,11 @@ select:disabled, input:disabled { color: var(--muted); background-color: #f1ede3
 .tabletop-heading { margin-bottom: 10px; flex-wrap: wrap; }
 .tabletop-tools { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
 .tabletop-heading p { font-size: .78rem; color: var(--muted); }
-.board-zoom { display: none; min-height: 28px; padding: 3px 8px; font-size: .76rem; }
+.board-zoom { flex-shrink: 0; min-height: 28px; padding: 3px 8px; font-size: .76rem; }
 .main-scroll { overflow: auto; padding: max(12px, 2%) 0 0; background: #2d342a; border-radius: 7px; scrollbar-color: #898770 #353a2e; }
 .board-plate { position: relative; container-type: inline-size; isolation: isolate; }
 .main-board { aspect-ratio: 2250 / 1150; }
-.tabletop:has(.board-zoom[aria-pressed="true"]) .main-board { min-width: max(640px, 145%); }
+#tabletop.zoomed .main-board { min-width: max(640px, 145%); }
 .player-board { aspect-ratio: 1750 / 1145; }
 .board-art { display: block; width: 100%; height: 100%; object-fit: fill; }
 .table-token {
@@ -220,7 +220,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 @media (max-width: 1080px) {
   .dice-grid { grid-template-columns: 1fr; }
   .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .board-zoom { display: inline-block; }
 }
 @media (max-width: 780px) {
   main { padding-top: 17px; }

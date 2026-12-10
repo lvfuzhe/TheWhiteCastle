@@ -64,7 +64,7 @@
             <h2 id="tabletop-title">主版图</h2>
             <div class="tabletop-tools">
               <p>点选骰子、棋子或卡牌可定位到编辑项</p>
-              <button type="button" class="button secondary board-zoom" id="board-zoom" aria-controls="tabletop" aria-pressed="false">放大版图</button>
+              <button type="button" class="button secondary board-zoom" id="board-zoom" aria-controls="main-board-viewport" disabled>展开版图</button>
             </div>
           </div>
           <div id="tabletop"></div>
@@ -95,19 +95,19 @@
             <label>
               <span>我方策略</span>
               <select id="own-strategy" disabled>
-                <option value="win-rate">以胜率为目标</option>
+                <option value="win-rate" selected>以胜率为目标</option>
                 <option value="lower-rival-score">压低对手得分</option>
                 <option value="raise-own-score">提高我方得分</option>
-                <option value="normal" selected>正常（弱档）</option>
+                <option value="normal">正常（弱档）</option>
               </select>
             </label>
             <label>
               <span>对手策略</span>
               <select id="opponent-strategy" disabled>
-                <option value="win-rate">以胜率为目标</option>
+                <option value="win-rate" selected>以胜率为目标</option>
                 <option value="lower-rival-score">压低我方得分</option>
                 <option value="raise-own-score">提高对手自身得分</option>
-                <option value="normal" selected>正常（弱档）</option>
+                <option value="normal">正常（弱档）</option>
               </select>
             </label>
           </div>
@@ -142,7 +142,7 @@
             <div><span>当前分支数</span><strong id="action-count">0</strong></div>
           </div>
           <form class="comparison-controls" id="comparison">
-            <label><span>每个动作的终局样本数</span><input id="samples" type="number" value="16" required min="1" max="2147483647"></label>
+            <label><span>每个动作的终局样本数</span><input id="samples" type="number" value="160000" required min="1" max="2147483647"></label>
             <button class="button secondary" id="balance" type="button" disabled>均衡采样</button>
             <button class="button secondary" id="compare" disabled>补采样</button>
           </form>

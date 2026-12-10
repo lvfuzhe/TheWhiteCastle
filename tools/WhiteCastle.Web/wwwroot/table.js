@@ -332,9 +332,10 @@ export function renderTable(root, catalog, position, edits, openEditor) {
   const main = plate('main-board', '/art/board/main.jpg', '姬路城主版图');
   renderMain(main, catalog, position, edits, editAt, drawDie);
   const scroll = element('div', 'main-scroll', main);
+  scroll.id = 'main-board-viewport';
   scroll.tabIndex = 0;
   scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', '主版图，窄屏可横向滚动');
+  scroll.setAttribute('aria-label', '主版图');
   const scrollLeft = root.querySelector('.main-scroll')?.scrollLeft ?? 0;
   root.replaceChildren(scroll,
     ...(position.phase === 'Draft' ? [renderDraft(catalog, edits, editAt)] : []),

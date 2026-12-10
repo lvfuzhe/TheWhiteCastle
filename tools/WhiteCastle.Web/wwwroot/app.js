@@ -266,6 +266,7 @@ function updateControls() {
   byId('generate').disabled = held;
   byId('hand').disabled = held;
   byId('seed').disabled = held;
+  byId('board-zoom').disabled = !position;
   byId('configuration-name').disabled = held || !position;
   byId('save-config').disabled = held || !position;
   configurationList.disabled = held || configurations.length === 0;
@@ -700,10 +701,8 @@ byId('bga-import').addEventListener('submit', event => {
 });
 byId('editor-form').addEventListener('submit', event => event.preventDefault());
 byId('board-zoom').addEventListener('click', event => {
-  const button = event.currentTarget;
-  const expanded = button.getAttribute('aria-pressed') === 'true';
-  button.setAttribute('aria-pressed', String(!expanded));
-  button.textContent = expanded ? '放大版图' : '查看全图';
+  const expanded = byId('tabletop').classList.toggle('zoomed');
+  event.currentTarget.textContent = expanded ? '缩小版图' : '展开版图';
 });
 byId('apply').addEventListener('click', () => {
   if (byId('editor-form').reportValidity()) changePosition('/api/position', edits);
