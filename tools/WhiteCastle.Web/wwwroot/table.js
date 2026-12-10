@@ -290,35 +290,27 @@ function drawLantern(board, catalog, player, tab, editAt) {
       editAt(tab, field), 'board-card lantern-card'));
 }
 
-function renderDraft(catalog, edits, editAt, independent) {
-  const section = element('section', 'tabletop-draft', element('h3', '', independent ? '可选起始牌' : '可选起始组合'));
+function renderDraft(catalog, edits, editAt) {
+  const section = element('section', 'tabletop-draft', element('h3', '', '可选起始组合'));
   const list = element('div', 'draft-options');
-  function draftCard(record, label) {
-    if (!record) return [];
-    const button = element('button', 'draft-card', picture(record.asset));
-    button.type = 'button';
-    button.title = label + ' · ' + record.label;
-    button.setAttribute('aria-label', button.title);
-    button.addEventListener('click', editAt('board', label));
-    return [button];
-  }
-  if (independent) {
-    for (const [ids, cards, label] of [
-      [edits.board.draftResources, catalog.starting, '起始资源牌'],
-      [edits.board.draftActions, catalog.cards, '起始行动牌']
+  edits.board.draftResources.forEach((id, index) => {
+    if (!id) return;
+    const group = element('div', 'draft-option');
+    for (const [record, type] of [
+      [catalog.starting.find(item => item.id === id), '资源牌'],
+      [catalog.cards.find(item => item.id === edits.board.draftActions[index]), '行动牌']
     ]) {
-      list.append(element('div', 'draft-option', ...ids.flatMap((id, index) =>
-        draftCard(cards.find(item => item.id === id), label + ' ' + (index + 1)))));
+      if (!record) continue;
+      const label = '组合 ' + (index + 1) + ' · ' + type;
+      const button = element('button', 'draft-card', picture(record.asset));
+      button.type = 'button';
+      button.title = label + ' · ' + record.label;
+      button.setAttribute('aria-label', button.title);
+      button.addEventListener('click', editAt('board', label));
+      group.append(button);
     }
-  } else {
-    edits.board.draftResources.forEach((id, index) => {
-      if (!id) return;
-      const prefix = '组合 ' + (index + 1) + ' · ';
-      list.append(element('div', 'draft-option',
-        ...draftCard(catalog.starting.find(item => item.id === id), prefix + '资源牌'),
-        ...draftCard(catalog.cards.find(item => item.id === edits.board.draftActions[index]), prefix + '行动牌')));
-    });
-  }
+    list.append(group);
+  });
   section.append(list);
   return section;
 }
@@ -345,7 +337,7 @@ export function renderTable(root, catalog, position, edits, openEditor) {
   scroll.setAttribute('aria-label', '主版图');
   const scrollLeft = root.querySelector('.main-scroll')?.scrollLeft ?? 0;
   root.replaceChildren(scroll,
-    ...(position.phase === 'Draft' ? [renderDraft(catalog, edits, editAt, position.independentDraft)] : []),
+    ...(position.phase === 'Draft' ? [renderDraft(catalog, edits, editAt)] : []),
     element('div', 'player-boards', ...edits.players.map((_, seat) => renderPlayer(catalog, position, edits, seat, editAt, drawDie))));
   scroll.scrollLeft = scrollLeft;
 }

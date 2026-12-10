@@ -11,7 +11,7 @@ sealed record ActionView(string Id, string Label, string Asset);
 sealed record TableView(int[] BridgeBeforePlacement, int[] WellDice, int[] DaimyoCourtiers, int Stewards, int Diplomats);
 sealed record PositionView(int Revision, string Phase, int Round, int Hand, int Active, bool Editable, bool FirstEditable,
     string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, TableView Table, ActionView[] Actions,
-    int[] PendingGardeners, string[] SeatNames, bool IndependentDraft);
+    int[] PendingGardeners, string[] SeatNames);
 
 static class PositionEditor
 {
@@ -51,7 +51,7 @@ static class PositionEditor
             s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1, table,
             rules.Choices().Select(choice => new ActionView(choice.id, ActionLabel(s, choice), choice.asset)).ToArray(),
             PendingGardeners(s), s.players.Select((player, seat) =>
-                string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray(), s.independentDraft);
+                string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray());
     }
 
     internal static string ActionLabel(State state, Choice choice)
@@ -121,7 +121,7 @@ static class PositionEditor
         {
             Check(Range(board.DraftResources, 3, 0, 9) &&
                 board.DraftActions?.Length == 3 && board.DraftActions.Select((card, slot) =>
-                    state.independentDraft && state.draftActions[slot] == 0 ? card == 0 : card is >= 301 and <= 303).All(same => same) &&
+                    card is >= 301 and <= 303 || (card == 0 && board.DraftResources[slot] == 0)).All(valid => valid) &&
                 state.draftResources.Select((card, slot) => (card == 0) == (board.DraftResources[slot] == 0)).All(same => same),
                 "无效的起始组合。");
             state.draftResources = board.DraftResources;

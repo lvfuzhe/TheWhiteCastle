@@ -211,17 +211,21 @@ static partial class BgaPosition
     static void ReadDraft(State state, JsonElement data, JsonElement boardState, JsonElement[] events)
     {
         state.phase = Phase.Draft;
-        state.independentDraft = true;
         state.placed = boardState.Number("id") != 15;
         state.draftIndex = state.active == state.order[1] ? 0 : 1;
         int picked = state.draftIndex + (state.placed ? 1 : 0);
         Check(state.round == 1 && state.turn == 0 && picked == state.players.Count(player =>
             player.startingResource is >= 1 and <= 9 && player.actionCard != 0), "BGA 的选牌顺序与已选卡牌不符。");
-        var resources = Rows(data, "startingResourceCards").Select(card => card.Number("typeArg")).ToArray();
-        var actions = Rows(data, "startingActionCards").Select(ActionCard).ToArray();
+        // The BGA client pairs cards with the same draft slot, regardless of their array order.
+        var resourceCards = Rows(data, "startingResourceCards").OrderBy(card => card.Number("locationArg")).ToArray();
+        var actionCards = Rows(data, "startingActionCards").OrderBy(card => card.Number("locationArg")).ToArray();
+        var slots = resourceCards.Select(card => card.Number("locationArg")).ToArray();
+        var resources = resourceCards.Select(card => card.Number("typeArg")).ToArray();
+        var actions = actionCards.Select(ActionCard).ToArray();
         Check(resources.Length == 3 - picked && actions.Length == resources.Length &&
+            slots.Distinct().Count() == slots.Length && slots.SequenceEqual(actionCards.Select(card => card.Number("locationArg"))) &&
             resources.All(card => card is >= 1 and <= 9) && actions.All(card => card is >= 301 and <= 303),
-            "BGA 的起始选牌数据不完整。");
+            "BGA 的起始组合数据不完整。");
         Array.Resize(ref resources, 3);
         Array.Resize(ref actions, 3);
         state.draftResources = resources;

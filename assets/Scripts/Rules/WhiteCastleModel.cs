@@ -98,6 +98,7 @@ namespace WhiteCastle
         public List<int> daimyoArrivals = new List<int>(); // Player index * 5 + reserve slot.
         public int[] draftResources;
         public int[] draftActions;
+        // Identifies old analysis saves whose draft card pairings cannot be recovered.
         public bool independentDraft;
         public List<Effect> tasks = new List<Effect>();
         public List<int> roundGardeners = new List<int>();
@@ -134,7 +135,6 @@ namespace WhiteCastle
             if (effectPool == null) effectPool = new List<Effect>(48);
             version=source.version; random=includeHidden ? source.random : 1; phase=source.phase; round=source.round;
             turn=source.turn; active=source.active; draftIndex=source.draftIndex; stamp=source.stamp;
-            independentDraft=source.independentDraft;
             nextDie=source.nextDie; domainBonusMask=source.domainBonusMask; placed=source.placed;
             rightBridgeMask=source.rightBridgeMask; daimyo=source.daimyo; last=source.last;
             usedDice=usedEffects=0;

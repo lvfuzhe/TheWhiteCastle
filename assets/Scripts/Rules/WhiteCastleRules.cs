@@ -242,23 +242,9 @@ namespace WhiteCastle
             else if(s.phase==Phase.Draft)
             {
                 if(s.placed) options.Add(new Choice("confirm","确定起始选择"));
-                else for(int i=0;i<s.draftResources.Length;i++)
-                {
-                    int resource=s.draftResources[i];
-                    if(resource==0) continue;
-                    if(s.independentDraft)
-                    {
-                        for(int j=0;j<s.draftActions.Length;j++)
-                        {
-                            int action=s.draftActions[j];
-                            if(action==0) continue;
-                            options.Add(new Choice("draft:"+i+":"+j,"起始资源 #"+resource+" / "+Catalog.Describe(Catalog.Cards[action].rows[0]),
-                                "Bga/cards/base/starting-resources/"+resource.ToString("00")+"-front"));
-                        }
-                    }
-                    else options.Add(new Choice("draft:"+i,"组合 "+(i+1)+" · 起始资源 #"+resource+" / "+Catalog.Describe(Catalog.Cards[s.draftActions[i]].rows[0]),
-                        "Bga/cards/base/starting-resources/"+resource.ToString("00")+"-front"));
-                }
+                else for(int i=0;i<s.draftResources.Length;i++) if(s.draftResources[i]!=0)
+                    options.Add(new Choice("draft:"+i,"组合 "+(i+1)+" · 起始资源 #"+s.draftResources[i]+" / "+Catalog.Describe(Catalog.Cards[s.draftActions[i]].rows[0]),
+                        "Bga/cards/base/starting-resources/"+s.draftResources[i].ToString("00")+"-front"));
             }
             else if(s.phase==Phase.Playing)
             {
@@ -746,10 +732,8 @@ namespace WhiteCastle
             if(a[0]=="draft")
             {
                 int i=int.Parse(a[1]);int resource=s.draftResources[i];
-                int actionSlot=s.independentDraft?int.Parse(a[2]):i;
-                p.startingResource=resource;p.actionCard=s.draftActions[actionSlot];
+                p.startingResource=resource;p.actionCard=s.draftActions[i];
                 p.lantern.AddRange(Catalog.StartingLantern(resource));
-                if(s.independentDraft) s.draftActions[actionSlot]=0;
                 s.draftResources[i]=0;s.placed=true;Push(Catalog.Starting(resource));return;
             }
             if(a[0]=="place")
@@ -784,7 +768,7 @@ namespace WhiteCastle
                 if(s.phase==Phase.Draft)
                 {
                     s.draftIndex++;s.placed=false;
-                    if(s.draftIndex==s.players.Length) {s.phase=Phase.Playing;s.active=s.order[0];s.independentDraft=false;}
+                    if(s.draftIndex==s.players.Length) {s.phase=Phase.Playing;s.active=s.order[0];}
                     else s.active=s.order[s.players.Length-1-s.draftIndex];
                 }
                 else if(s.phase==Phase.RoundEnd) s.placed=false;

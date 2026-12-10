@@ -110,6 +110,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         {
             RequireIdle(request.Revision);
             var saved = configurations.Load(request.Id);
+            RequirePairedDraft(saved.State);
             try
             {
                 var restored = PositionEditor.Open(saved.State);
@@ -156,6 +157,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         {
             RequireIdle(request.Revision);
             var saved = archives.Load(request.Id);
+            RequirePairedDraft(saved.State);
             try
             {
                 var settings = ValidateSettings(saved.Settings);
@@ -179,6 +181,12 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 throw new InvalidOperationException("搜索存档已损坏，或与当前规则不兼容。", error);
             }
         }
+    }
+
+    static void RequirePairedDraft(State state)
+    {
+        if (state is { phase: Phase.Draft, independentDraft: true })
+            throw new InvalidOperationException("这份存档来自旧版 BGA 开局选牌导入，请重新导入盘面以恢复起始组合。");
     }
 
     static SearchSettings ValidateSettings(SearchSettings settings)

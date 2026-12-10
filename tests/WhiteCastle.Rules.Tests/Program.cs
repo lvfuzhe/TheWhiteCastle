@@ -204,21 +204,18 @@ foreach(int count in new[]{2,3,4})
 }
 {
     var draft=Rules.NewGame(2,42).State;
-    draft.independentDraft=true;
-    draft.draftResources=new[]{2,3,6};
-    draft.draftActions=new[]{301,302,303};
+    draft.draftResources=new[]{2,0,6};
+    draft.draftActions=new[]{303,0,301};
+    draft.active=draft.order[0];
+    draft.draftIndex=1;
     var r=new Rules(draft);
-    Check(r.Choices().Count(choice=>choice.id.StartsWith("draft:"))==9,"independent draft uses both card pools");
-    r.Apply("draft:0:2");
-    Check(r.Current.startingResource==2 && r.Current.actionCard==303,"draft selects different slots in the two pools");
-    Check(r.State.draftResources.SequenceEqual(new[]{0,3,6}) && r.State.draftActions.SequenceEqual(new[]{301,302,0}),
-        "draft removes just the chosen resource and action cards");
-    Drain(r);r.Apply("confirm");
     Check(r.Choices().Where(choice=>choice.id.StartsWith("draft:")).Select(choice=>choice.id).SequenceEqual(
-        new[]{"draft:1:0","draft:1:1","draft:2:0","draft:2:1"}),"next drafter can choose among the remaining cards");
-    r.Apply("draft:2:0");Drain(r);r.Apply("confirm");
-    Check(r.State.phase==Phase.Playing && !r.State.independentDraft && r.State.active==r.State.order[0],
-        "independent draft ends with the first scheduled placement");
+        new[]{"draft:0","draft:2"}),"draft offers each remaining pair once");
+    r.Apply("draft:2");
+    Check(r.Current.startingResource==6 && r.Current.actionCard==301,"draft grants both cards from the selected slot");
+    Drain(r);r.Apply("confirm");
+    Check(r.State.phase==Phase.Playing && r.State.active==r.State.order[0],
+        "draft ends with the first scheduled placement");
 }
 {
     var r=Ready();var s=r.State;int player=s.active,other=(player+1)%2;
