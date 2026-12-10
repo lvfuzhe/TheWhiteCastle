@@ -45,7 +45,7 @@ select:disabled, input:disabled { color: var(--muted); background-color: #f1ede3
 .notice[data-tone="success"] { border-color: #47734e; background: #e7efe2; color: #2b5032; }
 .notice[data-tone="pending"] { border-color: var(--line); background: var(--paper); color: var(--ink); }
 .configurations { border-bottom: 1px solid var(--line); }
-.configurations > summary { padding: 9px 13px; font-size: .88rem; font-weight: 650; }
+:is(.configurations, .board-panel) > summary { padding: 9px 13px; font-size: .88rem; font-weight: 650; }
 .configuration-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 13px 12px; }
 .configuration-controls form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 7px; }
 .configuration-controls label { grid-column: 1 / -1; color: var(--muted); font-size: .78rem; }
@@ -58,15 +58,10 @@ select:disabled, input:disabled { color: var(--muted); background-color: #f1ede3
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 30%); gap: 18px; align-items: start; }
 .editor { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .tabletop { padding: 14px; }
-.tabletop-heading, .player-board-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.tabletop-heading { margin-bottom: 10px; flex-wrap: wrap; }
-.tabletop-tools { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
-.tabletop-heading p { font-size: .78rem; color: var(--muted); }
-.board-zoom { flex-shrink: 0; min-height: 28px; padding: 3px 8px; font-size: .76rem; }
+.tabletop > p { margin-bottom: 10px; font-size: .78rem; color: var(--muted); }
 .main-scroll { overflow: auto; padding: max(12px, 2%) 0 0; background: #2d342a; border-radius: 7px; scrollbar-color: #898770 #353a2e; }
 .board-plate { position: relative; container-type: inline-size; isolation: isolate; }
 .main-board { aspect-ratio: 2250 / 1150; }
-#tabletop.zoomed .main-board { min-width: max(640px, 145%); }
 .player-board { aspect-ratio: 1750 / 1145; }
 .board-art { display: block; width: 100%; height: 100%; object-fit: fill; }
 .table-token {
@@ -92,7 +87,10 @@ button.table-token:is(:hover, :focus-visible) { z-index: 2; outline: 2px solid #
 .player-boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .player-board-panel { min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: #f2eee2; }
 .player-board-panel.active-player { border-color: #ae7d42; }
-.player-board-heading { min-height: 35px; padding: 5px 9px; align-items: center; }
+.player-board-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 35px; padding: 5px 9px;
+}
 .player-board-heading h3 { margin: 0; }
 .clan-name { display: flex; align-items: center; gap: 7px; }
 .clan-dot { width: 9px; height: 9px; border-radius: 50%; }

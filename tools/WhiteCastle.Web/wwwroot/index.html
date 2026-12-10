@@ -59,16 +59,13 @@
             </fieldset>
           </form>
         </details>
-        <section class="tabletop" aria-labelledby="tabletop-title">
-          <div class="tabletop-heading">
-            <h2 id="tabletop-title">主版图</h2>
-            <div class="tabletop-tools">
-              <p>点选骰子、棋子或卡牌可定位到编辑项</p>
-              <button type="button" class="button secondary board-zoom" id="board-zoom" aria-controls="main-board-viewport" disabled>展开版图</button>
-            </div>
+        <details class="board-panel">
+          <summary>主版图与个人版图</summary>
+          <div class="tabletop">
+            <p>点选骰子、棋子或卡牌可定位到编辑项</p>
+            <div id="tabletop"></div>
           </div>
-          <div id="tabletop"></div>
-        </section>
+        </details>
         <details class="position-editor" id="position-editor">
           <summary>编辑局面<span id="edit-status" hidden>有待应用的修改</span></summary>
           <div class="editor-toolbar">
