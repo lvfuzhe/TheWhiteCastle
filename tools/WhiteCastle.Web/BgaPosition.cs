@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace WhiteCastle.Web;
 
-static class BgaPosition
+static partial class BgaPosition
 {
     static readonly string[] Rooms = ["main-board-steward-1", "main-board-steward-2", "main-board-steward-3",
         "main-board-diplomat-1", "main-board-diplomat-2"];
@@ -11,12 +11,11 @@ static class BgaPosition
     static readonly int[] RoomTiles = [-3, 3, 8, -2, 4, 9, -1, 5, 10, 1, 6, 2, 7];
     static readonly int[] YardTiles = [4, 3, 1, 2];
     static readonly string[] Resources = ["food", "iron", "pearl", "coin", "seal"];
-    const string UnsupportedAction = "请在 BGA 的放骰前、回合确认或轮末园丁收益开始时导入。";
+    const string UnsupportedAction = "当前 BGA 行动暂时无法还原。可在开局选牌、放骰前、回合确认或轮末园丁结算时导入。";
 
     public static void CheckStage(int stage)
     {
-        if (stage == 15) throw new InvalidOperationException("请完成 BGA 开局选牌后再导入。");
-        Check(stage is 20 or 81 or 82 or 89, UnsupportedAction);
+        Check(stage is 15 or 20 or 50 or 81 or 82 or 89, UnsupportedAction);
     }
 
     public static Rules Read(JsonElement data, JsonElement history, int seed)
@@ -49,8 +48,15 @@ static class BgaPosition
         state.yards = YardTiles.Select(slot => yardTiles[slot].Number("typeArg") - 1 +
             (yardTiles[slot].String("side") == "back" ? 8 : 0)).ToArray();
         var castle = Rows(data, "castleRooms");
-        state.rooms = new[] { "stewardCards", "diplomatCards" }.SelectMany(key => Rows(data, key)
-            .OrderBy(card => card.Number("locationArg")).Select(ActionCard)).ToArray();
+        state.rooms = new int[5];
+        var roomCards = Rows(data, "stewardCards").Concat(Rows(data, "diplomatCards")).ToArray();
+        foreach (var card in roomCards)
+        {
+            int offset = card.String("type") == "steward" ? 0 : 3;
+            int slot = offset + card.Number("locationArg") - 1;
+            Check(slot >= offset && slot < (offset == 0 ? 3 : 5) && state.rooms[slot] == 0, "BGA 的房间卡牌位置无效。");
+            state.rooms[slot] = ActionCard(card);
+        }
         var gardens = Rows(data, "gardenCards").ToDictionary(card => 2 * Find(Colors, card.String("locationArg")) +
             Find(new[] { "plant", "rock" }, card.String("type")));
         state.gardens = Enumerable.Range(0, 6).Select(slot => gardens[slot].Number("typeArg")).ToArray();
@@ -154,14 +160,27 @@ static class BgaPosition
             state.spaces[space].dice.Add(new Die { id = nextId++, color = color, value = die.Number("side") });
         }
         state.nextDie = nextId;
-        Check(state.players.All(player => player.actionCard != 0 && player.startingResource is >= 1 and <= 9),
-            "BGA 未提供完整的个人行动牌或起始资源牌。");
-        state.phase = Phase.Playing;
-        state.draftIndex = state.players.Length;
         state.turn = placed.Length;
-        if (stage == 20)
-            Check(state.turn < 6 && state.active == state.order[state.turn % 2], "BGA 的放骰手数与行动顺序不符。");
-        else ReadPending(state, data, boardState, history);
+        var events = stage is 15 or 20 ? [] : ReadHistory(data, history);
+        int turnStart = Array.FindLastIndex(events, entry => IsState(entry, 20));
+        if (stage == 15 || stage != 20 && turnStart < 0 && events.Any(entry => IsState(entry, 15)))
+            ReadDraft(state, data, boardState, events);
+        else
+        {
+            Check(state.players.All(player => player.actionCard != 0 && player.startingResource is >= 1 and <= 9),
+                "BGA 未提供完整的个人行动牌或起始资源牌。");
+            state.phase = Phase.Playing;
+            state.draftIndex = state.players.Length;
+            if (stage == 20)
+                Check(state.turn < 6 && state.active == state.order[state.turn % 2], "BGA 的放骰手数与行动顺序不符。");
+            else
+            {
+                var activeCard = seats[state.active].GetProperty("actionCard");
+                var actionCards = roomCards.Append(activeCard).Where(card => card.ValueKind == JsonValueKind.Object)
+                    .GroupBy(card => card.Number("id")).ToDictionary(cards => cards.Key, cards => ActionCard(cards.First()));
+                ReadPending(state, boardState, events, turnStart, ids[state.active], actionCards);
+            }
+        }
         Rules.ReconstructPublicCardPools(state);
         Check(state.stewardDeck.Count == data.Number("stewardCardsDeckCount") &&
               state.diplomatDeck.Count == data.Number("diplomatCardsDeckCount"), "BGA 的牌库组成与本地双人规则不符。");
@@ -169,46 +188,69 @@ static class BgaPosition
         return PositionEditor.Open(state);
     }
 
-    static void ReadPending(State state, JsonElement data, JsonElement boardState, JsonElement history)
+    static JsonElement[] ReadHistory(JsonElement data, JsonElement history)
     {
-        int stage = boardState.Number("id");
         int through = data.GetProperty("notifications").Number("last_packet_id");
         var packets = history.EnumerateArray().Where(packet => packet.Number("packet_id") <= through)
             .OrderBy(packet => packet.Number("packet_id")).ToArray();
         Check(packets.Length > 0 && packets[^1].Number("packet_id") == through, "BGA 行动记录不完整，请重试。");
-        var events = packets.SelectMany(packet => Rows(packet, "data")).ToArray();
-        int turnStart = Array.FindLastIndex(events, entry => IsState(entry, 20));
+        var events = new List<JsonElement>();
+        foreach (var packet in packets)
+        {
+            var entries = Rows(packet, "data");
+            // One BGA move can serialize the previous active state again before
+            // reporting its final decision. Only that final menu is actionable.
+            int lastDecision = Array.FindLastIndex(entries, IsDecision);
+            for (int i = 0; i < entries.Length; i++)
+                if (i == lastDecision || !IsDecision(entries[i]))
+                    events.Add(entries[i]);
+        }
+        return events.ToArray();
+    }
+
+    static void ReadDraft(State state, JsonElement data, JsonElement boardState, JsonElement[] events)
+    {
+        state.phase = Phase.Draft;
+        state.independentDraft = true;
+        state.placed = boardState.Number("id") != 15;
+        state.draftIndex = state.active == state.order[1] ? 0 : 1;
+        int picked = state.draftIndex + (state.placed ? 1 : 0);
+        Check(state.round == 1 && state.turn == 0 && picked == state.players.Count(player =>
+            player.startingResource is >= 1 and <= 9 && player.actionCard != 0), "BGA 的选牌顺序与已选卡牌不符。");
+        var resources = Rows(data, "startingResourceCards").Select(card => card.Number("typeArg")).ToArray();
+        var actions = Rows(data, "startingActionCards").Select(ActionCard).ToArray();
+        Check(resources.Length == 3 - picked && actions.Length == resources.Length &&
+            resources.All(card => card is >= 1 and <= 9) && actions.All(card => card is >= 301 and <= 303),
+            "BGA 的起始选牌数据不完整。");
+        Array.Resize(ref resources, 3);
+        Array.Resize(ref actions, 3);
+        state.draftResources = resources;
+        state.draftActions = actions;
+        if (!state.placed) return;
+        var decision = UnderlyingDecision(boardState, events);
+        if (decision.Number("id") == 89) return;
+        var actionsLeft = Decisions(decision);
+        Check(actionsLeft.Length == 1, UnsupportedAction);
+        var action = actionsLeft[0];
+        Check(action.ValueKind == JsonValueKind.Object && action.String("type") == "GainResourceAction" &&
+            action.String("resourceType") == "resource", UnsupportedAction);
+        state.tasks.Add(Catalog.Gain(Resource.Any, action.Number("qty")));
+    }
+
+    static void ReadPending(State state, JsonElement boardState, JsonElement[] events, int turnStart, string player,
+        Dictionary<int, int> actionCards)
+    {
         int gardensStart = Array.FindLastIndex(events, entry => IsState(entry, 91));
         if (gardensStart > turnStart && state.turn == 6 && state.round < 3)
         {
-            int orderStart = Array.FindLastIndex(events, gardensStart, entry => IsState(entry, 90));
-            Check(orderStart > turnStart && stage is 81 or 82, UnsupportedAction);
-            Check(events.Skip(gardensStart + 1).All(entry =>
-                entry.String("type") is "gameLog" or "gameStateChange" or "updateReflexionTime"), UnsupportedAction);
-            var group = boardState.GetProperty("args");
-            var bgaActions = (stage == 81 ? Rows(group, "actions") : [group.GetProperty("action")])
-                .Select(ActionKey).Order(StringComparer.Ordinal).ToArray();
-            var eligible = Enumerable.Range(state.active * 5, 5)
-                .Where(id => EligibleGarden(state, id)).ToArray();
-            var localActions = eligible.Select(id => GardenKey(state.gardens[state.players[state.active].gardeners[id % 5]]))
-                .Order(StringComparer.Ordinal).ToArray();
-            var previousDecisions = events.Skip(gardensStart + 1).Where(entry => IsState(entry, 81) || IsState(entry, 82));
-            bool initialDecision = stage == 81
-                ? previousDecisions.Count() == 1
-                : previousDecisions.All(entry => IsState(entry, 82) &&
-                    entry.GetProperty("args").GetProperty("args").GetProperty("action").Number("id") ==
-                    group.GetProperty("action").Number("id"));
-            Check(bgaActions.Length > 0 && bgaActions.SequenceEqual(localActions) && initialDecision, UnsupportedAction);
-            state.phase = Phase.RoundEnd;
-            state.placed = true;
-            var pending = eligible.Select(id => new Effect("garden-repeat", 1, state.players[state.active].gardeners[id % 5]));
-            state.tasks.Add(new Effect("round-gardens", 1, 0, pending.ToArray()));
-            if (state.order[0] == state.active)
-                state.roundGardeners.AddRange(Enumerable.Range(state.order[1] * 5, 5).Where(id => EligibleGarden(state, id)));
+            Check(events[gardensStart].GetProperty("args").String("active_player") == player,
+                "BGA 的轮末园丁行动记录不完整。");
+            ReadRoundEnd(state, boardState, events[(gardensStart + 1)..], player, actionCards);
         }
         else
         {
-            Check(stage == 89 && state.turn > 0 && turnStart >= 0 && state.order[(state.turn - 1) % 2] == state.active,
+            Check(boardState.Number("id") == 89 && state.turn > 0 && turnStart >= 0 &&
+                state.order[(state.turn - 1) % 2] == state.active,
                 UnsupportedAction);
             Check(events.Skip(turnStart).Any(entry => IsState(entry, 30)), UnsupportedAction);
             state.turn--;

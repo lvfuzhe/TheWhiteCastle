@@ -57,8 +57,7 @@ sealed class BgaClient : IDisposable
             await LoadSession(ct);
             using var info = await Api("/table/table/tableinfos.html", ct, ("id", table));
             var data = info.RootElement;
-            if (data.String("id") != table || data.String("game_name") != "thewhitecastle" ||
-                data.Number("max_player") != 2)
+            if (data.String("id") != table || data.String("game_name") != "thewhitecastle")
                 throw new InvalidOperationException("请选择姬路城双人对局。");
             if (data.String("status") is not ("play" or "asyncplay"))
                 throw new InvalidOperationException("请选择可访问且正在进行的姬路城对局。");
@@ -70,7 +69,7 @@ sealed class BgaClient : IDisposable
             using var snapshot = Snapshot(page);
             var phase = snapshot.RootElement.GetProperty("gamestate").Number("id");
             BgaPosition.CheckStage(phase);
-            if (phase == 20)
+            if (phase is 15 or 20)
                 return BgaPosition.Read(snapshot.RootElement, default, seed);
 
             origin = new Uri(gamePage.GetLeftPart(UriPartial.Authority));

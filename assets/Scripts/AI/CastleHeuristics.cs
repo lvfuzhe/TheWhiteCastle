@@ -88,7 +88,7 @@ namespace WhiteCastle
             if (move.Is("draft"))
             {
                 gain = Reward(Starts[S.draftResources[a]-1], p);
-                opportunity = .6 + .35 * Reward(Catalog.Cards[S.draftActions[a]].rows[0], p);
+                opportunity = .6 + .35 * Reward(Catalog.Cards[S.draftActions[S.independentDraft ? b : a]].rows[0], p);
             }
             else if (move.Is("place"))
             {

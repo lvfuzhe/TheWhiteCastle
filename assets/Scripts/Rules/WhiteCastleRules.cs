@@ -242,9 +242,23 @@ namespace WhiteCastle
             else if(s.phase==Phase.Draft)
             {
                 if(s.placed) options.Add(new Choice("confirm","确定起始选择"));
-                else for(int i=0;i<s.draftResources.Length;i++) if(s.draftResources[i]!=0)
-                    options.Add(new Choice("draft:"+i,"组合 "+(i+1)+" · 起始资源 #"+s.draftResources[i]+" / "+Catalog.Describe(Catalog.Cards[s.draftActions[i]].rows[0]),
-                        "Bga/cards/base/starting-resources/"+s.draftResources[i].ToString("00")+"-front"));
+                else for(int i=0;i<s.draftResources.Length;i++)
+                {
+                    int resource=s.draftResources[i];
+                    if(resource==0) continue;
+                    if(s.independentDraft)
+                    {
+                        for(int j=0;j<s.draftActions.Length;j++)
+                        {
+                            int action=s.draftActions[j];
+                            if(action==0) continue;
+                            options.Add(new Choice("draft:"+i+":"+j,"起始资源 #"+resource+" / "+Catalog.Describe(Catalog.Cards[action].rows[0]),
+                                "Bga/cards/base/starting-resources/"+resource.ToString("00")+"-front"));
+                        }
+                    }
+                    else options.Add(new Choice("draft:"+i,"组合 "+(i+1)+" · 起始资源 #"+resource+" / "+Catalog.Describe(Catalog.Cards[s.draftActions[i]].rows[0]),
+                        "Bga/cards/base/starting-resources/"+resource.ToString("00")+"-front"));
+                }
             }
             else if(s.phase==Phase.Playing)
             {
@@ -544,6 +558,9 @@ namespace WhiteCastle
                         else add("round-garden:"+location, Catalog.Describe(reward), Catalog.GardenAsset(cardId), location);
                     }
                     return;
+                case "reveal-room":
+                    add("reveal-room","翻开补充房间牌",null,task.arg);
+                    return;
                 case "pay":
                     if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
                     else if(TryActionPayment(task,out var payment))
@@ -729,8 +746,10 @@ namespace WhiteCastle
             if(a[0]=="draft")
             {
                 int i=int.Parse(a[1]);int resource=s.draftResources[i];
-                p.startingResource=resource;p.actionCard=s.draftActions[i];
+                int actionSlot=s.independentDraft?int.Parse(a[2]):i;
+                p.startingResource=resource;p.actionCard=s.draftActions[actionSlot];
                 p.lantern.AddRange(Catalog.StartingLantern(resource));
+                if(s.independentDraft) s.draftActions[actionSlot]=0;
                 s.draftResources[i]=0;s.placed=true;Push(Catalog.Starting(resource));return;
             }
             if(a[0]=="place")
@@ -765,7 +784,7 @@ namespace WhiteCastle
                 if(s.phase==Phase.Draft)
                 {
                     s.draftIndex++;s.placed=false;
-                    if(s.draftIndex==s.players.Length) {s.phase=Phase.Playing;s.active=s.order[0];}
+                    if(s.draftIndex==s.players.Length) {s.phase=Phase.Playing;s.active=s.order[0];s.independentDraft=false;}
                     else s.active=s.order[s.players.Length-1-s.draftIndex];
                 }
                 else if(s.phase==Phase.RoundEnd) s.placed=false;
@@ -805,6 +824,9 @@ namespace WhiteCastle
                 case "skip-effect":
                     task.children.RemoveAt(int.Parse(a[1]));
                     if(task.children.Count>0) Push(task);
+                    break;
+                case "reveal-room":
+                    Push(new Effect("refill-room",1,task.arg));
                     break;
                 case "round-garden":
                     var gardenReward = task.children.Single(garden => garden.arg == int.Parse(a[1]));
@@ -1210,7 +1232,7 @@ namespace WhiteCastle
                 if (face<1 || face>6) throw new InvalidOperationException("无效的预掷骰子点数");
             if(s.rooms==null || s.rooms.Length!=5 ||
                 s.rooms.Where((card, room) => card == 0
-                    ? !s.tasks.Any(task => task.kind == "refill-room" && task.arg == room)
+                    ? !s.tasks.Any(task => task.kind is "refill-room" or "reveal-room" && task.arg == room)
                     : !Catalog.Cards.ContainsKey(card)).Any() ||
                 s.gardens==null || s.gardens.Length!=6 || s.gardens.Any(x=>x<1 || x>10))
                 throw new InvalidOperationException("无效卡牌");

@@ -175,14 +175,21 @@ function renderBoard() {
     const name = '恩惠 ' + (i + 1);
     return labelled(name, select(name, [option(-1, '未领取'), ...topCourtiers], value, id => { b.favors[i] = id; }));
   });
-  const draft = b.draftResources.flatMap((value, i) => value ? [
-    card('组合 ' + (i + 1) + ' · 资源牌', catalog.starting, value, id => { b.draftResources[i] = id; }),
-    card('组合 ' + (i + 1) + ' · 行动牌', cardByIds([301, 302, 303]), b.draftActions[i], id => { b.draftActions[i] = id; })
+  const startActions = cardByIds([301, 302, 303]);
+  const resourceCard = (i, label) => card(label, catalog.starting, b.draftResources[i], id => { b.draftResources[i] = id; });
+  const actionCard = (i, label) => card(label, startActions, b.draftActions[i], id => { b.draftActions[i] = id; });
+  const draft = position.independentDraft ? [
+    ...b.draftResources.flatMap((value, i) => value ? [resourceCard(i, '起始资源牌 ' + (i + 1))] : []),
+    ...b.draftActions.flatMap((value, i) => value ? [actionCard(i, '起始行动牌 ' + (i + 1))] : [])
+  ] : b.draftResources.flatMap((value, i) => value ? [
+    resourceCard(i, '组合 ' + (i + 1) + ' · 资源牌'),
+    actionCard(i, '组合 ' + (i + 1) + ' · 行动牌')
   ] : []);
 
   return [
     section('行动顺序', element('div', 'fields', labelled(firstLabel, first), labelled('白鹭同格时领先', lead))),
-    ...(position.phase === 'Draft' ? [section('起始组合', element('div', 'card-grid', ...draft))] : []),
+    ...(position.phase === 'Draft' ? [section(position.independentDraft ? '起始牌' : '起始组合',
+      element('div', 'card-grid', ...draft))] : []),
     element('section', 'editor-section', element('div', 'dice-header', element('h3', '', '桥骰与落点'), placementCount), ...dice),
     section('城堡房间', element('div', 'card-grid', ...rooms)),
     details('花园与训练场', element('div', 'card-grid', ...gardens), element('h3', '', '训练场'), element('div', 'card-grid', ...yards)),
@@ -693,7 +700,8 @@ byId('bga-import').addEventListener('submit', event => {
     const response = await request('/api/bga/import', payload);
     const imported = await response.json();
     byId('seed').value = imported.seed;
-    byId('configuration-name').value = 'BGA ' + imported.table + ' · 第 ' + imported.position.hand + ' 手';
+    const hand = imported.position.hand;
+    byId('configuration-name').value = 'BGA ' + imported.table + (hand ? ' · 第 ' + hand + ' 手' : ' · 开局选牌');
     showPosition(imported.position);
     notice('已导入 BGA 对局 ' + imported.table + '。', 'success');
   });

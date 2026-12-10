@@ -11,7 +11,7 @@ sealed record ActionView(string Id, string Label, string Asset);
 sealed record TableView(int[] BridgeBeforePlacement, int[] WellDice, int[] DaimyoCourtiers, int Stewards, int Diplomats);
 sealed record PositionView(int Revision, string Phase, int Round, int Hand, int Active, bool Editable, bool FirstEditable,
     string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, TableView Table, ActionView[] Actions,
-    int[] PendingGardeners, string[] SeatNames);
+    int[] PendingGardeners, string[] SeatNames, bool IndependentDraft);
 
 static class PositionEditor
 {
@@ -51,7 +51,7 @@ static class PositionEditor
             s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1, table,
             rules.Choices().Select(choice => new ActionView(choice.id, ActionLabel(s, choice), choice.asset)).ToArray(),
             PendingGardeners(s), s.players.Select((player, seat) =>
-                string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray());
+                string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray(), s.independentDraft);
     }
 
     internal static string ActionLabel(State state, Choice choice)
@@ -97,8 +97,9 @@ static class PositionEditor
         var board = edits.Board;
         Check(board != null && edits.Players?.Length == 2 && edits.HeronLeader is 0 or 1, "局面数据不完整。");
         Check(board.First is 0 or 1 && (FirstEditable(state) || board.First == state.order[0]), "无效的先手席位。");
-        Check(board.Rooms?.Length == 5 && board.Rooms.Take(3).All(Stewards.Contains) &&
-            board.Rooms.Skip(3).All(Diplomats.Contains), "房间牌必须属于对应楼层的双人牌库。");
+        Check(board.Rooms?.Length == 5 && board.Rooms.Select((card, room) =>
+            state.rooms[room] == 0 ? card == 0 : (room < 3 ? Stewards : Diplomats).Contains(card)).All(valid => valid),
+            "房间牌必须属于对应楼层的双人牌库。");
         Check(Range(board.RoomColors, 13, 0, 2) && Range(board.Well, 2, 0, 4) &&
             Range(board.Yards, 4, 0, 15) && board.Daimyo is >= 1 and <= 9, "无效的板块配置。");
         Check(Range(board.Gardens, 6, 1, 10) && board.Gardens.Distinct().Count() == 6 &&
@@ -118,7 +119,9 @@ static class PositionEditor
         ApplyDice(state, board);
         if (state.phase == Phase.Draft)
         {
-            Check(Range(board.DraftResources, 3, 0, 9) && Range(board.DraftActions, 3, 301, 303) &&
+            Check(Range(board.DraftResources, 3, 0, 9) &&
+                board.DraftActions?.Length == 3 && board.DraftActions.Select((card, slot) =>
+                    state.independentDraft && state.draftActions[slot] == 0 ? card == 0 : card is >= 301 and <= 303).All(same => same) &&
                 state.draftResources.Select((card, slot) => (card == 0) == (board.DraftResources[slot] == 0)).All(same => same),
                 "无效的起始组合。");
             state.draftResources = board.DraftResources;

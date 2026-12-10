@@ -110,6 +110,7 @@ namespace WhiteCastle
             Add(state.daimyoArrivals);
             Add(state.draftResources);
             Add(state.draftActions);
+            fields.Add(state.independentDraft ? 1 : 0);
             Add(state.roundGardeners);
             AddDice(state.bridge);
             fields.Add(state.spaces.Count);

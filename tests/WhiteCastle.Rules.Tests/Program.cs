@@ -203,6 +203,24 @@ foreach(int count in new[]{2,3,4})
     Check(r.State.phase==Phase.Playing && r.State.turn==0,"draft confirmations do not consume playing turns");
 }
 {
+    var draft=Rules.NewGame(2,42).State;
+    draft.independentDraft=true;
+    draft.draftResources=new[]{2,3,6};
+    draft.draftActions=new[]{301,302,303};
+    var r=new Rules(draft);
+    Check(r.Choices().Count(choice=>choice.id.StartsWith("draft:"))==9,"independent draft uses both card pools");
+    r.Apply("draft:0:2");
+    Check(r.Current.startingResource==2 && r.Current.actionCard==303,"draft selects different slots in the two pools");
+    Check(r.State.draftResources.SequenceEqual(new[]{0,3,6}) && r.State.draftActions.SequenceEqual(new[]{301,302,0}),
+        "draft removes just the chosen resource and action cards");
+    Drain(r);r.Apply("confirm");
+    Check(r.Choices().Where(choice=>choice.id.StartsWith("draft:")).Select(choice=>choice.id).SequenceEqual(
+        new[]{"draft:1:0","draft:1:1","draft:2:0","draft:2:1"}),"next drafter can choose among the remaining cards");
+    r.Apply("draft:2:0");Drain(r);r.Apply("confirm");
+    Check(r.State.phase==Phase.Playing && !r.State.independentDraft && r.State.active==r.State.order[0],
+        "independent draft ends with the first scheduled placement");
+}
+{
     var r=Ready();var s=r.State;int player=s.active,other=(player+1)%2;
     s.phase=Phase.RoundEnd;s.placed=true;s.tasks.Add(new Effect("gain",1,(int)Resource.Any));
     s.roundGardeners.Add(other*5);s.players[other].gardeners[0]=0;
