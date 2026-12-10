@@ -270,6 +270,7 @@ function updateControls() {
   byId('save-config').disabled = held || !position;
   configurationList.disabled = held || configurations.length === 0;
   byId('load-config').disabled = held || !position || !configurationList.value;
+  byId('bga-import-fields').disabled = held || !position;
   byId('search-name').disabled = held || !rootSamples;
   byId('save-search').disabled = held || !position || !rootSamples;
   searchArchiveList.disabled = held || !searchArchives.length;
@@ -532,6 +533,10 @@ async function request(path, payload) {
 
 function showPosition(next) {
   position = next;
+  for (const [seat, name] of (next.seatNames ?? ['玩家 1', '玩家 2']).entries()) {
+    seatNames[seat] = name;
+    document.querySelector('#tabs [data-tab="' + seat + '"]').textContent = name;
+  }
   edits = structuredClone({ revision: next.revision, board: next.board, players: next.players, heronLeader: next.heronLeader });
   dirty = false;
   const stamp = next.phase === 'Draft' ? '' : '第 ' + next.round + ' 轮 · 第 ' + next.hand + ' 手 · ';
@@ -674,6 +679,24 @@ byId('load-configuration').addEventListener('submit', event => {
 byId('setup').addEventListener('submit', event => {
   event.preventDefault();
   changePosition('/api/setup', { seed: byId('seed').valueAsNumber, hand: Number(byId('hand').value) });
+});
+byId('bga-import').addEventListener('submit', event => {
+  event.preventDefault();
+  const password = byId('bga-password');
+  runWorkspaceRequest(async () => {
+    const payload = {
+      revision: position.revision, url: byId('bga-url').value,
+      username: byId('bga-username').value, password: password.value
+    };
+    password.value = '';
+    notice('正在登录 BGA 并读取盘面…', 'pending');
+    const response = await request('/api/bga/import', payload);
+    const imported = await response.json();
+    byId('seed').value = imported.seed;
+    byId('configuration-name').value = 'BGA ' + imported.table + ' · 第 ' + imported.position.hand + ' 手';
+    showPosition(imported.position);
+    notice('已导入 BGA 对局 ' + imported.table + '。', 'success');
+  });
 });
 byId('editor-form').addEventListener('submit', event => event.preventDefault());
 byId('board-zoom').addEventListener('click', event => {

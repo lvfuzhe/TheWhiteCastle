@@ -11,7 +11,7 @@ sealed record ActionView(string Id, string Label, string Asset);
 sealed record TableView(int[] BridgeBeforePlacement, int[] WellDice, int[] DaimyoCourtiers, int Stewards, int Diplomats);
 sealed record PositionView(int Revision, string Phase, int Round, int Hand, int Active, bool Editable, bool FirstEditable,
     string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, TableView Table, ActionView[] Actions,
-    int[] PendingGardeners);
+    int[] PendingGardeners, string[] SeatNames);
 
 static class PositionEditor
 {
@@ -50,7 +50,8 @@ static class PositionEditor
         return new PositionView(revision, s.phase.ToString(), s.round, Hand(s), s.active, Editable(s), FirstEditable(s),
             s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1, table,
             rules.Choices().Select(choice => new ActionView(choice.id, ActionLabel(s, choice), choice.asset)).ToArray(),
-            PendingGardeners(s));
+            PendingGardeners(s), s.players.Select((player, seat) =>
+                string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray());
     }
 
     internal static string ActionLabel(State state, Choice choice)

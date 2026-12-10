@@ -53,6 +53,26 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         }
     }
 
+    public async Task<BgaImportResult> ImportBga(BgaImportRequest request, CancellationToken cancellation)
+    {
+        lock (gate) RequireIdle(request.Revision);
+        string table = BgaClient.TableId(request.Url);
+        int seed = (int)(long.Parse(table, System.Globalization.CultureInfo.InvariantCulture) % int.MaxValue);
+        using var bga = new BgaClient();
+        var imported = await bga.Read(request, table, seed, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            var view = PositionEditor.View(imported, revision + 1, null);
+            rules = imported;
+            bridgeBeforePlacement = null;
+            tree = null;
+            revision++;
+            return new BgaImportResult(table, seed, view);
+        }
+    }
+
     public PositionView Choose(ChoiceRequest request)
     {
         lock (gate)

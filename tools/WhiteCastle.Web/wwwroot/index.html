@@ -45,6 +45,20 @@
             </form>
           </div>
         </details>
+        <details class="configurations">
+          <summary>从 BGA 导入盘面</summary>
+          <form id="bga-import" class="bga-import" aria-describedby="bga-import-help">
+            <p id="bga-import-help">支持进行中的双人基础版。请在放骰前、回合确认或轮末园丁收益开始时导入。</p>
+            <fieldset id="bga-import-fields" disabled>
+              <label class="bga-link">BGA 对局链接
+                <input id="bga-url" type="url" placeholder="https://en.boardgamearena.com/table?table=…" maxlength="2048" required>
+              </label>
+              <label>BGA 账号<input id="bga-username" type="text" maxlength="254" required></label>
+              <label>BGA 密码<input id="bga-password" type="password" autocomplete="off" maxlength="1024" required></label>
+              <button class="button secondary">导入盘面</button>
+            </fieldset>
+          </form>
+        </details>
         <section class="tabletop" aria-labelledby="tabletop-title">
           <div class="tabletop-heading">
             <h2 id="tabletop-title">主版图</h2>

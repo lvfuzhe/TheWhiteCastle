@@ -39,6 +39,17 @@ app.MapPost("/api/setup", (SetupRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.Setup(request)));
 app.MapPost("/api/position", (PositionEdits edits, AnalysisWorkspace workspace) =>
     Edit(() => workspace.ApplyEdits(edits)));
+app.MapPost("/api/bga/import", async (BgaImportRequest request, AnalysisWorkspace workspace, HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    if (context.Connection.RemoteIpAddress is not { } address || !System.Net.IPAddress.IsLoopback(address))
+        return Results.StatusCode(403);
+    try { return Results.Ok(await workspace.ImportBga(request, context.RequestAborted)); }
+    catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+    {
+        return Results.BadRequest(new { error = error.Message });
+    }
+});
 app.MapPost("/api/choice", (ChoiceRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.Choose(request)));
 app.MapGet("/api/configurations", (AnalysisConfigurations configurations) => Edit(configurations.List));
