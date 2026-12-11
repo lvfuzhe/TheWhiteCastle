@@ -118,6 +118,8 @@
             <div class="strategy-controls">
               <label><span>已展开动作的最低样本</span><input id="minimum-samples" type="number" value="16" min="1" max="100000" required></label>
               <label><span>强制探索比例（%）</span><input id="exploration-rate" type="number" value="10" min="0" max="100" step="any" required></label>
+              <label><span>应手复查预算（%）</span><input id="reply-review-percent" type="number" value="15" min="0" max="100" required></label>
+              <label><span>每个应手的复查目标</span><input id="reply-review-samples" type="number" value="32" min="1" max="100000" required></label>
             </div>
           </details>
           <details class="search-archives" id="search-archives" hidden>
@@ -154,6 +156,7 @@
           <p id="tree-info">点击动作旁的「深入」浏览后续节点。</p>
           <p id="tree-reply" hidden>最佳应手下的估计胜率（<span id="tree-reply-seat"></span>）
             <strong id="tree-reply-value">—</strong><span class="reply-status" id="tree-reply-status"></span>
+            <span class="reply-coverage" id="tree-reply-coverage"></span>
           </p>
         </nav>
         <div class="actions-head">

@@ -8,7 +8,7 @@ sealed partial class AnalysisTree
     readonly record struct ReplyEstimate(double? WinRate, long Coverage, double Samples,
         Edge Next = null, bool HasReply = false);
 
-    BestReply DescribeReply(Node node, int minimumSamples, Edge action = null)
+    BestReply DescribeReply(Node node, TreeOptions options, Edge action = null, bool chanceAction = false)
     {
         if (action?.Closed == true) return null;
         if (node == null || action?.Visits == 0) return new(null, true, [], [], null, false);
@@ -24,8 +24,22 @@ sealed partial class AnalysisTree
         }
         string opponentMove = action?.ForcedOpponentMove;
         bool sampledOutcome = false;
-        while (node.Reply.Next is { } next)
+        ReplyCoverage coverageAtReply = null;
+        while (true)
         {
+            if (coverageAtReply == null && node.Kind == "decision" && node.Seat != ownSeat && node.Prepared)
+            {
+                int total = 0, covered = 0;
+                foreach (var edge in node.Edges)
+                {
+                    if (edge.Closed) continue;
+                    total++;
+                    if (edge.Visits >= options.ReplyReviewSamples) covered++;
+                }
+                if (total > 1)
+                    coverageAtReply = new(covered, total, options.ReplyReviewSamples, chanceAction || sampledOutcome);
+            }
+            if (node.Reply.Next is not { } next) break;
             sampledOutcome |= node.Kind == "chance";
             if (node.Kind == "decision" && node.Seat != ownSeat)
                 opponentMove ??= next.Label;
@@ -37,8 +51,8 @@ sealed partial class AnalysisTree
 
         double? winRate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal"
             ? estimate.WinRate : null;
-        bool pending = winRate == null || coverage < minimumSamples;
-        return new(winRate, pending, path.ToArray(), moves.ToArray(), opponentMove, sampledOutcome);
+        bool pending = winRate == null || coverage < options.MinimumSamples;
+        return new(winRate, pending, path.ToArray(), moves.ToArray(), opponentMove, sampledOutcome, coverageAtReply);
     }
 
     ReplyEstimate EstimateReply(Node node) => node.Kind switch
@@ -130,6 +144,10 @@ sealed partial class AnalysisTree
 
     bool PrunesReplies(Node node) =>
         node.Kind == "decision" && node.Seat != ownSeat && opponentGoal == DuelGoal.WinRate;
+
+    static Edge ReviewReply(Node node, int target) => node.Edges
+        .Where(edge => !edge.Closed && edge.Visits < target)
+        .MinBy(edge => (edge.Visits, -edge.Priority));
 
     static Edge KeepCompetitiveReplies(List<Edge> candidates, int minimumSamples)
     {

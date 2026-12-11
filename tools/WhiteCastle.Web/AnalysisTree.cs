@@ -2,14 +2,17 @@ using System.Diagnostics;
 
 namespace WhiteCastle.Web;
 
-sealed record TreeOptions(int MinimumSamples = 16, double ExplorationRate = .1);
+sealed record TreeOptions(int MinimumSamples = 16, double ExplorationRate = .1,
+    int ReplyReviewPercent = 15, int ReplyReviewSamples = 32);
 sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null,
     bool Fold = false, TreeOptions Options = null);
 sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
     string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null);
 sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
     TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false);
-sealed record BestReply(double? WinRate, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome);
+sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
+sealed record BestReply(double? WinRate, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
+    ReplyCoverage Coverage = null);
 sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
     long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
     TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply);
@@ -313,10 +316,10 @@ sealed partial class AnalysisTree
             node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
                 .Select(edge => new TreeAction(edge.Link, edge.Id, edge.LineLabel, edge.Asset, edge.Visits,
                     edge.NaturalVisits, Result(edge), edge.Closed,
-                    options == null ? null : DescribeReply(edge.Target, minimum, edge),
+                    options == null ? null : DescribeReply(edge.Target, options, edge, node.Kind == "chance"),
                     bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper)).ToArray(),
             node.Estimate.View("node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
-            options == null ? null : DescribeReply(node, options.MinimumSamples));
+            options == null ? null : DescribeReply(node, options));
     }
 
     static TerminalResult Result(Edge edge) => edge.Target == null
@@ -337,22 +340,26 @@ sealed partial class AnalysisTree
         long completed = 0;
         long? target = selected == null ? null : (long)samples * selected.Length;
         long nextReport = 0;
+        int reviewCredit = 0;
         try
         {
             while (!target.HasValue || completed < target.Value)
             {
                 cancellation.ThrowIfCancellationRequested();
                 int seed = (int)(NextRandom() >> 33);
+                reviewCredit += opponentGoal == DuelGoal.WinRate ? options.ReplyReviewPercent : 0;
+                bool reviewReplies = reviewCredit >= 100;
+                if (reviewReplies) reviewCredit -= 100;
                 if (selected == null)
                 {
-                    Commit(TakeSample(path, options, seed, null, cancellation));
+                    Commit(TakeSample(path, options, seed, null, cancellation, reviewReplies));
                     completed++;
                 }
                 else
                 {
                     // Commit an entire paired batch so a stopped comparison keeps equal additions.
                     for (int i = 0; i < selected.Length; i++)
-                        batch[i] = TakeSample(path, options, seed, selected[i], cancellation);
+                        batch[i] = TakeSample(path, options, seed, selected[i], cancellation, reviewReplies);
                     foreach (var sample in batch) Commit(sample);
                     completed += selected.Length;
                 }
@@ -365,17 +372,22 @@ sealed partial class AnalysisTree
         finally { report(Frame(path, options, completed, target)); }
     }
 
-    Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation)
+    Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation,
+        bool reviewReplies = false)
     {
         var trail = new List<Step>();
         var node = Replay(path, trail);
         int rolloutSeed = seed;
+        bool seekReply = reviewReplies && (forced == null || node.Seat == ownSeat);
         if (forced != null)
         {
             trail.Add(new Step(node, forced));
             node = Follow(node, forced);
         }
-        else
+
+        // A review sample searches through the current action chain to the first
+        // opposing choice. Its opponent move still uses one ordinary terminal rollout.
+        if (forced == null || seekReply)
         {
             while (node.Kind != "terminal")
             {
@@ -390,13 +402,25 @@ sealed partial class AnalysisTree
                     if (node.Samples == 0) break;
                     continue;
                 }
+                if (seekReply && PrunesReplies(node))
+                {
+                    seekReply = false;
+                    var reply = ReviewReply(node, options.ReplyReviewSamples);
+                    if (reply != null)
+                    {
+                        trail.Add(new Step(node, reply));
+                        node = Follow(node, reply);
+                        break;
+                    }
+                    if (forced != null) break;
+                }
                 var chosen = Select(node, options);
-                if (chosen.Visits < options.MinimumSamples)
+                if (!seekReply && chosen.Visits < options.MinimumSamples)
                     rolloutSeed = (int)(Mix(trialSalt ^ ((ulong)node.Id << 32) ^ Mix((ulong)chosen.Visits)) >> 33);
                 bool warmup = chosen.Visits < options.MinimumSamples || chosen.Target == null;
                 trail.Add(new Step(node, chosen));
                 node = Follow(node, chosen);
-                if (warmup) break;
+                if (warmup && !seekReply) break;
             }
         }
 

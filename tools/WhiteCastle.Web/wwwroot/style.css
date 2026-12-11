@@ -208,6 +208,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .action-reply { grid-column: 1 / -1; min-width: 0; font-size: .78rem; color: #d5d2c1; }
 .action-reply strong, #tree-reply strong { color: var(--gold); font-variant-numeric: tabular-nums; }
 .reply-status:not(:empty) { margin-left: 8px; color: #ffc3ad; }
+.reply-coverage:not(:empty) { margin-left: 8px; }
 .reply-path { margin-top: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .execute { justify-self: end; min-height: 0; background: transparent; border-color: #5a6152; color: #f7f2e6; padding: 2px 7px; font-size: .75rem; }
 .execute:hover:enabled { background: #434b3f; }

@@ -287,7 +287,7 @@ function updateControls() {
   byId('tree-root').disabled = locked || !depth;
   byId('tree-up').hidden = !depth;
   byId('tree-up').disabled = locked;
-  byId('minimum-samples').disabled = byId('exploration-rate').disabled = held;
+  for (const input of searchOptionInputs()) input.disabled = held;
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
   byId('compare').disabled = locked || !canCompare || ![...actionRows.values()].some(row => row.selected?.checked);
   const openBranches = [...actionRows.values()].filter(row => !row.closed).length;
@@ -348,12 +348,13 @@ function renderActions(previousSelections = []) {
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
     const value = element('strong');
     const status = element('span', 'reply-status');
+    const coverage = element('span', 'reply-coverage');
     const pathButton = element('button', 'button execute reply-path');
     const panel = element('div', 'action-reply',
-      element('p', '', '最佳应手下的估计胜率 ', value, status), pathButton);
+      element('p', '', '最佳应手下的估计胜率 ', value, status, coverage), pathButton);
     panel.hidden = true;
     pathButton.type = 'button';
-    const reply = { panel, value, status, pathButton };
+    const reply = { panel, value, status, coverage, pathButton };
     pathButton.addEventListener('click', () => inspectTree(null, [...currentTree.path, ...reply.path]));
     const buttons = element('div', 'branch-buttons', ...(toggle ? [toggle] : []), dive, ...(execute ? [execute] : []));
     const card = element('div', 'action', text, buttons,
@@ -397,6 +398,7 @@ function showTree(next) {
   byId('tree-reply-seat').textContent = seatNames[next.ownSeat] ?? '';
   byId('tree-reply-value').textContent = formatReplyWinRate(next.reply?.winRate);
   byId('tree-reply-status').textContent = next.reply?.pending ? '待验证' : '';
+  byId('tree-reply-coverage').textContent = formatReplyCoverage(next.reply?.coverage);
   byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
   const byAction = new Map(next.actions.map(action => [action.id, action]));
   const total = chance ? next.naturalVisits : next.outgoingVisits;
@@ -429,11 +431,19 @@ function formatReplyWinRate(winRate) {
   return winRate == null ? '—' : (winRate * 100).toFixed(1) + '%';
 }
 
+function formatReplyCoverage(coverage) {
+  if (!coverage) return '';
+  return (coverage.conditional ? '随机路径示例 · ' : '') +
+    formatter.format(coverage.covered) + '/' + formatter.format(coverage.total) +
+    ' 个应手达到 ' + formatter.format(coverage.target) + ' 次';
+}
+
 function showReply(row, reply) {
   row.panel.hidden = !reply;
   if (!reply) return;
   row.value.textContent = formatReplyWinRate(reply.winRate);
   row.status.textContent = reply.pending ? '待验证' : '';
+  row.coverage.textContent = formatReplyCoverage(reply.coverage);
   row.path = reply.path;
   row.pathButton.hidden = reply.path.length === 0;
   const label = reply.sampledOutcome ? '随机结果示例'
@@ -634,6 +644,8 @@ byId('load-search-form').addEventListener('submit', event => {
       opponentStrategy.value = saved.settings.opponentStrategy;
       byId('minimum-samples').value = saved.settings.options.minimumSamples;
       byId('exploration-rate').value = +(saved.settings.options.explorationRate * 100).toPrecision(15);
+      byId('reply-review-percent').value = saved.settings.options.replyReviewPercent;
+      byId('reply-review-samples').value = saved.settings.options.replyReviewSamples;
       byId('samples').value = saved.settings.samples;
       byId('seed').value = saved.setup.seed;
       byId('search-name').value = selected.name;
@@ -718,9 +730,11 @@ for (const selector of [ownStrategy, opponentStrategy]) {
 }
 byId('tree-root').addEventListener('click', () => inspectTree(null, []));
 byId('tree-up').addEventListener('click', () => inspectTree(null, currentTree.parentPath));
-byId('minimum-samples').addEventListener('change', () => {
-  if (replyOptions() && currentTree) inspectTree(null, currentTree.path);
-});
+for (const id of ['minimum-samples', 'reply-review-samples']) {
+  byId(id).addEventListener('change', () => {
+    if (replyOptions() && currentTree) inspectTree(null, currentTree.path);
+  });
+}
 byId('start').addEventListener('click', () => runAnalysis('search', { path: [] }));
 byId('focus-search').addEventListener('click', () => runAnalysis('search', { path: currentTree.path }));
 byId('comparison').addEventListener('submit', event => {
@@ -743,17 +757,25 @@ function analysisPayload(settings) {
 function searchOptions() {
   return {
     minimumSamples: byId('minimum-samples').valueAsNumber,
-    explorationRate: byId('exploration-rate').valueAsNumber / 100
+    explorationRate: byId('exploration-rate').valueAsNumber / 100,
+    replyReviewPercent: byId('reply-review-percent').valueAsNumber,
+    replyReviewSamples: byId('reply-review-samples').valueAsNumber
   };
 }
 
 function replyOptions() {
   const minimum = byId('minimum-samples');
-  return minimum.validity.valid ? { minimumSamples: minimum.valueAsNumber } : undefined;
+  const target = byId('reply-review-samples');
+  return minimum.validity.valid && target.validity.valid ?
+    { minimumSamples: minimum.valueAsNumber, replyReviewSamples: target.valueAsNumber } : undefined;
+}
+
+function searchOptionInputs() {
+  return ['minimum-samples', 'exploration-rate', 'reply-review-percent', 'reply-review-samples'].map(byId);
 }
 
 function validateSearchOptions() {
-  const inputs = [byId('minimum-samples'), byId('exploration-rate')];
+  const inputs = searchOptionInputs();
   if (inputs.every(input => input.validity.valid)) return true;
   document.querySelector('.tree-options').open = true;
   return inputs.every(input => input.reportValidity());

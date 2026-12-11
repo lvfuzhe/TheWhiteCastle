@@ -239,6 +239,8 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         options ??= new TreeOptions();
         if (options.MinimumSamples is < 1 or > 100000 || !(options.ExplorationRate >= 0 && options.ExplorationRate <= 1))
             throw new InvalidOperationException("最低采样次数须为 1–100000，强制探索比例须为 0–100%。");
+        if (options.ReplyReviewPercent is < 0 or > 100 || options.ReplyReviewSamples is < 1 or > 100000)
+            throw new InvalidOperationException("应手复查比例须为 0–100%，每个应手的复查目标须为 1–100000。");
         return options;
     }
 
