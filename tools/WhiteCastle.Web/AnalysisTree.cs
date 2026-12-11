@@ -351,6 +351,7 @@ sealed partial class AnalysisTree
         long? target = selected == null ? null : (long)samples * selected.Length;
         long nextReport = 0;
         int reviewCredit = 0;
+        bool reviewChallenger = false;
         try
         {
             while (!target.HasValue || completed < target.Value)
@@ -359,10 +360,14 @@ sealed partial class AnalysisTree
                 int seed = (int)(NextRandom() >> 33);
                 reviewCredit += opponentGoal == DuelGoal.WinRate ? options.ReplyReviewPercent : 0;
                 bool reviewReplies = reviewCredit >= 100;
-                if (reviewReplies) reviewCredit -= 100;
+                if (reviewReplies)
+                {
+                    reviewCredit -= 100;
+                    reviewChallenger = !reviewChallenger;
+                }
                 if (selected == null)
                 {
-                    Commit(TakeSample(path, options, seed, null, cancellation, reviewReplies));
+                    Commit(TakeSample(path, options, seed, null, cancellation, reviewReplies, reviewChallenger));
                     completed++;
                 }
                 else
@@ -383,20 +388,23 @@ sealed partial class AnalysisTree
     }
 
     Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation,
-        bool reviewReplies = false)
+        bool reviewReplies = false, bool reviewChallenger = false)
     {
         var trail = new List<Step>();
         var node = Replay(path, trail);
+        var focus = node;
         int rolloutSeed = seed;
         bool seekReply = reviewReplies && (forced == null || node.Seat == ownSeat);
+        bool deepReview = seekReply && (forced != null || node.Kind != "decision" || node.Seat != ownSeat ||
+            HasReviewCoverage(node, options));
+        bool reachedOpponent = false;
+        int reviewDecisions = 0;
         if (forced != null)
         {
             trail.Add(new Step(node, forced));
             node = Follow(node, forced);
         }
 
-        // A review sample searches through the current action chain to the first
-        // opposing choice. Its opponent move still uses one ordinary terminal rollout.
         if (forced == null || seekReply)
         {
             while (node.Kind != "terminal")
@@ -412,25 +420,39 @@ sealed partial class AnalysisTree
                     if (node.Samples == 0) break;
                     continue;
                 }
-                if (seekReply && PrunesReplies(node))
+                Edge chosen = null;
+                if (seekReply)
                 {
-                    seekReply = false;
-                    var reply = ReviewReply(node, options.ReplyReviewSamples);
-                    if (reply != null)
+                    if (deepReview && reviewDecisions++ == ReplyReviewDepth) break;
+                    RestorePriorities(node);
+                    if (PrunesReplies(node))
                     {
-                        trail.Add(new Step(node, reply));
-                        node = Follow(node, reply);
-                        break;
+                        if (!deepReview)
+                        {
+                            seekReply = false;
+                            var probe = ReviewReply(node, options, competitive: false);
+                            if (probe != null)
+                            {
+                                trail.Add(new Step(node, probe));
+                                node = Follow(node, probe);
+                                break;
+                            }
+                        }
+                        reachedOpponent = true;
+                        if (deepReview) chosen = ReviewReply(node, options, competitive: true) ?? node.Reply.Next;
                     }
-                    if (forced != null) break;
+                    else if (deepReview && ownGoal == DuelGoal.WinRate && node.Seat == ownSeat)
+                        chosen = node == focus && forced == null
+                            ? ReviewRootAction(node, options, reviewChallenger)
+                            : node.Reply.Next;
                 }
-                var chosen = Select(node, options);
+                chosen ??= Select(node, options);
                 if (!seekReply && chosen.Visits < options.MinimumSamples)
                     rolloutSeed = (int)(Mix(trialSalt ^ ((ulong)node.Id << 32) ^ Mix((ulong)chosen.Visits)) >> 33);
                 bool warmup = chosen.Visits < options.MinimumSamples || chosen.Target == null;
                 trail.Add(new Step(node, chosen));
                 node = Follow(node, chosen);
-                if (warmup && !seekReply) break;
+                if (seekReply ? deepReview && reachedOpponent && chosen.Target.Samples == 0 : warmup) break;
             }
         }
 
@@ -498,15 +520,7 @@ sealed partial class AnalysisTree
 
     Edge Select(Node node, TreeOptions options)
     {
-        if (node.RestorePriorities)
-        {
-            // Checkpoints retain their samples. Update the previously saved ordering
-            // as each decision is reached, without probing the whole tree on load.
-            node.RestorePriorities = false;
-            if (node.Edges.Count > 1 && simulation.HasAnalysisContinuation())
-                foreach (var edge in node.Edges)
-                    edge.Priority = simulation.MoveValue(edge.Move) + simulation.AnalysisContinuationAdjustment(edge.Move);
-        }
+        RestorePriorities(node);
         int width = Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
         var candidates = node.Edges.Where(edge => !edge.Closed && edge.Open).ToList();
         if (candidates.Count < width)
@@ -547,6 +561,16 @@ sealed partial class AnalysisTree
                 bonus += Math.Min(.5, error);
             return Mean(edge) + bonus;
         });
+    }
+
+    void RestorePriorities(Node node)
+    {
+        if (!node.RestorePriorities) return;
+        // Refresh the archived heuristic order as each decision is reached.
+        node.RestorePriorities = false;
+        if (node.Edges.Count > 1 && simulation.HasAnalysisContinuation())
+            foreach (var edge in node.Edges)
+                edge.Priority = simulation.MoveValue(edge.Move) + simulation.AnalysisContinuationAdjustment(edge.Move);
     }
 
     static Edge LeastVisited(List<Edge> candidates) =>

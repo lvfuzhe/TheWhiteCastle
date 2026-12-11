@@ -4,6 +4,7 @@ sealed partial class AnalysisTree
 {
     const int ReplyRevisitInterval = 64;
     const int MinimumReliableReplySamples = 16;
+    const int ReplyReviewDepth = 12;
 
     readonly record struct ReplyEstimate(double? WinRate, long Coverage, double Samples,
         Edge Next = null, bool HasReply = false);
@@ -145,9 +146,43 @@ sealed partial class AnalysisTree
     bool PrunesReplies(Node node) =>
         node.Kind == "decision" && node.Seat != ownSeat && opponentGoal == DuelGoal.WinRate;
 
-    static Edge ReviewReply(Node node, int target) => node.Edges
-        .Where(edge => !edge.Closed && edge.Visits < target)
-        .MinBy(edge => (edge.Visits, -edge.Priority));
+    static bool HasReviewCoverage(Node node, TreeOptions options)
+    {
+        int target = Math.Max(options.MinimumSamples, options.ReplyReviewSamples);
+        foreach (var edge in node.Edges)
+            if (!edge.Closed && edge.Visits < target) return false;
+        return true;
+    }
+
+    static Edge ReviewReply(Node node, TreeOptions options, bool competitive)
+    {
+        double upper = competitive ? BestReplyUpperBound(node.Edges, options.MinimumSamples) : 1;
+        return node.Edges.Where(edge => !edge.Closed && edge.Visits < options.ReplyReviewSamples &&
+                ReplyLowerBound(edge, options.MinimumSamples) <= upper)
+            .MinBy(edge => (edge.Visits, -edge.Priority));
+    }
+
+    static Edge ReviewRootAction(Node node, TreeOptions options, bool reviewChallenger)
+    {
+        var leader = node.Reply.Next;
+        if (leader == null || !reviewChallenger) return leader;
+        double lower = ReplyLowerBound(leader, options.MinimumSamples);
+        Edge challenger = null;
+        double highestUpper = double.NegativeInfinity;
+        foreach (var edge in node.Edges)
+        {
+            if (edge.Closed || edge == leader || edge.Target?.Kind == "terminal" && edge.Visits > 0) continue;
+            double upper = ReplyBound(edge, options.MinimumSamples, upper: true);
+            if (upper < lower) continue;
+            if (challenger == null || upper > highestUpper || upper == highestUpper &&
+                (edge.Visits, -edge.Priority).CompareTo((challenger.Visits, -challenger.Priority)) < 0)
+            {
+                challenger = edge;
+                highestUpper = upper;
+            }
+        }
+        return challenger ?? leader;
+    }
 
     static Edge KeepCompetitiveReplies(List<Edge> candidates, int minimumSamples)
     {
