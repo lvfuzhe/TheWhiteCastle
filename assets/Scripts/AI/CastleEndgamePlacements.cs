@@ -23,13 +23,15 @@ namespace WhiteCastle
             }
         }
 
-        internal void PlanByPlacement(State state, List<CastleMove> plan, CancellationToken token)
+        internal bool PlanByPlacement(State state, List<CastleMove> plan, CancellationToken token,
+            long stop = long.MaxValue)
         {
             cancellation = token;
-            deadline = long.MaxValue;
+            deadline = stop;
             Nodes = CompletedDepth = 0;
             exactTable ??= new (CastlePosition, Entry)[MaxCachedPositions];
             plan.Clear();
+            bool finalHand = state.turn == 3*state.players.Length-1;
             try
             {
                 At(0).Load(state);
@@ -37,11 +39,11 @@ namespace WhiteCastle
                 int turn = state.turn;
                 // On the last hand the opponent has no reply. Maximizing over all
                 // placements gives the same result as keeping each placement's best line.
-                if (turn == 3*state.players.Length-1)
+                if (finalHand)
                 {
                     SettleTurn(0,actor);
                     ReadSettlement(state,actor,turn,0,plan);
-                    return;
+                    return true;
                 }
 
                 var candidates = CollectReplyBoards(0,actor);
@@ -64,6 +66,14 @@ namespace WhiteCastle
                     plan.AddRange(line.Moves);
                 }
                 if (plan.Count == 0) throw new InvalidOperationException("No legal endgame placement.");
+                return true;
+            }
+            catch (SearchLimit)
+            {
+                // The penultimate hand publishes only complete lines with evaluated replies.
+                // A timeout while reconstructing the last hand can leave an incomplete line.
+                if (finalHand) plan.Clear();
+                return false;
             }
             finally { Array.Clear(exactTable,0,exactTable.Length); }
         }

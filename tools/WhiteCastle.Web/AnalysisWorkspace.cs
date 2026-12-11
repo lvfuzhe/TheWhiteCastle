@@ -20,7 +20,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
     int[] bridgeBeforePlacement;
     Guid searchId;
     CancellationTokenSource searchCancellation;
-    AnalysisTree tree;
+    CastleAnalysisTree tree;
     DuelGoal treeOwn, treeOpponent;
     int treeRevision = -1;
 
@@ -164,7 +164,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 var ownGoal = ParseGoal(settings.OwnStrategy);
                 var opponentGoal = ParseGoal(settings.OpponentStrategy);
                 var restored = PositionEditor.Open(saved.State);
-                var restoredTree = AnalysisTree.Restore(restored.State, preset, ownGoal, opponentGoal, saved.Checkpoint);
+                var restoredTree = CastleAnalysisTree.Restore(restored.State, preset, ownGoal, opponentGoal, saved.Checkpoint);
                 var view = restoredTree.View(saved.Path, options: settings.Options);
                 var position = PositionEditor.View(restored, revision + 1, saved.BridgeBeforePlacement);
                 rules = restored;
@@ -200,13 +200,13 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         };
     }
 
-    AnalysisTree GetTree(string own, string opponent)
+    CastleAnalysisTree GetTree(string own, string opponent)
     {
         var ownGoal = ParseGoal(own);
         var opponentGoal = ParseGoal(opponent);
         if (tree == null || treeRevision != revision || treeOwn != ownGoal || treeOpponent != opponentGoal)
         {
-            tree = new AnalysisTree(rules.State, preset, ownGoal, opponentGoal);
+            tree = new CastleAnalysisTree(rules.State, preset, ownGoal, opponentGoal);
             treeRevision = revision;
             treeOwn = ownGoal;
             treeOpponent = opponentGoal;

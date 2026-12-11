@@ -9,7 +9,7 @@ sealed record LoadSearchRequest(int Revision, Guid Id);
 sealed record SearchInfo(Guid Id, string Name, DateTimeOffset SavedAt, int Hand, long Samples);
 sealed record LoadedSearch(PositionView Position, SetupRequest Setup, SearchSettings Settings, TreeView Tree);
 sealed record SearchArchive(State State, int[] BridgeBeforePlacement, SetupRequest Setup, SearchSettings Settings,
-    int[] Path, AnalysisTree.Checkpoint Checkpoint);
+    int[] Path, CastleAnalysisTree.Checkpoint Checkpoint);
 
 sealed class SearchArchives(string directory, string presetSignature, ILogger<SearchArchives> logger)
 {

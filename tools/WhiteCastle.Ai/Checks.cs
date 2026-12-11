@@ -32,6 +32,7 @@ static class Checks
         CheckAnalysisActions();
         CheckAnalysisStrategies();
         CheckGameActions();
+        CheckGameDuelAnalysis();
         CheckFinalDuelExchanges();
         CheckExchangeDeferral();
         CheckSealRetention();
@@ -525,6 +526,68 @@ static class Checks
             var live = new Rules(state);
             foreach (var move in plan) live.Apply(move.Id);
         }
+    }
+
+    static void CheckGameDuelAnalysis()
+    {
+        const int seed = 907, samples = 16;
+        var game = Rules.NewGame(2, 6157);
+        while (game.State.phase == Phase.Draft) game.Apply(game.Choices()[0].id);
+        var engine = CastleSearch.ForGame(Program.Current("weak-2p"), 2);
+        var plan = new List<CastleMove>();
+        var repeated = new List<CastleMove>();
+        string original = Encode(game.State);
+        engine.Capture(game.State);
+        engine.PlanTurn(seed, plan, iterations:samples, milliseconds:0);
+        Require(engine.CompletedIterations == samples && engine.EndgameAlgorithm == "analysis-ismcts" &&
+            plan.Count > 0 && game.Choices().Any(choice => choice.id == plan[0].Id),
+            "The game weak duel did not use its full analysis sample budget for a legal placement.");
+        Require(Encode(game.State) == original, "The weak duel analysis modified live rules.");
+
+        var altered = game.State.Copy();
+        altered.stewardDeck.Reverse();
+        altered.diplomatDeck.Reverse();
+        for (int i = 0; i < altered.upcomingDice.Count; i++) altered.upcomingDice[i] = 7 - altered.upcomingDice[i];
+        altered.random ^= 0x19fead;
+        engine.Capture(altered);
+        engine.PlanTurn(seed, repeated, iterations:samples, milliseconds:0);
+        Require(engine.CompletedIterations == samples && plan.SequenceEqual(repeated),
+            "Hidden future dice, card order or RNG changed the game weak duel plan.");
+
+        engine.Capture(game.State);
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            engine.PlanTurn(seed, repeated, timeout.Token, iterations:4096, milliseconds:1);
+        Require(engine.CompletedIterations < 4096 && repeated.Count > 0 &&
+            game.Choices().Any(choice => choice.id == repeated[0].Id),
+            "The game weak duel did not return a legal move within the match search budget.");
+
+        // A room reveal can interrupt a plan without ending the acting seat's turn.
+        game.Apply(game.Choices().First(choice => choice.id.StartsWith("place:")).id);
+        int actor = game.State.active;
+        var player = game.Current;
+        player.lanternCards.Add(player.actionCard);
+        player.lantern.Add(Catalog.Cards[player.actionCard].back.Copy());
+        player.actionCard = game.State.rooms[0];
+        game.State.rooms[0] = 0;
+        Array.Clear(player.resources, 0, 3);
+        game.State.tasks.Clear();
+        game.State.tasks.Add(new Effect("reveal-room", 1, 0));
+        game.State.tasks.Add(Catalog.Gain(Resource.Any, 2));
+
+        engine.Capture(game.State);
+        engine.PlanTurn(seed, plan, iterations:samples, milliseconds:0);
+        Require(plan.Count == 1 && plan[0].Is("reveal-room"), "The weak duel plan crossed a card reveal.");
+        game.Apply(plan[0].Id);
+        Require(game.State.rooms[0] != 0 && game.State.active == actor, "The fixture did not reveal a card in the same turn.");
+
+        engine.Capture(game.State);
+        engine.PlanTurn(seed, plan, iterations:samples, milliseconds:0);
+        Require(plan.Count >= 2 && plan[0].Is("resource") && plan[1].Is("resource"),
+            "The game weak duel did not expand the combined reward after the reveal.");
+        foreach (var move in plan) game.Apply(move.Id);
+        Require(game.State.players[actor].resources.Take(3).Sum() == 2,
+            "The expanded weak duel plan did not settle both resources.");
+        Console.WriteLine("PASS game weak duel analysis: fixed samples, public observation, time cap, and legal replanning after a reveal.");
     }
 
     static void CheckFinalDuelExchanges()
@@ -2921,7 +2984,8 @@ static class Checks
                     if (control==SeatControl.Weak && game.State.round==State.RoundCount && game.State.phase==Phase.Playing &&
                         game.State.turn>=3*count-2 && !game.State.placed && game.State.tasks.Count==0)
                     {
-                        Require(search.CompletedIterations>0 && search.EndgameAlgorithm=="heuristic-ismcts" &&
+                        string expected = count == 2 ? "analysis-ismcts" : "heuristic-ismcts";
+                        Require(search.CompletedIterations>0 && search.EndgameAlgorithm==expected &&
                             search.EndgameNodes==0,
                             "Weak AI did not use its public search for the final placement.");
                         weakFinalSearches++;

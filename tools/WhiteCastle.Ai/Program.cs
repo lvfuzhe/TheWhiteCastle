@@ -212,7 +212,7 @@ sealed class Arguments
     readonly Dictionary<string,List<string>> options = new();
     readonly Queue<string> positions = new();
     static readonly HashSet<string> Flags = new() { "no-apply","promotion-report","wide-policy","hard-value",
-        "win-value","hand13-policy","unlimited-duel","cap-duel-boundary" };
+        "win-value","hand13-policy","unlimited-duel","cap-duel-boundary","cap-duel-exact","game-actions" };
     public string Command { get; }
     public Arguments(string[] args)
     {

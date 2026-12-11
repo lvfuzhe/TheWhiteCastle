@@ -59,6 +59,7 @@ namespace WhiteCastle
     public sealed class CastleSearch
     {
         const int MaxPlanMoves = 128;
+        const int GameDuelAnalysisMilliseconds = 2000;
         readonly AiPreset preset;
         readonly MctsSearch<CastleSimulation, CastleMove> search;
         readonly CastleSimulation snapshot, planningRoot;
@@ -74,6 +75,7 @@ namespace WhiteCastle
         readonly List<CastleMove> proofPlan=new List<CastleMove>();
         readonly CastlePositionKeys positionKeys = new CastlePositionKeys();
         readonly bool gameActions;
+        readonly bool gameDuelAnalysis;
         readonly CastleMove[] forcedMoves = new CastleMove[512];
         readonly Score analysisScore = new Score();
         static readonly Func<CastleMove, bool> EndsTurn = move => move.Is("confirm");
@@ -94,6 +96,8 @@ namespace WhiteCastle
                 throw new ArgumentException("Public duel search requires a trained policy model.", nameof(preset));
             this.preset = preset.Copy();
             this.gameActions = gameActions;
+            gameDuelAnalysis = gameActions && players == 2 && !preset.Omniscient &&
+                !preset.publicDuelSearch && !preset.publicDuelPolicy;
             if (gameActions) this.preset.SimplifyForSeat = seat => seat == snapshot.PlayerToMove;
             snapshot = new CastleSimulation(players, this.preset, simplifyActions);
             if (ownGoal != DuelGoal.Normal || opponentGoal != DuelGoal.Normal)
@@ -213,14 +217,15 @@ namespace WhiteCastle
         }
 
         public void PlanTurn(int seed, List<CastleMove> plan, CancellationToken cancellation = default,
-            int? iterations = null, int? milliseconds = null, bool unlimitedDuel = false, bool capDuelBoundary = false)
+            int? iterations = null, int? milliseconds = null, bool unlimitedDuel = false, bool capDuelBoundary = false,
+            bool capDuelEndgame = false)
         {
-            PlanSearchTurn(seed,plan,cancellation,iterations,milliseconds,unlimitedDuel,capDuelBoundary);
+            PlanSearchTurn(seed,plan,cancellation,iterations,milliseconds,unlimitedDuel,capDuelBoundary,capDuelEndgame);
             if (gameActions) turnPlan.ExpandGameActions(snapshot.State,plan,stopAtChance:!preset.Omniscient,cancellation);
         }
 
         void PlanSearchTurn(int seed, List<CastleMove> plan, CancellationToken cancellation,
-            int? iterations, int? milliseconds, bool unlimitedDuel, bool capDuelBoundary)
+            int? iterations, int? milliseconds, bool unlimitedDuel, bool capDuelBoundary, bool capDuelEndgame)
         {
             cancellation.ThrowIfCancellationRequested();
             var state = snapshot.State;
@@ -233,6 +238,15 @@ namespace WhiteCastle
             PublicWinProbability = null;
             CompletedIterations = 0;
             plan.Clear();
+            if (gameDuelAnalysis)
+            {
+                long deadline = DuelDeadline(milliseconds ?? GameDuelAnalysisMilliseconds);
+                var tree = new CastleAnalysisTree(state, preset, DuelGoal.WinRate, DuelGoal.WinRate,
+                    (uint)seed, (uint)seed ^ 0xd1b54a32d192ed03UL, prepareRoot:false);
+                CompletedIterations = tree.PlanGame(plan,visits,deadline,MaxPlanMoves,cancellation);
+                EndgameAlgorithm = plan.Count > 0 ? "analysis-ismcts" : null;
+                return;
+            }
             if (publicEndgame != null)
             {
                 PlanPublicDuel(seed,plan,visits,milliseconds,unlimitedDuel,cancellation);
@@ -245,6 +259,12 @@ namespace WhiteCastle
                 if (state.round==2)
                 {
                     PlanDuelBoundary(seed,plan,visits,capDuelBoundary ? time : 0,cancellation);
+                    return;
+                }
+                bool exact = preset.finalRoundSearch == "placement" || preset.finalRoundSearch == "exact";
+                if (exact && capDuelEndgame && !unlimitedDuel && time>0)
+                {
+                    PlanCappedEndgame(seed,plan,visits,time,cancellation);
                     return;
                 }
                 if (TryPlanEndgame(plan,visits,ref time,cancellation)) return;
@@ -526,6 +546,30 @@ namespace WhiteCastle
             int remaining=Math.Max(1,(int)(time-CastleDuelSearch.Elapsed(start)));
             PlanMctsTurn(seed,plan,cancellation,visits,remaining);
             EndgameAlgorithm="duel-boundary-mcts";
+        }
+
+        void PlanCappedEndgame(int seed,List<CastleMove> plan,int visits,int time,CancellationToken cancellation)
+        {
+            long start=Stopwatch.GetTimestamp();
+            int exactTime=time-Math.Max(1,time/8);
+            long stop=start+(long)(Stopwatch.Frequency*(exactTime/1000.0));
+            bool placement=preset.finalRoundSearch=="placement";
+            bool solved=placement ? endgame.PlanByPlacement(snapshot.State,plan,cancellation,stop) :
+                endgame.TryPlan(snapshot.State,plan,true,int.MaxValue,stop,cancellation);
+            EndgameNodes=endgame.Nodes;
+            if (solved)
+            {
+                EndgameAlgorithm=placement ? "placement-minimax" : "alpha-beta";
+                return;
+            }
+            if (plan.Count>0)
+            {
+                EndgameAlgorithm="placement-partial";
+                return;
+            }
+            int remaining=Math.Max(1,(int)(time-CastleDuelSearch.Elapsed(start)));
+            PlanMctsTurn(seed,plan,cancellation,visits,remaining);
+            EndgameAlgorithm="duel-endgame-mcts";
         }
 
         bool TryPlanEndgame(List<CastleMove> plan, int visits, ref int time, CancellationToken cancellation)

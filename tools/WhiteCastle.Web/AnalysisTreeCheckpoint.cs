@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 
-namespace WhiteCastle.Web;
+namespace WhiteCastle;
 
-sealed partial class AnalysisTree
+using Web;
+
+internal sealed partial class CastleAnalysisTree
 {
     internal sealed record Checkpoint(ulong RandomState, ulong TrialSalt, NodeCheckpoint[] Nodes);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
@@ -21,12 +23,12 @@ sealed partial class AnalysisTree
         return new Checkpoint(randomState, trialSalt, nodes);
     }
 
-    internal static AnalysisTree Restore(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
+    internal static CastleAnalysisTree Restore(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
         Checkpoint checkpoint)
     {
         if (checkpoint?.Nodes is not { Length: > 0 })
             throw new InvalidDataException("Missing search tree.");
-        var tree = new AnalysisTree(state, preset, ownGoal, opponentGoal, prepareRoot: false)
+        var tree = new CastleAnalysisTree(state, preset, ownGoal, opponentGoal, prepareRoot: false)
         {
             randomState = checkpoint.RandomState,
             trialSalt = checkpoint.TrialSalt
