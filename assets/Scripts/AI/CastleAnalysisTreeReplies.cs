@@ -12,14 +12,17 @@ namespace WhiteCastle
         readonly struct ReplyEstimate
         {
             public readonly double? WinRate;
+            public readonly double? Margin;
             public readonly long Coverage;
             public readonly double Samples;
             public readonly Edge Next;
             public readonly bool HasReply;
 
-            public ReplyEstimate(double? winRate, long coverage, double samples, Edge next = null, bool hasReply = false)
+            public ReplyEstimate(double? winRate, double? margin, long coverage, double samples,
+                Edge next = null, bool hasReply = false)
             {
                 WinRate = winRate;
+                Margin = margin;
                 Coverage = coverage;
                 Samples = samples;
                 Next = next;
@@ -35,8 +38,9 @@ namespace WhiteCastle
         };
 
         static ReplyEstimate FromSamples(Node node, long coverage) =>
-            new(node.Estimate.Weight > 0 ? node.Estimate.Wins / node.Estimate.Weight : null,
-                coverage, node.Estimate.EffectiveSamples);
+            node.Estimate.Weight > 0
+                ? new(node.Estimate.Wins / node.Estimate.Weight, node.Estimate.Margin, coverage, node.Estimate.EffectiveSamples)
+                : new(null, null, coverage, 0);
 
         static long Coverage(Edge edge) => edge.Visits == 0 ? 0 :
             edge.Target.Kind == "terminal" ? long.MaxValue : Math.Min(edge.Visits, edge.Target.Reply.Coverage);
@@ -64,13 +68,13 @@ namespace WhiteCastle
             }
 
             return chosen == null ? FromSamples(node, 0) :
-                new(best.WinRate, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
+                new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
                     !maximize || best.HasReply || chosen.ForcedOpponent);
         }
 
         static ReplyEstimate AverageOutcomes(Node node)
         {
-            double wins = 0, squaredWeights = 0;
+            double wins = 0, margin = 0, squaredWeights = 0;
             long draws = 0, coverage = long.MaxValue;
             Edge representative = null;
             bool hasReply = false;
@@ -78,13 +82,14 @@ namespace WhiteCastle
             {
                 if (edge.NaturalVisits == 0) continue;
                 var outcome = edge.Target.Reply;
-                if (outcome.WinRate is not double rate)
+                if (outcome.WinRate is not double rate || outcome.Margin is not double scoreMargin)
                 {
                     coverage = 0;
                     continue;
                 }
 
                 wins += rate * edge.NaturalVisits;
+                margin += scoreMargin * edge.NaturalVisits;
                 draws += edge.NaturalVisits;
                 squaredWeights += edge.NaturalVisits * (double)edge.NaturalVisits /
                     Math.Min(edge.NaturalVisits, outcome.Samples);
@@ -99,7 +104,8 @@ namespace WhiteCastle
             }
 
             return draws == 0 ? FromSamples(node, 0) :
-                new(wins / draws, Math.Min(coverage, draws), draws * (double)draws / squaredWeights, representative, hasReply);
+                new(wins / draws, margin / draws, Math.Min(coverage, draws),
+                    draws * (double)draws / squaredWeights, representative, hasReply);
         }
 
         double ReplyUtility(int seat, Edge edge, int minimumSamples)

@@ -9,7 +9,7 @@ namespace WhiteCastle.Web
     sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
         TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false);
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
-    sealed record BestReply(double? WinRate, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
+    sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
         ReplyCoverage Coverage = null);
     sealed record ExactEndgame(double WinRate, string Action);
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
@@ -156,7 +156,7 @@ namespace WhiteCastle
         BestReply DescribeReply(Node node, TreeOptions options, Edge action = null, bool chanceAction = false)
         {
             if (action?.Closed == true) return null;
-            if (node == null || action?.Visits == 0) return new(null, true, [], [], null, false);
+            if (node == null || action?.Visits == 0) return new(null, null, true, [], [], null, false);
             var estimate = node.Reply;
             long coverage = action == null ? estimate.Coverage : Coverage(action);
             // Send a suffix so the browser can join it to the visible path, including at shared nodes.
@@ -194,10 +194,11 @@ namespace WhiteCastle
                 node = next.Target;
             }
 
-            double? winRate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal"
-                ? estimate.WinRate : null;
+            bool showEstimate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal";
+            double? winRate = showEstimate ? estimate.WinRate : null;
             bool pending = winRate == null || coverage < options.MinimumSamples;
-            return new(winRate, pending, path.ToArray(), moves.ToArray(), opponentMove, sampledOutcome, coverageAtReply);
+            return new(winRate, showEstimate ? estimate.Margin : null, pending, path.ToArray(), moves.ToArray(),
+                opponentMove, sampledOutcome, coverageAtReply);
         }
 
         static TerminalResult ViewStats(Stats stats, string id, long samples)

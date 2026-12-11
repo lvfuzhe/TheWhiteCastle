@@ -362,14 +362,16 @@ function renderActions(previousSelections = []) {
     terminal.children[3].title = '根据当前各分支的访问次数加权，包含探索和早期模拟样本';
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
     const value = element('strong');
+    const margin = element('strong');
     const status = element('span', 'reply-status');
     const coverage = element('span', 'reply-coverage');
     const pathButton = element('button', 'button execute reply-path');
     const panel = element('div', 'action-reply',
-      element('p', '', '最佳应手下的估计胜率 ', value, status, coverage), pathButton);
+      element('p', '', '最佳应手下的估计胜率 ', value, status, coverage,
+        element('span', 'reply-margin', '估计分差 ', margin)), pathButton);
     panel.hidden = true;
     pathButton.type = 'button';
-    const reply = { panel, value, status, coverage, pathButton };
+    const reply = { panel, value, margin, status, coverage, pathButton };
     pathButton.addEventListener('click', () => inspectTree(null, [...currentTree.path, ...reply.path]));
     const buttons = element('div', 'branch-buttons', ...(closeBelow ? [closeBelow, toggle] : []), dive, ...(execute ? [execute] : []));
     const card = element('div', 'action', text, buttons,
@@ -415,6 +417,8 @@ function showTree(next) {
   byId('tree-reply-status').textContent = next.exact ? '精确求解' : next.reply?.pending ? '待验证' : '';
   byId('tree-reply-coverage').textContent = next.exact
     ? next.exact.action ?? '' : formatReplyCoverage(next.reply?.coverage);
+  byId('tree-reply-margin-label').textContent = next.exact ? '模拟应手分差 ' : '估计分差 ';
+  byId('tree-reply-margin').textContent = formatMargin(next.reply?.margin);
   byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
   const byAction = new Map(next.actions.map(action => [action.id, action]));
   const total = chance ? next.naturalVisits : next.outgoingVisits;
@@ -431,7 +435,7 @@ function showTree(next) {
     row.count.textContent = formatter.format(visits) + ' 次访问 / ' + formatter.format(result?.samples ?? 0) + ' 样本';
     row.meter.value = ratio;
     const values = result?.samples ? [
-      result.own.toFixed(1), result.opponent.toFixed(1), (result.margin >= 0 ? '+' : '') + result.margin.toFixed(1),
+      result.own.toFixed(1), result.opponent.toFixed(1), formatMargin(result.margin),
       (result.winRate * 100).toFixed(1) + '%', result.marginDeviation?.toFixed(1),
       result.marginConfidence == null ? null : (result.margin - result.marginConfidence).toFixed(1)
         + ' 至 ' + (result.margin + result.marginConfidence).toFixed(1)
@@ -447,6 +451,10 @@ function formatReplyWinRate(winRate) {
   return winRate == null ? '—' : (winRate * 100).toFixed(1) + '%';
 }
 
+function formatMargin(margin) {
+  return margin == null ? '—' : (margin >= 0 ? '+' : '') + margin.toFixed(1);
+}
+
 function formatReplyCoverage(coverage) {
   if (!coverage) return '';
   return (coverage.conditional ? '随机路径示例 · ' : '') +
@@ -458,6 +466,7 @@ function showReply(row, reply) {
   row.panel.hidden = !reply;
   if (!reply) return;
   row.value.textContent = formatReplyWinRate(reply.winRate);
+  row.margin.textContent = formatMargin(reply.margin);
   row.status.textContent = reply.pending ? '待验证' : '';
   row.coverage.textContent = formatReplyCoverage(reply.coverage);
   row.path = reply.path;
