@@ -12,6 +12,7 @@ namespace WhiteCastle
         internal bool SimplifyAllActions { get; }
         readonly Func<int,bool> simplifyForSeat;
         readonly bool combineCardRewards;
+        internal bool CombinesCardRewards => combineCardRewards;
         internal bool SimplifyActions => SimplifyAllActions || simplifyForSeat?.Invoke(State.active) == true;
         public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;

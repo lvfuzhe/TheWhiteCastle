@@ -28,11 +28,66 @@ namespace WhiteCastle
                 internal Route(int players) => State = WhiteCastle.State.CreateBuffer(players);
             }
 
-            internal CastleContinuation(AiPreset preset, int count, bool simplifyActions = false)
+            internal CastleContinuation(AiPreset preset, int count, bool simplifyActions = false,
+                bool combineCardRewards = false)
             {
-                probe = Rules.ForSimulation(count,simplifyActions,preset.SimplifyForSeat);
+                probe = Rules.ForSimulation(count,simplifyActions,preset.SimplifyForSeat,combineCardRewards);
                 scoring = new CastleHeuristics(probe, preset, count);
                 deploymentChoices = new CastleDeploymentChoices(probe);
+            }
+
+            internal double AnalysisAdjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights,
+                bool resource)
+            {
+                var state = source.S;
+                int seat = state.active;
+                probe.State.CopyFrom(state);
+                if (!resource)
+                {
+                    double before = Material(seat, weights);
+                    probe.ApplySimulation(move.Id, stopAtChance: true);
+                    Estimate(source, move, weights, out double gain, out double development);
+                    double net = weights.immediate * (SettleAnalysis(seat, weights) - before - gain) - development;
+                    double limit = 3 * weights.immediate;
+                    return weights.actionChain * Math.Max(-limit, Math.Min(limit, net));
+                }
+
+                // Compare the same pending actions with and without the resource just gained.
+                probe.ApplySimulation(move.Id, stopAtChance: true);
+                double after = Material(seat, weights);
+                double funded = SettleAnalysis(seat, weights) - after;
+                probe.State.CopyFrom(state);
+                probe.ApplySimulation(move.Id, stopAtChance: true);
+                var stock = probe.State.players[seat].resources;
+                Span<int> received = stackalloc int[3];
+                received.Clear();
+                if (move.Is("resource")) received[move.First] = 1;
+                else
+                {
+                    received[0] = move.First;
+                    received[1] = move.Second;
+                    received[2] = move.Third;
+                }
+                for (int index = 0; index < received.Length; index++)
+                    stock[index] -= Math.Min(received[index], Math.Max(0, stock[index] - state.players[seat].resources[index]));
+                double unfunded = Material(seat, weights);
+                double correction = funded - (SettleAnalysis(seat, weights) - unfunded);
+                return weights.actionChain * weights.immediate * Math.Max(-3, Math.Min(3, correction));
+            }
+
+            double SettleAnalysis(int seat, AiRoundWeights weights)
+            {
+                for (int depth = 0; depth < FollowUpSteps && !probe.PendingChance &&
+                    probe.State.active == seat && probe.State.tasks.Count > 0; depth++)
+                {
+                    probe.FillChoices(options);
+                    if (options.Count == 0) break;
+                    scoring.ResetOpponentChoices();
+                    bool flexible = false;
+                    var choice = BestChoice(-1, ref flexible);
+                    probe.ApplySimulation(choice.Id, stopAtChance: true);
+                }
+                return Material(seat, weights);
             }
 
             internal double Adjustment(CastleHeuristics source, CastleMove move, AiRoundWeights weights, bool thorough)

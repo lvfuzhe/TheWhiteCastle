@@ -708,6 +708,8 @@ namespace WhiteCastle
         internal double DevelopmentOutlook(int seat) => estimates.DevelopmentOutlook(seat);
         bool UsesCustomMoveGoal => analysisGoals?.HasCustomMoveGoal(PlayerToMove) == true;
         internal bool HasContinuation(bool rollout) => !UsesCustomMoveGoal && estimates.HasContinuation(rollout);
+        internal bool HasAnalysisContinuation() => !UsesCustomMoveGoal && estimates.HasAnalysisContinuation();
+        internal double AnalysisContinuationAdjustment(CastleMove move) => estimates.AnalysisContinuationAdjustment(move);
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true) =>
             estimates.ContinuationAdjustment(move, thorough);
         public double MoveValue(CastleMove move) => UsesCustomMoveGoal

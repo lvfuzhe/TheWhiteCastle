@@ -16,7 +16,7 @@ namespace WhiteCastle
         readonly List<Choice> tradeChoices = new List<Choice>();
         readonly HashSet<string> choicesBeforeTrade = new HashSet<string>(StringComparer.Ordinal);
         readonly double[] position;
-        CastleContinuation continuation;
+        CastleContinuation continuation, analysisContinuation;
         State S => rules.State;
 
         internal CastleHeuristics(Rules rules, AiPreset preset, int count)
@@ -267,6 +267,39 @@ namespace WhiteCastle
             continuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyAllActions);
             var weights = preset.ForRound(S.round);
             return continuation.Adjustment(this, move, weights, thorough);
+        }
+
+        internal bool HasAnalysisContinuation()
+        {
+            if (S.tasks.Count == 0 || preset.ForRound(S.round).actionChain == 0) return false;
+            var task = S.tasks[0];
+            if (IsDomainOrTileChoice(task) || task.kind == "order" && task.children.Any(IsDomainOrTileChoice))
+                return true;
+            if (!Rules.IsFlexibleGain(task) || S.tasks.Count == 1) return false;
+
+            Span<int> costs = stackalloc int[3];
+            costs.Clear();
+            QueueCosts(S.tasks, 1, costs, depth: 2);
+            var player = rules.Current;
+            for (int resource = 0; resource < costs.Length; resource++)
+                if (UnlocksCost(costs[resource], player.resources[resource], task.amount, player.Get(Resource.Seal) / 2))
+                    return true;
+            return false;
+        }
+
+        static bool IsDomainOrTileChoice(Effect task)
+        {
+            if (task.kind == "pay") task = task.children[0];
+            return task.kind == "domain" || task.kind.StartsWith("tile-", StringComparison.Ordinal);
+        }
+
+        internal double AnalysisContinuationAdjustment(CastleMove move)
+        {
+            bool resource = move.Is("resource") || move.Is("resources");
+            if (!resource && !move.Is("domain") && !move.Is("tile") && !move.Is("effect-tile")) return 0;
+            analysisContinuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyAllActions,
+                rules.CombinesCardRewards);
+            return analysisContinuation.AnalysisAdjustment(this, move, preset.ForRound(S.round), resource);
         }
 
         static int PendingSealOverflow(Player player, Effect task) =>

@@ -65,6 +65,7 @@ sealed partial class AnalysisTree
         {
             simulation.FillAnalysisChoices(choices);
             if (choices.Count != edges.Length) throw new InvalidDataException("Incompatible legal moves.");
+            node.RestorePriorities = true;
             // Build all moves before recursion, which reuses the choices buffer.
             for (int i = 0; i < edges.Length; i++)
             {

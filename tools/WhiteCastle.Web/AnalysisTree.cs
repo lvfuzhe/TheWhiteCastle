@@ -43,7 +43,7 @@ sealed partial class AnalysisTree
         public Stats Direct, Estimate;
         public ReplyEstimate Reply;
         public long Samples;
-        public bool Prepared;
+        public bool Prepared, RestorePriorities;
     }
 
     sealed class Edge(int link, string id, string label, string asset = null, CastleMove move = default)
@@ -156,12 +156,14 @@ sealed partial class AnalysisTree
         node.Prepared = true;
         if (node.Kind != "decision") return;
         simulation.FillAnalysisChoices(choices);
+        bool refine = choices.Count > 1 && simulation.HasAnalysisContinuation();
         foreach (var choice in choices)
         {
             var move = new CastleMove(choice);
             node.Edges.Add(new Edge(++nextLink, choice.id, PositionEditor.ActionLabel(simulation.State, choice), choice.asset, move)
             {
-                Priority = choices.Count > 1 ? simulation.MoveValue(move) : 0
+                Priority = choices.Count > 1 ? simulation.MoveValue(move) +
+                    (refine ? simulation.AnalysisContinuationAdjustment(move) : 0) : 0
             });
         }
     }
@@ -462,6 +464,15 @@ sealed partial class AnalysisTree
 
     Edge Select(Node node, TreeOptions options)
     {
+        if (node.RestorePriorities)
+        {
+            // Checkpoints retain their samples. Update the previously saved ordering
+            // as each decision is reached, without probing the whole tree on load.
+            node.RestorePriorities = false;
+            if (node.Edges.Count > 1 && simulation.HasAnalysisContinuation())
+                foreach (var edge in node.Edges)
+                    edge.Priority = simulation.MoveValue(edge.Move) + simulation.AnalysisContinuationAdjustment(edge.Move);
+        }
         int width = Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
         var candidates = node.Edges.Where(edge => !edge.Closed && edge.Open).ToList();
         if (candidates.Count < width)
@@ -594,7 +605,8 @@ sealed partial class AnalysisTree
             }
             int count = ReadRolloutMoves(depth);
             if (count == 0) throw new InvalidOperationException("模拟局面没有合法动作。");
-            bool refine = count > 1 && simulation.HasContinuation(true);
+            bool analysisRefine = count > 1 && simulation.HasAnalysisContinuation();
+            bool refine = analysisRefine || count > 1 && simulation.HasContinuation(true);
             bool noisy = noise.NextDouble() < preset.noiseProbability;
             int length = 0, limit = refine ? 4 : 1;
             for (int i = 0; i < count; i++)
@@ -616,7 +628,10 @@ sealed partial class AnalysisTree
             double bestValue = double.NegativeInfinity;
             for (int i = 0; i < length; i++)
             {
-                double value = values[i] + (refine ? simulation.ContinuationAdjustment(moves[indices[i]], thorough: false) : 0);
+                var move = moves[indices[i]];
+                double adjustment = analysisRefine ? simulation.AnalysisContinuationAdjustment(move) :
+                    refine ? simulation.ContinuationAdjustment(move, thorough: false) : 0;
+                double value = values[i] + adjustment;
                 if (value <= bestValue) continue;
                 best = indices[i];
                 bestValue = value;
