@@ -25,7 +25,7 @@ button:disabled { opacity: .45; }
 .header-inner { max-width: 1680px; margin: auto; padding: 16px clamp(18px, 3vw, 50px); display: flex; align-items: center; gap: 15px; }
 .brand { font: 700 23px/1.2 "Songti SC", "SimSun", serif; letter-spacing: .12em; }
 .product { color: #cbc8b8; border-left: 1px solid #6b6e60; padding-left: 15px; font-size: .85rem; }
-main { max-width: 1680px; padding: 28px clamp(18px, 3vw, 50px) 42px; margin: auto; }
+main { min-width: 960px; max-width: 1680px; padding: 28px clamp(18px, 3vw, 50px) 42px; margin: auto; }
 .intro { display: flex; justify-content: space-between; gap: 20px; align-items: end; margin-bottom: 23px; }
 h1, h2, h3, p { margin: 0; }
 h1 { font: 700 clamp(27px, 3vw, 43px)/1.25 "Songti SC", "SimSun", serif; }
@@ -148,8 +148,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 
 .analysis {
   color-scheme: dark; color: #faf5e9; background: var(--dark); border-radius: 10px;
-  overflow: hidden; position: sticky; top: 6px; display: flex; flex-direction: column;
-  max-height: calc(100dvh - 12px); min-height: min(680px, 92dvh);
+  overflow: hidden; display: flex; flex-direction: column;
+  max-height: calc(200dvh - 24px); min-height: min(680px, 92dvh);
 }
 .analysis-head { padding: 12px 17px 9px; }
 .analysis-title, .search-controls { display: flex; align-items: center; gap: 8px; }
@@ -216,33 +216,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .action[data-closed="true"] .branch-toggle { color: #b8d2ae; }
 .empty { color: #d4d3c3; font-size: .85rem; padding: 15px 5px; }
 
-@media (max-width: 1080px) {
-  .dice-grid { grid-template-columns: 1fr; }
-  .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 780px) {
-  main { padding-top: 17px; }
-  .intro { align-items: start; flex-direction: column; gap: 12px; }
-  .workspace { grid-template-columns: minmax(0, 1fr); }
-  .analysis { position: static; min-height: 0; }
-  .editor-toolbar { padding-inline: 8px; }
-  .tab { padding-inline: 7px; }
-}
-@media (max-width: 430px) {
-  .setup { width: 100%; }
-  .setup label { min-width: 0; }
-  .setup input { width: 100%; }
-  .editor-section { padding-inline: 10px; }
-  .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .family-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 520px) {
-  .tabletop { padding: 10px; }
-  .player-boards { grid-template-columns: minmax(0, 1fr); }
-  .configuration-controls { grid-template-columns: minmax(0, 1fr); }
-  .bga-import fieldset { grid-template-columns: minmax(0, 1fr); }
-}
-
 .tree-options, .search-archives { margin-top: 10px; font-size: .79rem; color: #d5d2c1; }
 .tree-options summary, .search-archives summary { cursor: pointer; }
 .tree-options .strategy-controls { margin-top: 7px; }
@@ -260,9 +233,3 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .tree-path > span:empty { display: none; }
 .branch-buttons { justify-content: end; }
 .comparison-controls .button { padding-inline: 8px; }
-
-@media (max-width: 780px), (max-height: 740px) {
-  .analysis { overflow-y: auto; scrollbar-color: #777b68 transparent; }
-  .analysis > * { flex-shrink: 0; }
-  .actions { overflow: visible; min-height: 0; }
-}
