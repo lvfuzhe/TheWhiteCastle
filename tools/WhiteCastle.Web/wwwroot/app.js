@@ -291,12 +291,21 @@ function updateControls() {
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
   byId('compare').disabled = locked || !canCompare || ![...actionRows.values()].some(row => row.selected?.checked);
   const openBranches = [...actionRows.values()].filter(row => !row.closed).length;
-  for (const row of actionRows.values()) {
+  const sortedByMargin = byId('sort').value === 'margin';
+  let hasOpenBelow = false;
+  for (const card of Array.from(actions.children).reverse()) {
+    const row = actionRows.get(card.dataset.action);
+    if (!row) continue;
     if (row.execute) row.execute.disabled = locked;
     row.dive.disabled = locked;
     row.reply.pathButton.disabled = locked;
     if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
+    if (row.closeBelow) {
+      row.closeBelow.hidden = !sortedByMargin || row.closed || !hasOpenBelow;
+      row.closeBelow.disabled = locked;
+    }
     if (row.selected) row.selected.disabled = locked || !canCompare || row.closed;
+    if (!row.closed) hasOpenBelow = true;
   }
 }
 
@@ -339,6 +348,12 @@ function renderActions(previousSelections = []) {
     const toggle = chance ? null : element('button', 'button execute branch-toggle', toggleLabel);
     toggle?.setAttribute('aria-label', toggleLabel + '分支 ' + action.label);
     toggle?.addEventListener('click', () => toggleBranch(action.id, !closed));
+    const closeBelow = chance ? null : element('button', 'button execute branch-toggle', '关闭下方');
+    if (closeBelow) {
+      closeBelow.hidden = true;
+      closeBelow.setAttribute('aria-label', '关闭「' + action.label + '」下方的所有分支');
+      closeBelow.addEventListener('click', () => toggleBranch(action.id, true, true));
+    }
     const execute = root ? element('button', 'button execute', '执行') : null;
     execute?.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
     const terminalValues = terminalLabels.map((_, i) => element('strong', i === 2 ? 'margin' : '', '—'));
@@ -356,12 +371,12 @@ function renderActions(previousSelections = []) {
     pathButton.type = 'button';
     const reply = { panel, value, status, coverage, pathButton };
     pathButton.addEventListener('click', () => inspectTree(null, [...currentTree.path, ...reply.path]));
-    const buttons = element('div', 'branch-buttons', ...(toggle ? [toggle] : []), dive, ...(execute ? [execute] : []));
+    const buttons = element('div', 'branch-buttons', ...(closeBelow ? [closeBelow, toggle] : []), dive, ...(execute ? [execute] : []));
     const card = element('div', 'action', text, buttons,
       element('div', 'action-number', element('span', '', percent, exploration), count), meter, terminal, panel);
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
-    actionRows.set(action.id, { card, actionLabel, percent, count, exploration, meter, execute, dive, toggle, selected, terminalValues,
+    actionRows.set(action.id, { card, actionLabel, percent, count, exploration, meter, execute, dive, toggle, closeBelow, selected, terminalValues,
       visits: 0, margin: null, closed, reply });
     actions.append(card);
   }
@@ -453,12 +468,12 @@ function showReply(row, reply) {
   row.pathButton.title = reply.moves.join(' › ');
 }
 
-function toggleBranch(id, closed) {
+function toggleBranch(id, closed, closeBelow = false) {
   if (dirty) return;
   return runWorkspaceRequest(async () => {
     branchError();
     const next = await (await request('/api/tree/branch', analysisPayload({
-      path: currentTree?.path ?? [], id, closed, options: replyOptions()
+      path: currentTree?.path ?? [], id, closed, closeBelow, options: replyOptions()
     }))).json();
     showTree(next);
   }, error => branchError(error.status === 404
@@ -720,7 +735,10 @@ byId('tabs').addEventListener('click', event => {
   tab = event.target.dataset.tab;
   renderEditor();
 });
-byId('sort').addEventListener('change', orderRows);
+byId('sort').addEventListener('change', () => {
+  orderRows();
+  updateControls();
+});
 for (const selector of [ownStrategy, opponentStrategy]) {
   selector.addEventListener('change', () => {
     notice();

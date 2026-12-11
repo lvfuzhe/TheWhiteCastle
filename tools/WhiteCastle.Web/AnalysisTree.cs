@@ -7,7 +7,7 @@ sealed record TreeOptions(int MinimumSamples = 16, double ExplorationRate = .1,
 sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null,
     bool Fold = false, TreeOptions Options = null);
 sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
-    string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null);
+    string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null, bool CloseBelow = false);
 sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
     TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false);
 sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
@@ -272,7 +272,7 @@ sealed partial class AnalysisTree
         return node;
     }
 
-    public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options)
+    public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options, bool closeBelow = false)
     {
         var trail = new List<Step>();
         var node = Replay(path, trail);
@@ -281,7 +281,17 @@ sealed partial class AnalysisTree
         var edge = node.Edges.Find(candidate => candidate.Id == id);
         if (edge == null)
             throw new InvalidOperationException("找不到要修改的动作分支。");
-        if (edge.Closed != closed)
+        if (closeBelow)
+        {
+            if (!closed || edge.Closed)
+                throw new InvalidOperationException("请从开启的动作批量关闭下方分支。");
+            var below = node.Edges.OrderByDescending(candidate =>
+                    candidate.Target is { Estimate.Weight: > 0 } target ? target.Estimate.Margin : double.NegativeInfinity)
+                .SkipWhile(candidate => candidate != edge).Skip(1).Where(candidate => !candidate.Closed).ToArray();
+            foreach (var candidate in below) SetClosed(node, candidate, true);
+            if (below.Length > 0) RefreshAncestors(new HashSet<Node> { node });
+        }
+        else if (edge.Closed != closed)
         {
             if (closed && node.Edges.All(candidate => candidate.Closed || candidate == edge))
                 throw new InvalidOperationException("至少保留一个开启的动作分支。");
