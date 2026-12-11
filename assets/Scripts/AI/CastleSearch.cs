@@ -243,8 +243,10 @@ namespace WhiteCastle
                 long deadline = DuelDeadline(milliseconds ?? GameDuelAnalysisMilliseconds);
                 var tree = new CastleAnalysisTree(state, preset, DuelGoal.WinRate, DuelGoal.WinRate,
                     (uint)seed, (uint)seed ^ 0xd1b54a32d192ed03UL, prepareRoot:false);
-                CompletedIterations = tree.PlanGame(plan,visits,deadline,MaxPlanMoves,cancellation);
-                EndgameAlgorithm = plan.Count > 0 ? "analysis-ismcts" : null;
+                CompletedIterations = tree.PlanGame(plan,visits,deadline,MaxPlanMoves,cancellation, out double? exactWinRate);
+                PublicWinProbability = exactWinRate;
+                EndgameAlgorithm = exactWinRate.HasValue ? "analysis-exact-endgame" :
+                    plan.Count > 0 ? "analysis-ismcts" : null;
                 return;
             }
             if (publicEndgame != null)

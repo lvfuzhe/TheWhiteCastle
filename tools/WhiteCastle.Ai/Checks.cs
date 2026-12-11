@@ -33,7 +33,9 @@ static class Checks
         CheckAnalysisStrategies();
         CheckGameActions();
         CheckGameDuelAnalysis();
+        CheckGameDuelOpening();
         CheckGameDuelCardRewards();
+        CheckGameDuelEndgameReveal();
         CheckFinalDuelExchanges();
         CheckExchangeDeferral();
         CheckSealRetention();
@@ -660,13 +662,112 @@ static class Checks
         Require(web.Scores()[0].player == seat, "The selected exact allocation must win the last hand.");
         search.Capture(final);
         search.PlanTurn(907,plan,iterations:32,milliseconds:0);
-        Require(search.CompletedIterations == 32 && plan.Count(move => move.Is("card-row")) == 2 &&
+        Require(search.PublicWinProbability == 1 && search.CompletedIterations == 0 &&
+            plan.Count(move => move.Is("card-row")) == 2 &&
             plan.Count(move => move.Id == "resource:1") == 3,
             "The game weak AI must replay the exact winning allocation across both rows.");
         live = new Rules(final);
         foreach (var move in plan) live.Apply(move.Id);
         EqualPosition(live.State,web.State);
         Console.WriteLine("PASS game weak duel card rewards: placement, pending reward, and a winning last-hand allocation.");
+    }
+
+    static void CheckGameDuelOpening()
+    {
+        var game = Rules.NewGame(2,71039);
+        var search = CastleSearch.ForGame(Program.Current("weak-2p"),2);
+        var plan = new List<CastleMove>();
+        int firstChooser = game.State.active;
+        int firstChoices = game.Choices().Count(choice => choice.id.StartsWith("draft:"));
+        Require(firstChoices == 3, "The opening fixture must offer three different draft choices.");
+        search.Capture(game.State);
+        search.PlanTurn(75,plan,iterations:firstChoices * 2,milliseconds:0);
+        Require(search.CompletedIterations == firstChoices * 2 && plan[0].Is("draft") &&
+            plan[^1].Is("confirm") && plan.Count(move => move.Is("confirm")) == 1,
+            "The first draft must settle its own choice and leave the next player to draft.");
+        foreach (var move in plan)
+        {
+            Require(game.State.active == firstChooser, "The first draft crossed seats.");
+            game.Apply(move.Id);
+        }
+
+        int placingSeat = game.State.active;
+        Require(game.State.phase == Phase.Draft && placingSeat != firstChooser &&
+            game.State.order[0] == placingSeat, "The second drafter must place first.");
+        search.Capture(game.State);
+        search.PlanTurn(75,plan,iterations:8,milliseconds:0);
+        int confirmation = plan.FindIndex(move => move.Is("confirm"));
+        Require(search.CompletedIterations == 8 && plan[0].Is("draft") && confirmation > 0 &&
+            plan.Skip(confirmation+1).Count(move => move.Is("place")) == 1 && plan[^1].Is("confirm"),
+            "The last draft must choose its pair together with its first placement.");
+        foreach (var move in plan)
+        {
+            Require(game.State.active == placingSeat, "The second draft crossed seats.");
+            game.Apply(move.Id);
+        }
+        Require(game.State.phase == Phase.Playing && game.State.turn == 1,
+            "The last draft and placement plan must finish the first hand.");
+        Console.WriteLine("PASS game weak duel opening: paired samples and joint last draft with first placement.");
+    }
+
+    static void CheckGameDuelEndgameReveal()
+    {
+        var state = Rules.NewGame(2,6157).State.Copy();
+        state.phase = Phase.Playing;
+        state.round = State.RoundCount;
+        state.turn = 5;
+        state.active = 0;
+        state.placed = true;
+        state.upcomingDice.Clear();
+        state.rooms[0] = 0;
+        state.rooms[1] = 102;
+        state.rooms[2] = 110;
+        Array.Fill(state.roomColors,1);
+        state.roomColors[1] = 0;
+        // Card 112 awards the point that ties the score. Card 107 cannot be paid for.
+        foreach (var player in state.players) Array.Clear(player.resources);
+        state.players[0].resources[(int)Resource.Food] = 7;
+        state.players[0].resources[(int)Resource.Influence] = 1;
+        state.players[1].resources[(int)Resource.Point] = 3;
+        Rules.ReconstructPublicCardPools(state);
+        state.players[0].lanternCards.AddRange(state.stewardDeck.Where(card => card != 107 && card != 112));
+        Rules.ReconstructPublicCardPools(state);
+        Require(state.stewardDeck.SequenceEqual(new[] {107,112}),
+            "The last-hand fixture must have exactly two possible public refills.");
+        state.tasks.Add(Catalog.Gain(Resource.Any));
+        state.tasks.Add(new Effect("refill-room",1,0));
+        state.tasks.Add(new Effect("tile-red"));
+
+        var search = CastleSearch.ForGame(Program.Current("weak-2p"),2);
+        var plan = new List<CastleMove>();
+        var reordered = state.Copy();
+        reordered.stewardDeck.Reverse();
+        reordered.random ^= 0x19fead;
+        CastleMove first = default;
+        foreach (var liveState in new[] {state,reordered})
+        {
+            bool getsWinningRefill = liveState.stewardDeck[0] == 112;
+            search.Capture(liveState);
+            search.PlanTurn(71,plan,iterations:32,milliseconds:0);
+            Require(search.PublicWinProbability == .5 && search.CompletedIterations == 0,
+                "The exact game search must average both public refills and honor the final tiebreak.");
+            Require(plan.Count == 1 && plan[0].Is("resource"),
+                "The exact public plan must stop at the reveal.");
+            if (first.Id == null) first = plan[0];
+            else Require(first.Equals(plan[0]), "An unrevealed refill changed the exact plan.");
+
+            var replay = new Rules(liveState);
+            replay.Apply(plan[0].Id);
+            Require(replay.State.rooms[0] == (getsWinningRefill ? 112 : 107),
+                "The live action must reveal the actual next card.");
+            search.Capture(replay.State);
+            search.PlanTurn(71,plan,iterations:32,milliseconds:0);
+            foreach (var move in plan) replay.Apply(move.Id);
+            Require(replay.State.phase == Phase.Finished &&
+                (replay.Scores()[0].player == 0) == getsWinningRefill,
+                "After the reveal, the exact plan must achieve the appropriate final winner.");
+        }
+        Console.WriteLine("PASS game weak duel exact endgame: public chances, tiebreak, and legal reveal boundary.");
     }
 
     static void CheckFinalDuelExchanges()
@@ -3063,9 +3164,10 @@ static class Checks
                     if (control==SeatControl.Weak && game.State.round==State.RoundCount && game.State.phase==Phase.Playing &&
                         game.State.turn>=3*count-2 && !game.State.placed && game.State.tasks.Count==0)
                     {
-                        string expected = count == 2 ? "analysis-ismcts" : "heuristic-ismcts";
-                        Require(search.CompletedIterations>0 && search.EndgameAlgorithm==expected &&
-                            search.EndgameNodes==0,
+                        bool sampled = search.CompletedIterations > 0 &&
+                            search.EndgameAlgorithm == (count == 2 ? "analysis-ismcts" : "heuristic-ismcts");
+                        bool exact = count == 2 && search.PublicWinProbability is >= 0 and <= 1;
+                        Require(sampled || exact,
                             "Weak AI did not use its public search for the final placement.");
                         weakFinalSearches++;
                     }
@@ -3074,6 +3176,7 @@ static class Checks
                     {
                         Require(game.State.active==player && game.State.phase!=Phase.Finished,"A plan crossed between turns.");
                         var move=moves[i];
+                        bool completingDraft = game.State.phase == Phase.Draft && move.Is("confirm");
                         game.Apply(move.Id);
                         simulation.Apply(move);
                         if (simulation.IsChance)
@@ -3081,15 +3184,17 @@ static class Checks
                             reachedReveal=true;
                             Require(i==moves.Count-1,"A weak plan continued through unrevealed information.");
                         }
-                        if (move.Is("confirm"))
-                            Require(i==moves.Count-1,"A plan continued after confirmation.");
+                        if (move.Is("confirm") && i < moves.Count-1)
+                            Require(count == 2 && control == SeatControl.Weak && completingDraft &&
+                                game.State.phase == Phase.Playing && game.State.active == player,
+                                "A plan continued past a confirmation outside the joint draft and first placement.");
                     }
                     plans++;
                     plannedMoves+=moves.Count;
                     Require(plannedMoves<4000,"Turn plans did not complete a match.");
                 }
                 if (control==SeatControl.Weak)
-                    Require(weakFinalSearches==2,"Weak AI did not run MCTS in both final placements.");
+                    Require(weakFinalSearches==2,"Weak AI did not search both final placements.");
             }
         }
         Require(reachedReveal && plannedMoves>plans,"Turn plans did not cover action chains and reveals.");

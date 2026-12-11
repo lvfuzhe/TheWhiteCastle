@@ -11,9 +11,10 @@ namespace WhiteCastle.Web
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
         ReplyCoverage Coverage = null);
+    sealed record ExactEndgame(double WinRate, string Action);
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
-        TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply);
+        TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact);
 }
 
 namespace WhiteCastle
@@ -81,6 +82,9 @@ namespace WhiteCastle
             int minimum = options?.MinimumSamples ?? 0;
             double bestReplyUpper = options != null && PrunesReplies(node)
                 ? BestReplyUpperBound(node.Edges, minimum) : 1;
+            var solved = GetSolvedEndgame(node);
+            var exact = solved == null ? null : new ExactEndgame(solved.WinRate, solved.Moves.Length == 0 ? null :
+                node.Edges.Find(edge => edge.Move.Equals(solved.Moves[0]))?.Label);
             return new TreeView(path, path[..parentLength],
                 trail.Select(step => step.Edge.LineLabel).ToArray(), node.Seat, node.Kind, node.Hand,
                 root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
@@ -91,7 +95,7 @@ namespace WhiteCastle
                         options == null ? null : DescribeReply(edge.Target, options, edge, node.Kind == "chance"),
                         bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper)).ToArray(),
                 ViewStats(node.Estimate, "node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
-                options == null ? null : DescribeReply(node, options));
+                options == null ? null : DescribeReply(node, options), exact);
         }
 
         static TerminalResult Result(Edge edge) => edge.Target == null
@@ -109,6 +113,7 @@ namespace WhiteCastle
             var focus = Replay(path, trail);
             Edge[] selected = actions == null ? null : actions.Select(id => focus.Edges.Single(edge => edge.Id == id)).ToArray();
             var batch = selected == null ? null : new Sample[selected.Length];
+            var opening = selected == null ? OpeningChoices(focus) : Array.Empty<Edge>();
             long completed = 0;
             long? target = selected == null ? null : (long)samples * selected.Length;
             long nextReport = 0;
@@ -116,22 +121,28 @@ namespace WhiteCastle
             bool reviewChallenger = false;
             try
             {
+                if (selected == null) ProveEndgame(focus, long.MaxValue, cancellation);
                 while (!target.HasValue || completed < target.Value)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    int seed = NextTrial(options, ref reviewCredit, ref reviewChallenger, out bool reviewReplies);
-                    if (selected == null)
-                    {
-                        Commit(TakeSample(path, options, seed, null, cancellation, reviewReplies, reviewChallenger));
-                        completed++;
-                    }
+                    if (TrySampleOpeningBatch(path, focus, options, opening, int.MaxValue, long.MaxValue, cancellation))
+                        completed += opening.Length;
                     else
                     {
-                        // Commit an entire paired batch so a stopped comparison keeps equal additions.
-                        for (int i = 0; i < selected.Length; i++)
-                            batch[i] = TakeSample(path, options, seed, selected[i], cancellation, reviewReplies);
-                        foreach (var sample in batch) Commit(sample);
-                        completed += selected.Length;
+                        int seed = NextTrial(options, ref reviewCredit, ref reviewChallenger, out bool reviewReplies);
+                        if (selected == null)
+                        {
+                            Commit(TakeSample(path, options, seed, null, cancellation, reviewReplies, reviewChallenger));
+                            completed++;
+                        }
+                        else
+                        {
+                            // Commit an entire paired batch so a stopped comparison keeps equal additions.
+                            for (int i = 0; i < selected.Length; i++)
+                                batch[i] = TakeSample(path, options, seed, selected[i], cancellation, reviewReplies);
+                            foreach (var sample in batch) Commit(sample);
+                            completed += selected.Length;
+                        }
                     }
                     if (Stopwatch.GetTimestamp() < nextReport) continue;
                     report(Frame(path, options, completed, target));

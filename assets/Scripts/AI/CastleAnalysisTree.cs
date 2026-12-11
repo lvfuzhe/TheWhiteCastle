@@ -47,13 +47,14 @@ namespace WhiteCastle
         {
             public readonly int Id, Depth, Seat, Hand;
             public readonly string Kind;
+            public readonly bool FinalDraft;
             public readonly List<Edge> Edges = new();
             public readonly HashSet<Node> Parents = new();
             public Dictionary<CastlePosition, Edge> Outcomes;
             public Stats Direct, Estimate;
             public ReplyEstimate Reply;
             public long Samples;
-            public bool Prepared, RestorePriorities;
+            public bool Prepared, RestorePriorities, PlacementOrderRefined;
 
             public Node(int id, int depth, CastleSimulation state)
             {
@@ -62,6 +63,7 @@ namespace WhiteCastle
                 Seat = state.PlayerToMove;
                 var board = state.State;
                 Hand = board.phase == Phase.Draft ? 0 : (board.round - 1) * 6 + Math.Min(6, board.turn + 1);
+                FinalDraft = board.phase == Phase.Draft && board.draftIndex == board.players.Length - 1;
                 Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
             }
         }
@@ -79,6 +81,8 @@ namespace WhiteCastle
             public int ChanceSeed;
             public long Visits, NaturalVisits;
             public double Priority;
+            public double? SettlementPriority;
+            public double OrderPriority => SettlementPriority ?? Priority;
             public bool Open, Closed;
 
             public Edge(int link, string id, string label, string asset = null, CastleMove move = default)
@@ -220,6 +224,7 @@ namespace WhiteCastle
                         (refine ? simulation.AnalysisContinuationAdjustment(move) : 0) : 0
                 });
             }
+            PrioritizeSettlementAlternative(node);
         }
 
         Node Follow(Node node, Edge edge)
@@ -348,11 +353,13 @@ namespace WhiteCastle
         }
 
         Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation,
-            bool reviewReplies = false, bool reviewChallenger = false, long deadline = long.MaxValue)
+            bool reviewReplies = false, bool reviewChallenger = false, long deadline = long.MaxValue,
+            bool includeFirstPlacement = false)
         {
             var trail = new List<Step>();
             var node = Replay(path, trail);
             var focus = node;
+            if (forced == null) RefinePlacementOrder(focus, cancellation, deadline);
             int rolloutSeed = seed;
             bool seekReply = reviewReplies && (forced == null || node.Seat == ownSeat);
             bool deepReview = seekReply && (forced != null || node.Kind != "decision" || node.Seat != ownSeat ||
@@ -363,6 +370,8 @@ namespace WhiteCastle
             {
                 trail.Add(new Step(node, forced));
                 node = Follow(node, forced);
+                if (includeFirstPlacement)
+                    node = FollowOpeningPlacement(node, focus.Seat, options, trail, cancellation, deadline);
             }
 
             if (forced == null || seekReply)
@@ -485,7 +494,7 @@ namespace WhiteCastle
             var candidates = node.Edges.Where(edge => !edge.Closed && edge.Open).ToList();
             if (candidates.Count < width)
             {
-                var unopened = node.Edges.Where(edge => !edge.Closed && !edge.Open).OrderByDescending(edge => edge.Priority)
+                var unopened = node.Edges.Where(edge => !edge.Closed && !edge.Open).OrderByDescending(edge => edge.OrderPriority)
                     .Take(width - candidates.Count);
                 candidates.AddRange(unopened);
             }
@@ -503,6 +512,10 @@ namespace WhiteCastle
                 }
             }
             if ((NextRandom() >> 11) * (1.0 / (1UL << 53)) < options.ExplorationRate) return least;
+
+            var endgame = GetSolvedEndgame(node);
+            if (endgame?.Moves.Length > 0)
+                return node.Edges.Find(edge => edge.Move.Equals(endgame.Moves[0]));
 
             var goal = node.Seat == ownSeat ? ownGoal : opponentGoal;
             double Mean(Edge edge) => goal == DuelGoal.WinRate
@@ -543,6 +556,7 @@ namespace WhiteCastle
             if (node.Edges.Count > 1 && simulation.HasAnalysisContinuation())
                 foreach (var edge in node.Edges)
                     edge.Priority = simulation.MoveValue(edge.Move) + simulation.AnalysisContinuationAdjustment(edge.Move);
+            PrioritizeSettlementAlternative(node);
         }
 
         static Edge LeastVisited(List<Edge> candidates)
@@ -554,11 +568,12 @@ namespace WhiteCastle
         }
 
         static bool LessVisited(Edge edge, Edge other) =>
-            (edge.Visits, -edge.Priority).CompareTo((other.Visits, -other.Priority)) < 0;
+            (edge.Visits, -edge.OrderPriority).CompareTo((other.Visits, -other.OrderPriority)) < 0;
 
-        int ChanceSeed(int seed)
+        int ChanceSeed(int seed) => ChanceSeed(simulation.State, seed);
+
+        static int ChanceSeed(State state, int seed)
         {
-            var state = simulation.State;
             ulong key = ((ulong)seed << 32) | ((ulong)state.round << 24);
             if (state.tasks.Count > 0)
             {

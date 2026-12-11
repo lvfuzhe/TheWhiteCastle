@@ -184,7 +184,7 @@ namespace WhiteCastle
             }
         }
 
-        static bool RetainAlternative(State state,CastleMove best,CastleMove move)
+        internal static bool RetainAlternative(State state,CastleMove best,CastleMove move)
         {
             var player=state.players[state.active];
             if (best.Is("resource") && move.Is("resource"))

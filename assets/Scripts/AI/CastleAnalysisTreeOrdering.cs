@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+
+namespace WhiteCastle
+{
+    internal sealed partial class CastleAnalysisTree
+    {
+        const int PlacementCandidates = 6;
+        const int PlacementProbeMilliseconds = 40;
+        const int PlacementProbeActions = 32;
+        const int PlacementProbeSeed = 0x43b0f3;
+
+        CastleSimulation placementProbe;
+        State placementAlternative;
+        readonly List<Choice> placementChoices = new();
+
+        bool UsesSettlementOrder(Node node) => node.Hand >= 5 && node.Hand <= 16 &&
+            !preset.Omniscient && ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate;
+
+        void RefinePlacementOrder(Node node, CancellationToken cancellation, long deadline)
+        {
+            if (node.PlacementOrderRefined || !UsesSettlementOrder(node) ||
+                !CastleDuelTurn.AtPlacement(simulation.State)) return;
+            node.PlacementOrderRefined = true;
+            long stop = deadline;
+            if (deadline != long.MaxValue)
+            {
+                long now = Stopwatch.GetTimestamp();
+                long budget = Math.Min(PlacementProbeMilliseconds * Stopwatch.Frequency / 1000, (deadline - now) / 5);
+                if (budget <= 0) return;
+                stop = now + budget;
+            }
+
+            var ordered = node.Edges.OrderByDescending(edge => edge.OrderPriority).ToArray();
+            var completed = new List<(int Index, Edge Edge, double Value)>(PlacementCandidates);
+            int attempted = 0;
+            for (int i = 0; i < ordered.Length && attempted < PlacementCandidates; i++)
+            {
+                var edge = ordered[i];
+                if (edge.Closed || !edge.Move.Is("place")) continue;
+                if (Stopwatch.GetTimestamp() >= stop) break;
+                attempted++;
+                if (TryRankPlacement(edge.Move, stop, cancellation, out double value))
+                    completed.Add((i, edge, value + .25 * edge.Priority));
+            }
+
+            if (completed.Count < 2) return;
+            int index = 0;
+            foreach (var item in completed.OrderByDescending(item => item.Value))
+                ordered[completed[index++].Index] = item.Edge;
+            SetSettlementOrder(ordered);
+        }
+
+        bool TryRankPlacement(CastleMove placement, long deadline, CancellationToken cancellation, out double value)
+        {
+            placementProbe ??= new CastleSimulation(2, preset, simplifyActions: true, useSeatPolicy: false,
+                combineCardRewards: true);
+            placementProbe.CopyFrom(simulation);
+            int seat = placementProbe.PlayerToMove;
+            CastleMove alternative = default;
+            placementProbe.Apply(placement);
+            if (!TrySettlePlacement(seat, true, deadline, cancellation, ref alternative, out value))
+                return false;
+
+            if (alternative.Id != null)
+            {
+                placementProbe.State.CopyFrom(placementAlternative);
+                placementProbe.Apply(alternative);
+                if (TrySettlePlacement(seat, false, deadline, cancellation, ref alternative, out double second))
+                    value = Math.Max(value, second);
+            }
+            return true;
+        }
+
+        bool TrySettlePlacement(int seat, bool findAlternative, long deadline, CancellationToken cancellation,
+            ref CastleMove alternative, out double value)
+        {
+            value = 0;
+            for (int step = 0; step < PlacementProbeActions; step++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (Stopwatch.GetTimestamp() >= deadline) return false;
+                if (placementProbe.IsChance)
+                {
+                    placementProbe.ResolveChance(new Random(ChanceSeed(placementProbe.State, PlacementProbeSeed)));
+                    continue;
+                }
+
+                placementProbe.FillAnalysisChoices(placementChoices);
+                if (placementChoices.Count == 0) return false;
+                var best = new CastleMove(placementChoices[0]);
+                if (placementChoices.Count > 1)
+                {
+                    double bestValue = placementProbe.MoveValue(best);
+                    foreach (var choice in placementChoices)
+                    {
+                        if (Stopwatch.GetTimestamp() >= deadline) return false;
+                        var move = new CastleMove(choice);
+                        if (move.Equals(best)) continue;
+                        double rank = placementProbe.MoveValue(move);
+                        if (rank <= bestValue) continue;
+                        best = move;
+                        bestValue = rank;
+                    }
+
+                    if (findAlternative && TryFindPlacementAlternative(best, out alternative))
+                    {
+                        placementAlternative ??= State.CreateBuffer(2);
+                        placementAlternative.CopyFrom(placementProbe.State);
+                        findAlternative = false;
+                    }
+                }
+                placementProbe.Apply(best);
+                if (!best.Is("confirm")) continue;
+                value = placementProbe.EstimatedScore(seat) - placementProbe.EstimatedScore(1 - seat);
+                return true;
+            }
+            return false;
+        }
+
+        bool TryFindPlacementAlternative(CastleMove best, out CastleMove alternative)
+        {
+            alternative = default;
+            double rank = double.NegativeInfinity;
+            foreach (var choice in placementChoices)
+            {
+                var move = new CastleMove(choice);
+                if (move.Equals(best) || !CastleDuelTurn.RetainAlternative(placementProbe.State, best, move)) continue;
+                double value = placementProbe.MoveValue(move);
+                if (value <= rank) continue;
+                alternative = move;
+                rank = value;
+            }
+            return alternative.Id != null;
+        }
+
+        void PrioritizeSettlementAlternative(Node node)
+        {
+            if (!UsesSettlementOrder(node) || node.Edges.Count < 3 || CastleDuelTurn.AtPlacement(simulation.State)) return;
+            Edge best = null, alternative = null;
+            foreach (var edge in node.Edges)
+                if (!edge.Closed && (best == null || edge.Priority > best.Priority)) best = edge;
+            if (best == null) return;
+            foreach (var edge in node.Edges)
+                if (!edge.Closed && edge != best && CastleDuelTurn.RetainAlternative(simulation.State, best.Move, edge.Move) &&
+                    (alternative == null || edge.Priority > alternative.Priority)) alternative = edge;
+            if (alternative == null) return;
+
+            var ordered = node.Edges.OrderByDescending(edge => edge.Priority).ToList();
+            ordered.Remove(alternative);
+            ordered.Insert(ordered.IndexOf(best) + 1, alternative);
+            SetSettlementOrder(ordered);
+        }
+
+        static void SetSettlementOrder(IReadOnlyList<Edge> ordered)
+        {
+            // Keep all edges and their link IDs. Only the order in which the
+            // existing progressive expansion first considers them changes.
+            for (int i = 0; i < ordered.Count; i++) ordered[i].SettlementPriority = -i;
+        }
+    }
+}

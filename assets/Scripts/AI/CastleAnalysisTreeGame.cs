@@ -10,13 +10,38 @@ namespace WhiteCastle
         static readonly TreeOptions GameOptions = new TreeOptions();
 
         internal int PlanGame(List<CastleMove> plan, int iterations, long deadline, int maxMoves,
-            CancellationToken cancellation)
+            CancellationToken cancellation, out double? exactWinRate)
         {
+            exactWinRate = null;
             if (iterations > 0 && HasGameDecision(cancellation))
             {
+                simulation.CopyFrom(rootState);
+                var solved = ProveEndgame(root, deadline, cancellation);
+                if (solved != null && solved.Moves.Length <= maxMoves)
+                {
+                    plan.AddRange(solved.Moves);
+                    exactWinRate = solved.WinRate;
+                    return (int)root.Samples;
+                }
+
+                Prepare(root);
+                var opening = OpeningChoices(root);
+                if (opening.Length > 0)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    long openingDeadline = deadline == long.MaxValue ? deadline : start + (deadline - start) / 3;
+                    try
+                    {
+                        while (Stopwatch.GetTimestamp() < openingDeadline &&
+                            TrySampleOpeningBatch(null, root, GameOptions, opening,
+                                iterations - (int)root.Samples, openingDeadline, cancellation)) { }
+                    }
+                    catch (TimeoutException) { }
+                }
+
                 int reviewCredit = 0;
                 bool reviewChallenger = false;
-                for (int i = 0; i < iterations && Stopwatch.GetTimestamp() < deadline; i++)
+                while (root.Samples < iterations && Stopwatch.GetTimestamp() < deadline)
                 {
                     int seed = NextTrial(GameOptions, ref reviewCredit, ref reviewChallenger, out bool reviewReplies);
                     try
@@ -55,13 +80,16 @@ namespace WhiteCastle
                 cancellation.ThrowIfCancellationRequested();
                 plan.Add(move);
                 depth++;
-                if (move.Is("confirm") || plan.Count == maxMoves) return false;
+                if (EndsGamePlan(move) || plan.Count == maxMoves) return false;
                 simulation.Apply(move);
                 return CanPlanGameMove();
             }
         }
 
         bool CanPlanGameMove() => !simulation.IsTerminal && !simulation.IsChance && simulation.PlayerToMove == ownSeat;
+
+        bool EndsGamePlan(CastleMove move) => move.Is("confirm") &&
+            !(root.FinalDraft && simulation.State.phase == Phase.Draft);
 
         bool HasGameDecision(CancellationToken cancellation)
         {
@@ -71,7 +99,7 @@ namespace WhiteCastle
                 simulation.FillAnalysisChoices(choices);
                 if (choices.Count != 1) return choices.Count > 1;
                 var move = new CastleMove(choices[0]);
-                if (move.Is("confirm")) break;
+                if (EndsGamePlan(move)) break;
                 simulation.Apply(move);
             }
             return false;
@@ -81,7 +109,7 @@ namespace WhiteCastle
         {
             var best = node.Edges[0];
             foreach (var edge in node.Edges)
-                if (edge.Priority > best.Priority) best = edge;
+                if (edge.OrderPriority > best.OrderPriority) best = edge;
             return best;
         }
     }

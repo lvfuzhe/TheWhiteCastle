@@ -411,9 +411,10 @@ function showTree(next) {
     + (next.pathClosed ? ' · 路径经过已关闭分支' : '');
   byId('tree-reply').hidden = !next.reply;
   byId('tree-reply-seat').textContent = seatNames[next.ownSeat] ?? '';
-  byId('tree-reply-value').textContent = formatReplyWinRate(next.reply?.winRate);
-  byId('tree-reply-status').textContent = next.reply?.pending ? '待验证' : '';
-  byId('tree-reply-coverage').textContent = formatReplyCoverage(next.reply?.coverage);
+  byId('tree-reply-value').textContent = formatReplyWinRate(next.exact?.winRate ?? next.reply?.winRate);
+  byId('tree-reply-status').textContent = next.exact ? '精确求解' : next.reply?.pending ? '待验证' : '';
+  byId('tree-reply-coverage').textContent = next.exact
+    ? next.exact.action ?? '' : formatReplyCoverage(next.reply?.coverage);
   byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
   const byAction = new Map(next.actions.map(action => [action.id, action]));
   const total = chance ? next.naturalVisits : next.outgoingVisits;

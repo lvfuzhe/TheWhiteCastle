@@ -10,6 +10,7 @@ namespace WhiteCastle
         const int CacheCapacity = 131072;
         const double RoundingAllowance = 1e-12;
         readonly AiPreset preset;
+        readonly bool combineCardRewards;
         readonly CastlePositionKeys keys = new CastlePositionKeys();
         readonly (CastlePosition Key, Entry Entry)[] cache = new (CastlePosition, Entry)[CacheCapacity];
         readonly List<Level> levels = new();
@@ -44,14 +45,19 @@ namespace WhiteCastle
             internal readonly List<(Choice Choice, double Rank)> Ranked = new();
             internal readonly CastleHeuristics Heuristics;
 
-            internal Level(AiPreset preset)
+            internal Level(AiPreset preset, bool combineCardRewards)
             {
-                Rules = Rules.ForSimulation(2,simplifyForSeat:preset.SimplifyForSeat);
+                Rules = combineCardRewards ? Rules.ForSimulation(2,simplifyActions:true,combineCardRewards:true) :
+                    Rules.ForSimulation(2,simplifyForSeat:preset.SimplifyForSeat);
                 Heuristics = new CastleHeuristics(Rules,preset,2);
             }
         }
 
-        internal CastlePublicEndgame(AiPreset preset) => this.preset = preset;
+        internal CastlePublicEndgame(AiPreset preset, bool combineCardRewards = false)
+        {
+            this.preset = preset;
+            this.combineCardRewards = combineCardRewards;
+        }
         internal int Nodes { get; private set; }
 
         internal void Clear() => Array.Clear(cache,0,cache.Length);
@@ -62,7 +68,7 @@ namespace WhiteCastle
             Start(state,stop,limit,token);
             winProbability = 0;
             var root = levels[0].Rules;
-            if (!root.PendingChance && state.stewardDeck.Count <= 1 && state.diplomatDeck.Count <= 1)
+            if (!combineCardRewards && !root.PendingChance && state.stewardDeck.Count <= 1 && state.diplomatDeck.Count <= 1)
             {
                 // With at most one card in each pool, any draw has a known result.
                 deterministic ??= new CastleEndgameSearch(preset);
@@ -129,11 +135,12 @@ namespace WhiteCastle
             nodeLimit = limit;
             Nodes = 0;
             At(0).Rules.State.CopyFrom(state);
+            levels[0].Rules.NormalizePendingCardRewards();
         }
 
         Level At(int index)
         {
-            if (index == levels.Count) levels.Add(new Level(preset));
+            if (index == levels.Count) levels.Add(new Level(preset,combineCardRewards));
             return levels[index];
         }
 
