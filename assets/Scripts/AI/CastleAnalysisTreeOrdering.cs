@@ -17,6 +17,28 @@ namespace WhiteCastle
         State placementAlternative;
         readonly List<Choice> placementChoices = new();
 
+        Node SampleSettlement(Node start, Phase phase, Node node, TreeOptions options, List<Step> trail,
+            CancellationToken cancellation, long deadline, bool compareTurn = false)
+        {
+            // Forced comparisons sample the candidate's own continuation. During
+            // ordinary expansion, give immediate resource and gardener choices visits.
+            for (int decisions = 0; decisions < 8; decisions++)
+            {
+                CheckSampleBudget(cancellation, deadline);
+                node = FollowForced(node, trail, cancellation);
+                if (node.Kind != "decision" || node.Hand != start.Hand || node.Seat != start.Seat ||
+                    simulation.State.phase != phase || !(compareTurn || node.ResourceOrGarden)) break;
+
+                var edge = Select(node, options);
+                trail.Add(new Step(node, edge));
+                node = Follow(node, edge);
+            }
+            return node;
+        }
+
+        static bool HasSettlementCoverage(Node node, int minimumSamples) =>
+            node.Edges.All(edge => edge.Closed || edge.Visits >= minimumSamples);
+
         bool UsesSettlementOrder(Node node) => node.Hand >= 1 && node.Hand <= 16 &&
             !preset.Omniscient && ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate;
 

@@ -35,6 +35,7 @@ static class Checks
         CheckGameDuelAnalysis();
         CheckGameDuelOpening();
         CheckGameDuelOpeningSettlementOrder();
+        CheckGameDuelSubactionPlans();
         CheckGameDuelCardRewards();
         CheckGameDuelEndgameReveal();
         CheckFinalDuelExchanges();
@@ -743,6 +744,55 @@ static class Checks
             Require(tree.PlanGame(moves, samples, long.MaxValue, 1, default, out _) == samples,
                 "The placement-order fixture did not complete the requested samples.");
             return moves.Single();
+        }
+    }
+
+    static void CheckGameDuelSubactionPlans()
+    {
+        var game = Rules.NewGame(2,71039);
+        while (game.State.phase == Phase.Draft)
+            game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+        var state = game.State.Copy();
+        state.placed = true;
+        state.gardens = new[] {1,6,2,7,3,8};
+        var player = state.players[state.active];
+        Array.Clear(player.resources);
+        player.resources[(int)Resource.Food] = 1;
+
+        var search = CastleSearch.ForGame(Program.Current("weak-2p"),2);
+        var plan = new List<CastleMove>();
+        var gardeners = state.Copy();
+        gardeners.tasks.Add(new Effect("order",1,0,Catalog.Do("gardener")));
+        CheckBoundary(gardeners,"effect:0",new[]{"garden:1","garden:3","skip"},"garden");
+
+        var reward = state.Copy();
+        reward.phase = Phase.RoundEnd;
+        reward.turn = 6;
+        reward.players[state.active].gardeners[0] = 1;
+        reward.tasks.Add(new Effect("round-gardens",1,0,new Effect("garden-repeat",1,1)));
+        CheckBoundary(reward,"round-garden:1",new[]{"resources:2:0:0","resources:1:1:0","resources:1:0:1",
+            "resources:0:2:0","resources:0:1:1","resources:0:0:2"},"resource");
+        Console.WriteLine("PASS game weak duel subactions: retain legal choices and replan unsampled gardener and resource decisions.");
+
+        void CheckBoundary(State root, string forced, string[] choices, string firstMove)
+        {
+            var live = new Rules(root);
+            Require(live.Choices().Single().id == forced,"The fixture must start with one legal continuation.");
+            search.Capture(live.State);
+            search.PlanTurn(75,plan,iterations:0,milliseconds:0);
+            Require(plan.Count == 1 && plan[0].Id == forced,
+                "An unsampled subaction must stop the plan after the forced continuation.");
+            live.Apply(plan[0].Id);
+            var analysis = new Rules(live.State,resume:false,simplifyActions:true,combineCardRewards:true);
+            Require(analysis.Choices().Select(choice => choice.id).SequenceEqual(choices),
+                "The subaction must expose all legal alternatives for analysis.");
+
+            search.Capture(live.State);
+            search.PlanTurn(75,plan,iterations:8,milliseconds:0);
+            Require(search.CompletedIterations == 8 && plan.Count > 0 &&
+                (plan[0].Is(firstMove) || firstMove == "garden" && plan[0].Is("skip")),
+                "The next plan must search and select a legal subaction.");
+            Require(live.Choices().Any(choice => choice.id == plan[0].Id),"The selected subaction must be legal in the game.");
         }
     }
 

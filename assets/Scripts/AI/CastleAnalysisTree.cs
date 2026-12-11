@@ -47,7 +47,7 @@ namespace WhiteCastle
         {
             public readonly int Id, Depth, Seat, Hand;
             public readonly string Kind;
-            public readonly bool FinalDraft;
+            public readonly bool FinalDraft, ResourceOrGarden;
             public readonly List<Edge> Edges = new();
             public readonly HashSet<Node> Parents = new();
             public Dictionary<CastlePosition, Edge> Outcomes;
@@ -64,6 +64,12 @@ namespace WhiteCastle
                 var board = state.State;
                 Hand = board.phase == Phase.Draft ? 0 : (board.round - 1) * 6 + Math.Min(6, board.turn + 1);
                 FinalDraft = board.phase == Phase.Draft && board.draftIndex == board.players.Length - 1;
+                if (board.tasks.Count > 0)
+                {
+                    var task = board.tasks[0];
+                    ResourceOrGarden = Rules.IsFlexibleGain(task) || task.kind is "gardener" or "round-gardens" ||
+                        task.kind == "principal-choice" && task.amount == 0;
+                }
                 Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
             }
         }
@@ -368,10 +374,13 @@ namespace WhiteCastle
             int reviewDecisions = 0;
             if (forced != null)
             {
+                var phase = simulation.State.phase;
                 trail.Add(new Step(node, forced));
                 node = Follow(node, forced);
                 if (includeFirstPlacement)
                     node = FollowOpeningPlacement(node, focus.Seat, options, trail, cancellation, deadline);
+                else if (!seekReply)
+                    node = SampleSettlement(focus, phase, node, options, trail, cancellation, deadline, compareTurn: true);
             }
 
             if (forced == null || seekReply)
@@ -410,18 +419,29 @@ namespace WhiteCastle
                             reachedOpponent = true;
                             if (deepReview) chosen = ReviewReply(node, options, competitive: true) ?? node.Reply.Next;
                         }
-                        else if (deepReview && ownGoal == DuelGoal.WinRate && node.Seat == ownSeat)
+                        else if (deepReview && ownGoal == DuelGoal.WinRate && node.Seat == ownSeat &&
+                            (!node.ResourceOrGarden || HasSettlementCoverage(node, options.MinimumSamples)))
                             chosen = node == focus && forced == null
                                 ? ReviewRootAction(node, options, reviewChallenger)
                                 : node.Reply.Next;
                     }
                     chosen ??= Select(node, options);
-                    if (!seekReply && chosen.Visits < options.MinimumSamples)
+                    if (forced == null && !seekReply && chosen.Visits < options.MinimumSamples)
                         rolloutSeed = (int)(Mix(trialSalt ^ ((ulong)node.Id << 32) ^ Mix((ulong)chosen.Visits)) >> 33);
                     bool warmup = chosen.Visits < options.MinimumSamples || chosen.Target == null;
+                    var parent = node;
+                    var phase = simulation.State.phase;
                     trail.Add(new Step(node, chosen));
                     node = Follow(node, chosen);
-                    if (seekReply ? deepReview && reachedOpponent && chosen.Target.Samples == 0 : warmup) break;
+                    if (seekReply)
+                    {
+                        if (deepReview && reachedOpponent && node.Samples == 0) break;
+                    }
+                    else if (warmup)
+                    {
+                        node = SampleSettlement(parent, phase, node, options, trail, cancellation, deadline);
+                        break;
+                    }
                 }
             }
 
@@ -490,7 +510,8 @@ namespace WhiteCastle
         Edge Select(Node node, TreeOptions options)
         {
             RestorePriorities(node);
-            int width = Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
+            int width = node.ResourceOrGarden && node.Edges.Count <= 10 ? node.Edges.Count :
+                Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
             var candidates = node.Edges.Where(edge => !edge.Closed && edge.Open).ToList();
             if (candidates.Count < width)
             {

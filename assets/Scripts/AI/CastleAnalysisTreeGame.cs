@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 
 namespace WhiteCastle
@@ -66,6 +67,8 @@ namespace WhiteCastle
                 node ??= FindNode(depth);
                 Prepare(node);
                 if (node.Edges.Count == 0) break;
+                if (plan.Count > 0 && node.ResourceOrGarden && node.Edges.Count > 1 &&
+                    node.Edges.Count(edge => edge.Visits > 0) < 2) break;
                 var edge = node.Reply.Next ?? HighestPriority(node);
                 if (!Append(edge.Move)) break;
                 if (edge.ForcedMoves != null)
