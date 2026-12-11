@@ -17,7 +17,7 @@ namespace WhiteCastle
         State placementAlternative;
         readonly List<Choice> placementChoices = new();
 
-        bool UsesSettlementOrder(Node node) => node.Hand >= 5 && node.Hand <= 16 &&
+        bool UsesSettlementOrder(Node node) => node.Hand >= 1 && node.Hand <= 16 &&
             !preset.Omniscient && ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate;
 
         void RefinePlacementOrder(Node node, CancellationToken cancellation, long deadline)

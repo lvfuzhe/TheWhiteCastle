@@ -45,6 +45,7 @@ namespace WhiteCastle
             {
                 CheckSampleBudget(cancellation, deadline);
                 Prepare(node);
+                RefinePlacementOrder(node, cancellation, deadline);
                 var edge = Select(node, options);
                 trail.Add(new Step(node, edge));
                 node = Follow(node, edge);

@@ -34,6 +34,7 @@ static class Checks
         CheckGameActions();
         CheckGameDuelAnalysis();
         CheckGameDuelOpening();
+        CheckGameDuelOpeningSettlementOrder();
         CheckGameDuelCardRewards();
         CheckGameDuelEndgameReveal();
         CheckFinalDuelExchanges();
@@ -708,6 +709,41 @@ static class Checks
         Require(game.State.phase == Phase.Playing && game.State.turn == 1,
             "The last draft and placement plan must finish the first hand.");
         Console.WriteLine("PASS game weak duel opening: paired samples and joint last draft with first placement.");
+    }
+
+    static void CheckGameDuelOpeningSettlementOrder()
+    {
+        var game = Rules.NewGame(2,42);
+        var preset = Program.Current("weak-2p");
+        for (int hand = 1; hand <= 5; hand++)
+        {
+            while (!CastleDuelTurn.AtPlacement(game.State) || CastleDuelTurn.Hand(game.State) < hand)
+                game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+
+            var heuristic = FirstPlacement(game.State, 0);
+            var settlement = FirstPlacement(game.State, 1);
+            Require(settlement.Is("place") && !settlement.Equals(heuristic) &&
+                game.Choices().Any(choice => choice.id == settlement.Id),
+                $"Hand {hand} must sample the legal placement promoted by settling the whole turn.");
+
+            var reordered = game.State.Copy();
+            reordered.stewardDeck.Reverse();
+            reordered.diplomatDeck.Reverse();
+            reordered.upcomingDice.Reverse();
+            reordered.random ^= 0x19fead;
+            Require(settlement.Equals(FirstPlacement(reordered, 1)),
+                $"Unrevealed cards or dice changed the placement order on hand {hand}.");
+        }
+        Console.WriteLine("PASS game weak duel opening settlement order: legal placements and public information on hands 1–5.");
+
+        CastleMove FirstPlacement(State state, int samples)
+        {
+            var tree = new CastleAnalysisTree(state, preset, DuelGoal.WinRate, DuelGoal.WinRate, 75, 71);
+            var moves = new List<CastleMove>();
+            Require(tree.PlanGame(moves, samples, long.MaxValue, 1, default, out _) == samples,
+                "The placement-order fixture did not complete the requested samples.");
+            return moves.Single();
+        }
     }
 
     static void CheckGameDuelEndgameReveal()
