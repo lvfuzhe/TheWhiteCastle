@@ -25,7 +25,7 @@ namespace WhiteCastle
         public CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
             bool prepareRoot = true)
             : this(state, preset, ownGoal, opponentGoal, (ulong)Random.Shared.NextInt64(),
-                (ulong)Random.Shared.NextInt64(), combineCardRewards: true, prepareRoot: prepareRoot,
+                (ulong)Random.Shared.NextInt64(), prepareRoot: prepareRoot,
                 actionLabel: PositionEditor.ActionLabel, chanceLabel: ChanceLabel) { }
 
         static string ChanceLabel(State state, int room) => room < 0

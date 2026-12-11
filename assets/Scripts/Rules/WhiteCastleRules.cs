@@ -677,6 +677,12 @@ namespace WhiteCastle
             Pump(stopAtChance);
         }
 
+        internal void NormalizePendingCardRewards()
+        {
+            if (combineCardRewards && State.tasks.Count > 0 && State.tasks[0].kind == "card-actions")
+                Pump(stopAtChance:true);
+        }
+
         internal bool PendingChance => State.tasks.Count > 0 ? State.tasks[0].kind == "refill-room" :
             State.phase == Phase.RoundEnd && !State.placed && State.roundGardeners.Count == 0;
 
@@ -1036,38 +1042,60 @@ namespace WhiteCastle
 
         bool TryCombineCardRewards(Effect actions)
         {
-            if (!combineCardRewards || actions.children.Count != 2) return false;
-            var rewards = actions.children.SelectMany(row => ExpandRewards(row.children[0])).ToArray();
-            int seals = 0, influence = 0, flexible = 0;
+            if (!combineCardRewards || ReadCombinableCardRewards(actions, out _) is not { } rewards) return false;
+            State.tasks.RemoveAt(0);
+            SettleRewardGroup(Catalog.All(rewards.ToArray()));
+            return true;
+        }
+
+        internal bool TryGetCombinedCardRewardAllocations(out (int First, int Second) flexible)
+        {
+            flexible = default;
+            return State.tasks.Count > 0 && State.tasks[0].kind == "card-actions" &&
+                ReadCombinableCardRewards(State.tasks[0], out flexible) != null;
+        }
+
+        List<Effect> ReadCombinableCardRewards(Effect actions, out (int First, int Second) flexible)
+        {
+            flexible = default;
+            if (actions.children.Count != 2) return null;
+            int seals = 0, influence = 0;
+            var rewards = new List<Effect>();
             Span<int> fixedResources = stackalloc int[3];
             fixedResources.Clear();
-            foreach (var reward in rewards)
+            for (int row = 0; row < actions.children.Count; row++)
             {
-                if (reward.kind != "gain" || reward.amount < 0) return false;
-                var resource = (Resource)reward.arg;
-                if (resource <= Resource.Pearl) fixedResources[(int)resource] += reward.amount;
-                else if (resource == Resource.Seal) seals += reward.amount;
-                else if (resource == Resource.Influence) influence += reward.amount;
-                else if (resource == Resource.Any) flexible += reward.amount;
+                int flexibleInRow = 0;
+                foreach (var reward in ExpandRewards(actions.children[row].children[0]))
+                {
+                    if (reward.kind != "gain" || reward.amount < 0) return null;
+                    rewards.Add(reward);
+                    var resource = (Resource)reward.arg;
+                    if (resource <= Resource.Pearl) fixedResources[(int)resource] += reward.amount;
+                    else if (resource == Resource.Seal) seals += reward.amount;
+                    else if (resource == Resource.Influence) influence += reward.amount;
+                    else if (resource == Resource.Any) flexibleInRow += reward.amount;
+                }
+                if (row == 0) flexible.First = flexibleInRow;
+                else flexible.Second = flexibleInRow;
             }
-            if (Current.Get(Resource.Seal) + seals > SealLimit) return false;
+            if (Current.Get(Resource.Seal) + seals > SealLimit) return null;
             int start = Current.Get(Resource.Influence);
             for (int position = start; position < Math.Min(start + influence, LastInfluenceSpace); position++)
-                if (InfluenceCrossingCost(position) > 0) return false;
-            if (flexible > 0)
+                if (InfluenceCrossingCost(position) > 0) return null;
+            int allocations = flexible.First + flexible.Second;
+            if (allocations > 0)
             {
                 int remaining = 0;
                 for (int resource = 0; resource < fixedResources.Length; resource++)
                 {
                     int room = ResourceLimit((Resource)resource) - Current.resources[resource] - fixedResources[resource];
-                    if (room < 0) return false;
+                    if (room < 0) return null;
                     remaining += room;
                 }
-                if (remaining < flexible) return false;
+                if (remaining < allocations) return null;
             }
-            State.tasks.RemoveAt(0);
-            SettleRewardGroup(Catalog.All(rewards));
-            return true;
+            return rewards;
         }
 
         void Pump(bool stopAtChance = false)

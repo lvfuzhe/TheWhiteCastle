@@ -103,7 +103,7 @@ namespace WhiteCastle
             if (ownGoal != DuelGoal.Normal || opponentGoal != DuelGoal.Normal)
                 analysisGoals = new CastleAnalysisGoals(ownGoal,opponentGoal,this.preset,simplifyActions);
             planningRoot = new CastleSimulation(players, this.preset, simplifyActions);
-            turnPlan = new CastleTurnPlan(players, this.preset, positionKeys);
+            turnPlan = new CastleTurnPlan(players, this.preset, positionKeys, combineCardRewards:gameDuelAnalysis);
             if (preset.publicDuelSearch) publicEndgame = new CastlePublicEndgame(this.preset);
             if (!string.IsNullOrEmpty(this.preset.finalRoundSearch))
                 endgame = new CastleEndgameSearch(this.preset);
@@ -648,6 +648,7 @@ namespace WhiteCastle
 
         internal bool SimplifiesActions => rules.SimplifyActions;
         internal void FillAnalysisChoices(List<Choice> destination) => rules.FillChoices(destination);
+        internal void NormalizePendingCardRewards() => rules.NormalizePendingCardRewards();
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
             CastleAnalysisGoals analysisGoals = null, bool combineCardRewards = false)

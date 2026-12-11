@@ -8,13 +8,15 @@ namespace WhiteCastle
     {
         readonly CastlePositionKeys keys;
         readonly CastleSimulation prefix, exchangeFirst, actionFirst;
+        readonly bool combineCardRewards;
         readonly List<Choice> choices = new List<Choice>();
         readonly List<CastleMove> expanded = new List<CastleMove>();
         Rules simple, live;
 
-        internal CastleTurnPlan(int players, AiPreset preset, CastlePositionKeys keys)
+        internal CastleTurnPlan(int players, AiPreset preset, CastlePositionKeys keys, bool combineCardRewards = false)
         {
             this.keys = keys;
+            this.combineCardRewards = combineCardRewards;
             prefix = new CastleSimulation(players, preset);
             exchangeFirst = new CastleSimulation(players, preset);
             actionFirst = new CastleSimulation(players, preset);
@@ -22,20 +24,21 @@ namespace WhiteCastle
 
         internal void ExpandGameActions(State root, List<CastleMove> plan, bool stopAtChance, CancellationToken cancellation)
         {
-            if (plan.Count == 0) return;
-            simple ??= Rules.ForSimulation(root.players.Length,simplifyActions:true);
+            if (plan.Count == 0 && !combineCardRewards) return;
+            simple ??= Rules.ForSimulation(root.players.Length,simplifyActions:true,combineCardRewards:combineCardRewards);
             live ??= Rules.ForSimulation(root.players.Length);
             simple.State.CopyFrom(root);
+            simple.NormalizePendingCardRewards();
             live.State.CopyFrom(root);
             expanded.Clear();
 
-            foreach (var move in plan)
+            int index = 0;
+            bool aligned = ExpandCardRewards();
+            while (aligned && index < plan.Count && CanContinue())
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (live.State.phase == Phase.Finished || live.State.active != root.active || live.PendingChance) break;
-                simple.FillChoices(choices);
-                var choice = choices.Find(option => option.id == move.Id);
-                if (choice == null) throw new InvalidOperationException("Invalid AI search action: " + move.Id);
+                var move = plan[index++];
+                var choice = SearchChoice(move);
                 var reward = live.State.tasks.Count == 0 ? null : live.State.tasks[0];
                 simple.ApplySimulation(move.Id,stopAtChance);
 
@@ -58,16 +61,78 @@ namespace WhiteCastle
                     else if (live.State.tasks.Count > 0 && ReferenceEquals(live.State.tasks[0],reward)) Apply("claim-seals");
                 }
 
-                if ((move.Is("resources") || choice.exchange.Seals > 0) &&
-                    !keys.Read(simple.State,includeHidden:true).Equals(keys.Read(live.State,includeHidden:true)))
-                    throw new InvalidOperationException("AI action replay differs from search: " + move.Id);
+                aligned = ExpandCardRewards();
+                if (aligned && (move.Is("resources") || choice.exchange.Seals > 0))
+                    VerifyReplay(move.Id);
             }
 
             plan.Clear();
             plan.AddRange(expanded);
 
+            bool CanContinue() => live.State.phase != Phase.Finished && live.State.active == root.active && !live.PendingChance;
+
+            Choice SearchChoice(CastleMove move)
+            {
+                simple.FillChoices(choices);
+                return choices.Find(option => option.id == move.Id) ??
+                    throw new InvalidOperationException("Invalid AI search action: " + move.Id);
+            }
+
+            bool ExpandCardRewards()
+            {
+                if (!combineCardRewards || !CanContinue() || !live.TryGetCombinedCardRewardAllocations(out var flexible))
+                    return true;
+                int total = flexible.First + flexible.Second;
+                Span<int> allocation = stackalloc int[3];
+                allocation.Clear();
+                if (total > 0)
+                {
+                    // A truncated plan can resume normalizing this reward on the next search.
+                    if (index == plan.Count) return false;
+                    var move = plan[index++];
+                    SearchChoice(move);
+                    if (move.Is("resource")) allocation[move.First] = 1;
+                    else if (move.Is("resources"))
+                    {
+                        allocation[0] = move.First;
+                        allocation[1] = move.Second;
+                        allocation[2] = move.Third;
+                    }
+                    if (allocation[0] + allocation[1] + allocation[2] != total)
+                        throw new InvalidOperationException("Invalid combined card reward: " + move.Id);
+                    simple.ApplySimulation(move.Id,stopAtChance);
+                }
+                var rows = live.State.tasks[0].children;
+                int firstRow = rows[0].amount, secondRow = rows[1].amount;
+                // Combinable rows contain only gains, with room reserved for all
+                // fixed rewards and the entire flexible allocation.
+                ApplyCardRow(firstRow,flexible.First,allocation);
+                ApplyCardRow(secondRow,flexible.Second,allocation);
+                VerifyReplay("card-row:" + secondRow);
+                return true;
+            }
+
+            void ApplyCardRow(int row, int units, Span<int> allocation)
+            {
+                Apply("card-row:" + row);
+                for (int resource = 0; units > 0; resource++)
+                {
+                    int count = Math.Min(units,allocation[resource]);
+                    for (int i = 0; i < count; i++) Apply("resource:" + resource);
+                    allocation[resource] -= count;
+                    units -= count;
+                }
+            }
+
+            void VerifyReplay(string id)
+            {
+                if (!keys.Read(simple.State,includeHidden:true).Equals(keys.Read(live.State,includeHidden:true)))
+                    throw new InvalidOperationException("AI action replay differs from search: " + id);
+            }
+
             void Apply(string id)
             {
+                cancellation.ThrowIfCancellationRequested();
                 live.FillChoices(choices);
                 var legal = choices.Find(option => option.id == id);
                 if (legal == null) throw new InvalidOperationException("Invalid AI game action: " + id);

@@ -41,7 +41,7 @@ namespace WhiteCastle
                 node ??= FindNode(depth);
                 Prepare(node);
                 if (node.Edges.Count == 0) break;
-                var edge = ChooseGameEdge(node);
+                var edge = node.Reply.Next ?? HighestPriority(node);
                 if (!Append(edge.Move)) break;
                 if (edge.ForcedMoves != null)
                     foreach (var move in edge.ForcedMoves)
@@ -77,22 +77,12 @@ namespace WhiteCastle
             return false;
         }
 
-        Edge ChooseGameEdge(Node node)
+        static Edge HighestPriority(Node node)
         {
-            Edge best = null, fallback = null;
-            double bestUtility = double.NegativeInfinity;
+            var best = node.Edges[0];
             foreach (var edge in node.Edges)
-            {
-                if (fallback == null || edge.Priority > fallback.Priority) fallback = edge;
-                if (edge.Visits == 0) continue;
-                double utility = ReplyUtility(ownSeat, edge, GameOptions.MinimumSamples);
-                if (best == null || utility > bestUtility || utility == bestUtility && edge.Visits > best.Visits)
-                {
-                    best = edge;
-                    bestUtility = utility;
-                }
-            }
-            return best ?? fallback;
+                if (edge.Priority > best.Priority) best = edge;
+            return best;
         }
     }
 }

@@ -33,6 +33,7 @@ static class Checks
         CheckAnalysisStrategies();
         CheckGameActions();
         CheckGameDuelAnalysis();
+        CheckGameDuelCardRewards();
         CheckFinalDuelExchanges();
         CheckExchangeDeferral();
         CheckSealRetention();
@@ -588,6 +589,84 @@ static class Checks
         Require(game.State.players[actor].resources.Take(3).Sum() == 2,
             "The expanded weak duel plan did not settle both resources.");
         Console.WriteLine("PASS game weak duel analysis: fixed samples, public observation, time cap, and legal replanning after a reveal.");
+    }
+
+    static void CheckGameDuelCardRewards()
+    {
+        var game = Rules.NewGame(2, 6157);
+        while (game.State.phase == Phase.Draft) game.Apply(game.Choices()[0].id);
+        var opening = game.State.Copy();
+        int seat = opening.active;
+        int cardRoom = Array.IndexOf(opening.rooms, 110);
+        if (cardRoom >= 0) opening.rooms[cardRoom] = opening.rooms[0];
+        int cardInDeck = opening.stewardDeck.IndexOf(110);
+        if (cardInDeck >= 0) opening.stewardDeck[cardInDeck] = opening.rooms[0];
+        opening.rooms[0] = 110;
+        var right = game.Ends().Where(die => !game.IsLow(die)).OrderByDescending(die => die.value).First();
+        opening.roomColors[0] = opening.roomColors[2] = right.color;
+        opening.roomColors[1] = (right.color + 1) % 3;
+        var stock = opening.players[seat].resources;
+        stock[(int)Resource.Food] = stock[(int)Resource.Iron] = 6;
+        stock[(int)Resource.Pearl] = 4;
+        stock[(int)Resource.Coin] = 7;
+        stock[(int)Resource.Seal] = 0;
+        string placement = $"place:{right.id}:0";
+
+        var web = new Rules(opening, resume:false, simplifyActions:true, combineCardRewards:true);
+        web.Apply(placement);
+        Require(web.Choices().Single().id == "resource:2",
+            "The combined card reward must reserve food and iron capacity for the fixed row.");
+        web.Apply("resource:2");
+        web.Apply("confirm");
+
+        var preset = Program.Current("weak-2p");
+        var planner = new CastleTurnPlan(2,preset,new CastlePositionKeys(),combineCardRewards:true);
+        var plan = new List<CastleMove> { new(placement), new("resource:2"), new("confirm") };
+        planner.ExpandGameActions(opening,plan,stopAtChance:true,CancellationToken.None);
+        var live = new Rules(opening);
+        foreach (var move in plan) live.Apply(move.Id);
+        Require(plan.Count(move => move.Is("card-row")) == 2, "The planned placement must replay both card rows.");
+        EqualPosition(live.State,web.State);
+
+        var search = CastleSearch.ForGame(preset,2);
+        game = new Rules(opening);
+        game.Apply(placement);
+        Require(game.State.tasks[0].kind == "card-actions", "The live rules must offer the individual card rows.");
+        search.Capture(game.State);
+        search.PlanTurn(907,plan,iterations:16,milliseconds:0);
+        Require(search.CompletedIterations == 0 && plan.Count(move => move.Is("card-row")) == 2,
+            "The weak AI should see only the forced allocation of the already pending pair.");
+        foreach (var move in plan) game.Apply(move.Id);
+        EqualPosition(game.State,web.State);
+
+        var final = opening.Copy();
+        final.round = State.RoundCount;
+        final.turn = 5;
+        final.placed = true;
+        final.upcomingDice.Clear();
+        Array.Clear(final.players[seat].resources);
+        Array.Clear(final.players[1-seat].resources);
+        final.players[1-seat].resources[(int)Resource.Point] = 3;
+        final.players[1-seat].resources[(int)Resource.Influence] = 1;
+        for (int resource = 0; resource < 3; resource++) final.players[seat].resources[resource] = 3;
+        final.tasks.Add(new Effect("card-actions",110,0,
+            new Effect("card-row",0,110,Catalog.Gain(Resource.Any,2)),
+            new Effect("card-row",2,110,Catalog.All(Catalog.Gain(Resource.Iron),Catalog.Gain(Resource.Any)))));
+        web = new Rules(final,resume:false,simplifyActions:true,combineCardRewards:true);
+        Require(web.Choices().Count > 1 && web.Choices().Any(choice => choice.id == "resources:0:3:0"),
+            "The last-hand fixture must present both winning and losing resource allocations.");
+        web.Apply("resources:0:3:0");
+        web.Apply("confirm");
+        Require(web.Scores()[0].player == seat, "The selected exact allocation must win the last hand.");
+        search.Capture(final);
+        search.PlanTurn(907,plan,iterations:32,milliseconds:0);
+        Require(search.CompletedIterations == 32 && plan.Count(move => move.Is("card-row")) == 2 &&
+            plan.Count(move => move.Id == "resource:1") == 3,
+            "The game weak AI must replay the exact winning allocation across both rows.");
+        live = new Rules(final);
+        foreach (var move in plan) live.Apply(move.Id);
+        EqualPosition(live.State,web.State);
+        Console.WriteLine("PASS game weak duel card rewards: placement, pending reward, and a winning last-hand allocation.");
     }
 
     static void CheckFinalDuelExchanges()

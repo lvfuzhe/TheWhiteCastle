@@ -167,7 +167,7 @@ namespace WhiteCastle
         }
 
         internal CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
-            ulong seed, ulong salt, bool combineCardRewards = false, bool prepareRoot = true,
+            ulong seed, ulong salt, bool prepareRoot = true,
             Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null)
         {
             this.preset = preset;
@@ -179,13 +179,14 @@ namespace WhiteCastle
             this.opponentGoal = opponentGoal;
             var goals = ownGoal == DuelGoal.Normal && opponentGoal == DuelGoal.Normal
                 ? null : new CastleAnalysisGoals(ownGoal, opponentGoal, preset, simplifyActions: true,
-                    combineCardRewards: combineCardRewards);
-            rootState = new CastleSimulation(2, preset, simplifyActions: true, combineCardRewards: combineCardRewards, useSeatPolicy: false);
+                    combineCardRewards: true);
+            rootState = new CastleSimulation(2, preset, simplifyActions: true, combineCardRewards: true, useSeatPolicy: false);
             rootState.State.CopyFrom(state, includeHidden: false);
             rootState.ForgetHiddenOrder();
+            rootState.NormalizePendingCardRewards();
             goals?.Capture(rootState);
             simulation = new CastleSimulation(2, preset, simplifyActions: true, analysisGoals: goals,
-                combineCardRewards: combineCardRewards, useSeatPolicy: false);
+                combineCardRewards: true, useSeatPolicy: false);
             simulation.CopyFrom(rootState);
             ownSeat = simulation.PlayerToMove;
             root = FindNode(0);
