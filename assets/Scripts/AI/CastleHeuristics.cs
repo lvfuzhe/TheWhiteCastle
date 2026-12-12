@@ -12,6 +12,7 @@ namespace WhiteCastle
         static readonly Effect[][] Favors = Enumerable.Range(1,9).Select(Catalog.Favors).ToArray();
         readonly Rules rules;
         readonly AiPreset preset;
+        readonly bool priceGardenPaths;
         readonly Score scratch = new Score();
         readonly List<Choice> tradeChoices = new List<Choice>();
         readonly HashSet<string> choicesBeforeTrade = new HashSet<string>(StringComparer.Ordinal);
@@ -19,10 +20,11 @@ namespace WhiteCastle
         CastleContinuation continuation, analysisContinuation;
         State S => rules.State;
 
-        internal CastleHeuristics(Rules rules, AiPreset preset, int count)
+        internal CastleHeuristics(Rules rules, AiPreset preset, int count, bool priceGardenPaths = true)
         {
             this.rules = rules;
             this.preset = preset;
+            this.priceGardenPaths = priceGardenPaths && count == 2 && !preset.Omniscient;
             position = new double[count];
         }
 
@@ -158,10 +160,21 @@ namespace WhiteCastle
             else if (move.Is("garden"))
             {
                 int card = S.gardens[a]-1;
-                gain = Catalog.GardenPoints[card] + Reward(Gardens[card],p) - Catalog.GardenCost[card]*Unit(p,Resource.Food);
-                opportunity = (1-weights.gardenIncome)*(3-S.round)*.55*Reward(Gardens[card],p);
-                if (weights.gardenIncome > 0)
-                    development = weights.gardenIncome*ProjectedGarden(p, a, S.active, CountBridge(a/2));
+                gain = Catalog.GardenPoints[card] - Catalog.GardenCost[card]*Unit(p,Resource.Food);
+                if (PricesGardenPaths(weights) && S.phase == Phase.Playing && IsRightGarden(a))
+                {
+                    var path = GardenPath(a, S.active, CurrentGardenRepeatChance(a), futurePlacement: false);
+                    gain += path.Immediate;
+                    development = weights.gardenIncome*(path.Repeat + FutureGardenActivations()*Math.Max(0,GardenReward(p,a)));
+                }
+                else
+                {
+                    double reward = Reward(Gardens[card],p);
+                    gain += reward;
+                    opportunity = (1-weights.gardenIncome)*(3-S.round)*.55*reward;
+                    if (weights.gardenIncome > 0)
+                        development = weights.gardenIncome*ProjectedGarden(p, a, S.active, CountBridge(a/2));
+                }
             }
             else if (move.Is("yard"))
             {
@@ -178,11 +191,17 @@ namespace WhiteCastle
                 }
             }
             else if (move.Is("resource"))
+            {
                 gain = InventoryReward(p,(Resource)a,1,p.resources[a]) + (p.resources[a] == 1 ? .25*(1-weights.actionChain) : 0);
+                if (PricesGardenPaths(weights)) opportunity = GardenFundingGain(p, a == 0 ? 1 : 0, a == 1 ? 1 : 0, a == 2 ? 1 : 0);
+            }
             else if (move.Is("resources"))
+            {
                 gain = InventoryReward(p,Resource.Food,a,p.Get(Resource.Food)) +
                     InventoryReward(p,Resource.Iron,b,p.Get(Resource.Iron)) +
                     InventoryReward(p,Resource.Pearl,move.Third,p.Get(Resource.Pearl));
+                if (PricesGardenPaths(weights)) opportunity = GardenFundingGain(p,a,b,move.Third);
+            }
             else if (move.Is("claim-seals")) gain = Math.Min(task.amount,Rules.SealLimit-p.Get(Resource.Seal))*Unit(p,Resource.Seal)+.1;
             else if (move.Is("domain")) gain = Destination(p,a,8+S.active*3+a);
             else if (move.Is("favor")) gain = Reward(Favors[S.daimyo-1][a],p);
@@ -413,6 +432,7 @@ namespace WhiteCastle
             if (weights.lanternGrowth > 0)
                 estimate += weights.opportunity*weights.lanternGrowth*(ownTurns*.45-turns*.20)*lantern;
             if (weights.gardenIncome > 0) estimate += weights.gardenIncome*GardenOutlook(p,seat);
+            if (PricesGardenPaths(weights)) estimate += GardenFundingOutlook(p,seat);
             if (weights.forecast > 0) estimate += weights.forecast*ForecastSupply(p);
             if (weights.opponentSupply > 0) estimate += weights.opponentSupply*.2*PublicSupply(p,null,null,out _);
             estimate -= weights.opponentCost*.25*Risk(p,coins,false);

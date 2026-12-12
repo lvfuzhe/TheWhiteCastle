@@ -43,12 +43,15 @@ namespace WhiteCastle
         double GardenActivations(int garden, int seat, int matching)
         {
             if (S.round == State.RoundCount) return 0;
-            int count = S.players.Length;
-            int futureRewards = State.RoundCount-S.round-1;
-            double future = futureRewards*.65*LeaveDiceProbability(count+1, 3*(count+1), 3*count);
             double current = S.phase == Phase.RoundEnd ? PendingGardenActivation(seat,garden) :
                 LeaveDiceProbability(matching,S.bridge.Count,RoundPicks());
-            return current+future;
+            return current+FutureGardenActivations();
+        }
+
+        double FutureGardenActivations()
+        {
+            int count = S.players.Length;
+            return (State.RoundCount-S.round-1)*.65*LeaveDiceProbability(count+1,3*(count+1),3*count);
         }
 
         double ProjectedGarden(Player player, int garden, int seat, int matching) =>

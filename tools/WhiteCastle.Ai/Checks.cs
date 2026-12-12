@@ -45,6 +45,7 @@ static class Checks
         CheckDeploymentRewards();
         CheckEconomyOutlook();
         CheckChainPayment();
+        CheckPaidGardenRepeatEvaluation();
         CheckHeronFeature();
         CheckRequiredDeployments();
         CheckRewardPruning();
@@ -2081,6 +2082,102 @@ static class Checks
         Require(simulation.GardenIncome(state.active) == 0,
             "A paid garden was credited after the last matching die was taken.");
         Console.WriteLine("PASS chain payments: activation costs, training fields, legal funding and turn planning.");
+    }
+
+    static void CheckPaidGardenRepeatEvaluation()
+    {
+        const string plant = "garden:0";
+        var evaluator = new CastleSimulation(2,Program.Current("weak-2p"));
+
+        State Position(int round, int coins, int iron, bool keepMatchingDice)
+        {
+            var state = Rules.NewGame(2,75).State;
+            state.phase = Phase.Playing;
+            state.round = round;
+            state.turn = 5;
+            state.active = state.order[1];
+            state.placed = true;
+            state.gardens = new[] {4,6,1,7,3,8}; // The right red garden charges 3 coins for a warrior action.
+            state.yards = new[] {15,1,2,8}; // The cheapest training field costs 1 iron and grants 2 points.
+            state.tasks.Add(Catalog.Do("gardener"));
+            var player = state.players[state.active];
+            player.courtiers = new[] {1,1,1,1,-1};
+            player.resources[(int)Resource.Food] = 4;
+            player.resources[(int)Resource.Iron] = iron;
+            player.resources[(int)Resource.Coin] = coins;
+            player.resources[(int)Resource.Influence] = 1;
+            int retainedColor = keepMatchingDice ? 0 : 1;
+            state.spaces[7].dice.AddRange(state.bridge.Where(die => die.color != retainedColor));
+            state.bridge.RemoveAll(die => die.color != retainedColor);
+            state.upcomingDice.RemoveRange(0,State.DicePerRound(2)*(round-1));
+            return state;
+        }
+
+        double MoveValue(State state, string move)
+        {
+            evaluator.State.CopyFrom(state);
+            var before = Encode(evaluator.State);
+            double value = evaluator.MoveValue(new CastleMove(move));
+            Require(Encode(evaluator.State) == before,"Evaluating the paid garden changed the position.");
+            return value;
+        }
+
+        double IronPriority(State state)
+        {
+            state.tasks.Insert(0,Catalog.Gain(Resource.Any));
+            return MoveValue(state,"resource:1")-MoveValue(state,"resource:2");
+        }
+
+        int Replay(State state, bool expectQueue, bool expectCoins, bool expectWarrior)
+        {
+            var rules = new Rules(state);
+            foreach (string move in new[] {plant,"pay","yard:0","confirm"}) rules.Apply(move);
+            Require((rules.State.phase == Phase.RoundEnd) == expectQueue,
+                "Only a matching die in rounds one or two should queue the garden again.");
+            if (expectQueue)
+            {
+                bool canPay = rules.Choices().Any(choice => choice.id == "pay-effect:0");
+                Require(canPay == expectCoins,"The second garden payment did not respect the remaining coins.");
+                if (canPay)
+                {
+                    rules.Apply("pay-effect:0");
+                    bool canTrain = rules.Choices().Any(choice => choice.id == "yard:0");
+                    Require(canTrain == expectWarrior,"The second garden reward did not respect the remaining iron.");
+                    rules.Apply(canTrain ? "yard:0" : "skip");
+                }
+                else rules.Apply("skip-effect:0");
+                rules.Apply("confirm");
+            }
+            Require(state.round == State.RoundCount ? rules.State.phase == Phase.Finished :
+                rules.State.phase == Phase.Playing && rules.State.round == state.round+1,
+                "The garden payments did not settle the round.");
+            return rules.State.players[state.active].Get(Resource.Point);
+        }
+
+        for (int round = 1; round < State.RoundCount; round++)
+        {
+            var funded = Position(round,6,2,true);
+            var shortCoins = Position(round,5,2,true);
+            var shortIron = Position(round,6,1,true);
+            var noMatchingDice = Position(round,6,2,false);
+            double repeat = MoveValue(funded,plant)-MoveValue(noMatchingDice,plant);
+            double repeatWithoutCoins = MoveValue(shortCoins,plant)-MoveValue(Position(round,5,2,false),plant);
+            double repeatWithoutIron = MoveValue(shortIron,plant)-MoveValue(Position(round,6,1,false),plant);
+            Require(repeat > Math.Max(0,Math.Max(repeatWithoutCoins,repeatWithoutIron))+.05,
+                $"Round {round} did not value a second funded right garden reward over the blocked paths.");
+            Require(IronPriority(shortIron.Copy()) > IronPriority(Position(round,6,1,false))+.05,
+                $"Round {round} did not prioritize the iron that funds the second right garden reward.");
+            Require(Replay(funded,true,true,true) == 4 && Replay(shortCoins,true,false,false) == 2 &&
+                Replay(shortIron,true,true,false) == 2 && Replay(noMatchingDice,false,false,false) == 2,
+                "Only the funded, triggered repeat should score the second training reward.");
+        }
+
+        var final = Position(State.RoundCount,6,2,true);
+        Require(Math.Abs(MoveValue(final,plant)-MoveValue(Position(State.RoundCount,6,2,false),plant)) < 1e-9 &&
+            Math.Abs(IronPriority(Position(State.RoundCount,6,1,true))-
+                IronPriority(Position(State.RoundCount,6,1,false))) < 1e-9 &&
+            Replay(final,false,false,false) == 2,"The final round credited a repeat that cannot occur.");
+        Console.WriteLine("PASS paid garden evaluation: resource allocation, same-round costs, usable repeat, matching dice and final-round cutoff.");
     }
 
     static void CheckHeronFeature()

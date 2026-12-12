@@ -130,6 +130,8 @@ dotnet run -c Release --project tools/WhiteCastle.Ai -- preset-match \
 
 行动链估值同时考虑多笔待付费用、先到账的奖励和可用的印章兑换。资源不足但可由兑换补足时保留该路线。取资可开启后续部署时计入准备收益，同轮用现有库存已能完成该部署时，新增资源的准备收益为零。 [启发式评分](../assets/Scripts/AI/CastleHeuristics.cs) · [行动链估值](../assets/Scripts/AI/CastleContinuation.cs) · [资源与发展估值](../assets/Scripts/AI/CastleOutlook.cs)
 
+网页分析和双人弱档会在第一、二轮试走右侧付费花园的路线。先支付部署所需的粮食，再支付钱币并结算即时行动。只有对应桥色有留骰机会，才按留骰概率估计轮末再次发动的净收益。第二次结算沿用第一次后的库存和剩余棋子。任意资源分配若让本轮可见的园丁机会新增一条两次发动的路线，估值会给这笔准备收益打折。 [付费花园估值](../assets/Scripts/AI/CastleGardenPaths.cs)
+
 ### 白鹭
 
 白鹭的步数、分数和越过检查点的耗印只进入 `heron` 启发式特征。跨越或停下按游戏规则作为可选动作保留，普通连锁估值与缺资源扣分跳过检查点支付。

@@ -574,9 +574,14 @@ namespace WhiteCastle
             if (!node.RestorePriorities) return;
             // Refresh the archived heuristic order as each decision is reached.
             node.RestorePriorities = false;
-            if (node.Edges.Count > 1 && simulation.HasAnalysisContinuation())
-                foreach (var edge in node.Edges)
-                    edge.Priority = simulation.MoveValue(edge.Move) + simulation.AnalysisContinuationAdjustment(edge.Move);
+            if (node.Edges.Count > 1)
+            {
+                bool refine = simulation.HasAnalysisContinuation();
+                if (refine || node.ResourceOrGarden && node.Hand is >= 1 and <= 12)
+                    foreach (var edge in node.Edges)
+                        edge.Priority = simulation.MoveValue(edge.Move) +
+                            (refine ? simulation.AnalysisContinuationAdjustment(edge.Move) : 0);
+            }
             PrioritizeSettlementAlternative(node);
         }
 
