@@ -14,7 +14,7 @@ namespace WhiteCastle.Web
     sealed record ExactEndgame(double WinRate, string Action);
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
-        TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact);
+        TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll);
 }
 
 namespace WhiteCastle
@@ -95,7 +95,8 @@ namespace WhiteCastle
                         options == null ? null : DescribeReply(edge.Target, options, edge, node.Kind == "chance"),
                         bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper)).ToArray(),
                 ViewStats(node.Estimate, "node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
-                options == null ? null : DescribeReply(node, options), exact);
+                options == null ? null : DescribeReply(node, options), exact,
+                node.Kind == "chance" && simulation.State.tasks.Count == 0);
         }
 
         static TerminalResult Result(Edge edge) => edge.Target == null

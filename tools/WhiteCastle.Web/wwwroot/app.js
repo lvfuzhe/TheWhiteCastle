@@ -297,7 +297,7 @@ function updateControls() {
     const row = actionRows.get(card.dataset.action);
     if (!row) continue;
     if (row.execute) row.execute.disabled = locked;
-    row.dive.disabled = locked;
+    row.dive.disabled = locked || Boolean(currentTree?.roundRoll);
     row.reply.pathButton.disabled = locked;
     if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
     if (row.closeBelow) {
