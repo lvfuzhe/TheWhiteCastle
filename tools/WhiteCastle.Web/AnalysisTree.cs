@@ -28,10 +28,11 @@ namespace WhiteCastle
         const int RoundRollPreviewLimit = 50;
 
         public CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
-            bool prepareRoot = true)
+            bool prepareRoot = true, bool prioritizeParallelIncome = true)
             : this(state, preset, ownGoal, opponentGoal, (ulong)Random.Shared.NextInt64(),
                 (ulong)Random.Shared.NextInt64(), prepareRoot: prepareRoot,
-                actionLabel: PositionEditor.ActionLabel, chanceLabel: ChanceLabel) { }
+                actionLabel: PositionEditor.ActionLabel, chanceLabel: ChanceLabel,
+                prioritizeParallelIncome: prioritizeParallelIncome) { }
 
         static string ChanceLabel(State state, int room) => room < 0
             ? "新一轮骰点 · " + string.Join(" / ", state.bridge.GroupBy(die => die.color)

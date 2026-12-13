@@ -764,26 +764,29 @@ static class Checks
         var plan = new List<CastleMove>();
         var gardeners = state.Copy();
         gardeners.tasks.Add(new Effect("order",1,0,Catalog.Do("gardener")));
-        CheckBoundary(gardeners,"effect:0",new[]{"garden:1","garden:3","skip"},"garden");
+        CheckBoundary(gardeners,new[]{"effect:0"},new[]{"effect:0"},new[]{"garden:1","garden:3","skip"},"garden");
 
         var reward = state.Copy();
         reward.phase = Phase.RoundEnd;
         reward.turn = 6;
-        reward.players[state.active].gardeners[0] = 1;
-        reward.tasks.Add(new Effect("round-gardens",1,0,new Effect("garden-repeat",1,1)));
-        CheckBoundary(reward,"round-garden:1",new[]{"resources:2:0:0","resources:1:1:0","resources:1:0:1",
-            "resources:0:2:0","resources:0:1:1","resources:0:0:2"},"resource");
-        Console.WriteLine("PASS game weak duel subactions: retain legal choices and replan unsampled gardener and resource decisions.");
+        reward.players[reward.active].gardeners[0] = 1;
+        reward.players[reward.active].gardeners[1] = 3;
+        reward.tasks.Add(new Effect("round-gardens",1,0,new Effect("garden-repeat",1,1),new Effect("garden-repeat",1,3)));
+        CheckBoundary(reward,new[]{"round-garden:1","round-garden:3"},new[]{"round-garden:3","round-garden:1"},
+            new[]{"resources:2:0:0","resources:1:1:0","resources:1:0:1","resources:0:2:0","resources:0:1:1",
+                "resources:0:0:2"},"resource");
+        Console.WriteLine("PASS game weak duel subactions: collect garden coins first and replan unsampled gardener and resource decisions.");
 
-        void CheckBoundary(State root, string forced, string[] choices, string firstMove)
+        void CheckBoundary(State root, string[] liveChoices, string[] forced, string[] choices, string firstMove)
         {
             var live = new Rules(root);
-            Require(live.Choices().Single().id == forced,"The fixture must start with one legal continuation.");
+            Require(live.Choices().Select(choice => choice.id).SequenceEqual(liveChoices),
+                "Live rules did not offer the expected choices before the AI plan.");
             search.Capture(live.State);
             search.PlanTurn(75,plan,iterations:0,milliseconds:0);
-            Require(plan.Count == 1 && plan[0].Id == forced,
-                "An unsampled subaction must stop the plan after the forced continuation.");
-            live.Apply(plan[0].Id);
+            Require(search.CompletedIterations == 0 && plan.Select(move => move.Id).SequenceEqual(forced),
+                "The zero-sample AI plan did not settle its forced actions before the unsampled choice.");
+            foreach (var move in plan) live.Apply(move.Id);
             var analysis = new Rules(live.State,resume:false,simplifyActions:true,combineCardRewards:true);
             Require(analysis.Choices().Select(choice => choice.id).SequenceEqual(choices),
                 "The subaction must expose all legal alternatives for analysis.");
@@ -2418,6 +2421,23 @@ static class Checks
         Require(Choices().SequenceEqual(new[]{"card-row:1"}),"A safe resource row was not collected first.");
         player.resources[(int)Resource.Iron] = 7;
         Require(Choices().Contains("card-row:0"),"The AI could not defer a reward that would hit the inventory cap.");
+
+        player.resources[(int)Resource.Iron] = 3;
+        player.resources[(int)Resource.Seal] = 0;
+        state.tasks[0] = new Effect("card-actions",105,0,deployment,reward,
+            new Effect("card-row",2,105,Catalog.Gain(Resource.Coin)));
+        Require(Choices(false).SequenceEqual(new[]{"card-row:0","card-row:1","card-row:2"}) &&
+            Choices().SequenceEqual(new[]{"card-row:2"}),
+            "The AI did not collect coins before a competing resource reward and deployment.");
+
+        state.tasks[0] = new Effect("card-actions",105,0,deployment,reward);
+        state.tasks.Add(Catalog.Gain(Resource.Iron,2));
+        Require(Choices().SequenceEqual(new[]{"card-row:1"}),
+            "The AI did not collect a resource that fits through the remaining action line.");
+        player.resources[(int)Resource.Iron] = 4;
+        Require(Choices().Contains("card-row:0"),
+            "The AI forced a resource reward despite overflow from a later gain.");
+        state.tasks.RemoveAt(1);
 
         state.round = 3;
         state.turn = 5;

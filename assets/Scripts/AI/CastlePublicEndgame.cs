@@ -11,6 +11,7 @@ namespace WhiteCastle
         const double RoundingAllowance = 1e-12;
         readonly AiPreset preset;
         readonly bool combineCardRewards;
+        readonly bool prioritizeParallelIncome;
         readonly CastlePositionKeys keys = new CastlePositionKeys();
         readonly (CastlePosition Key, Entry Entry)[] cache = new (CastlePosition, Entry)[CacheCapacity];
         readonly List<Level> levels = new();
@@ -53,10 +54,12 @@ namespace WhiteCastle
             }
         }
 
-        internal CastlePublicEndgame(AiPreset preset, bool combineCardRewards = false)
+        internal CastlePublicEndgame(AiPreset preset, bool combineCardRewards = false,
+            bool prioritizeParallelIncome = false)
         {
             this.preset = preset;
             this.combineCardRewards = combineCardRewards;
+            this.prioritizeParallelIncome = prioritizeParallelIncome;
         }
         internal int Nodes { get; private set; }
 
@@ -188,6 +191,7 @@ namespace WhiteCastle
 
             rules.FillChoices(level.Choices);
             level.Heuristics.ResetOpponentChoices();
+            if (prioritizeParallelIncome) level.Heuristics.PrioritizeParallelIncome(level.Choices);
             level.Ranked.Clear();
             foreach (var choice in level.Choices)
                 level.Ranked.Add((choice,choice.id == cached.Move ? double.PositiveInfinity :

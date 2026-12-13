@@ -649,7 +649,11 @@ namespace WhiteCastle
         public bool IsChance => rules.PendingChance;
 
         internal bool SimplifiesActions => rules.SimplifyActions;
-        internal void FillAnalysisChoices(List<Choice> destination) => rules.FillChoices(destination);
+        internal void FillAnalysisChoices(List<Choice> destination, bool prioritizeParallelIncome = false)
+        {
+            rules.FillChoices(destination);
+            if (prioritizeParallelIncome) estimates.PrioritizeParallelIncome(destination);
+        }
         internal void NormalizePendingCardRewards() => rules.NormalizePendingCardRewards();
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
@@ -703,7 +707,8 @@ namespace WhiteCastle
             estimates.ResetOpponentChoices();
             placementPolicyReady = false;
             rules.FillChoices(choices);
-            if (!UsesCustomMoveGoal && (!preset.publicDuelSearch || rollout))
+            bool incomeFirst = pruneRewards && estimates.PrioritizeParallelIncome(choices);
+            if (!incomeFirst && !UsesCustomMoveGoal && (!preset.publicDuelSearch || rollout))
             {
                 deploymentChoices.Filter(choices);
                 bool keepSimplifiedChoices = rules.SimplifyActions &&
@@ -715,7 +720,7 @@ namespace WhiteCastle
                     State.phase == Phase.Playing && State.round < State.RoundCount &&
                     State.tasks.Count == 1 && State.tasks[0].kind == "gain";
                 if (pruneRewards && (!keepSimplifiedChoices || greedyLastReward))
-                    estimates.PruneRewardChoices(choices,greedyLastReward);
+                    estimates.PruneRewardChoices(choices,greedyLastReward,prioritizeParallelIncome:false);
             }
             if (choices.Count > destination.Length) throw new InvalidOperationException("Legal move buffer exceeded.");
             for (int i = 0; i < choices.Count; i++) destination[i] = new CastleMove(choices[i]);

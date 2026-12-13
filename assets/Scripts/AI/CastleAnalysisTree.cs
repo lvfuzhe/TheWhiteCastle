@@ -28,6 +28,7 @@ namespace WhiteCastle
     {
         readonly CastleSimulation rootState, simulation;
         readonly AiPreset preset;
+        readonly bool prioritizeParallelIncome;
         readonly Func<State, Choice, string> actionLabel;
         readonly Func<State, int, string> chanceLabel;
         readonly CastlePositionKeys positionKeys = new();
@@ -179,9 +180,11 @@ namespace WhiteCastle
 
         internal CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
             ulong seed, ulong salt, bool prepareRoot = true,
-            Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null)
+            Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null,
+            bool prioritizeParallelIncome = true)
         {
             this.preset = preset;
+            this.prioritizeParallelIncome = prioritizeParallelIncome;
             this.actionLabel = actionLabel;
             this.chanceLabel = chanceLabel;
             randomState = seed;
@@ -220,7 +223,7 @@ namespace WhiteCastle
             if (node.Prepared) return;
             node.Prepared = true;
             if (node.Kind != "decision") return;
-            simulation.FillAnalysisChoices(choices);
+            simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
             bool refine = choices.Count > 1 && simulation.HasAnalysisContinuation();
             foreach (var choice in choices)
             {
@@ -266,7 +269,7 @@ namespace WhiteCastle
             // Depth counts rules actions so rollouts and transpositions use the same keys.
             while (!simulation.IsTerminal && !simulation.IsChance)
             {
-                simulation.FillAnalysisChoices(choices);
+                simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
                 if (choices.Count != 1) break;
                 var choice = choices[0];
                 var move = new CastleMove(choice);

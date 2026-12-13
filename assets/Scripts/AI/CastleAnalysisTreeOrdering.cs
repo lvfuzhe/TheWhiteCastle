@@ -111,7 +111,7 @@ namespace WhiteCastle
                     continue;
                 }
 
-                placementProbe.FillAnalysisChoices(placementChoices);
+                placementProbe.FillAnalysisChoices(placementChoices, prioritizeParallelIncome);
                 if (placementChoices.Count == 0) return false;
                 var best = new CastleMove(placementChoices[0]);
                 if (placementChoices.Count > 1)

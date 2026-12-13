@@ -295,6 +295,7 @@ function updateControls() {
   const openBranches = [...actionRows.values()].filter(row => !row.closed).length;
   const sortedByMargin = byId('sort').value === 'margin';
   let hasOpenBelow = false;
+  for (const button of actions.querySelectorAll('.manual-action .execute')) button.disabled = locked;
   for (const card of Array.from(actions.children).reverse()) {
     const row = actionRows.get(card.dataset.action);
     if (!row) continue;
@@ -387,7 +388,17 @@ function renderActions(previousSelections = []) {
       visits: 0, margin: null, closed, reply });
     actions.append(card);
   }
-  if (!actionRows.size) {
+  if (root && currentTree?.kind === 'decision') {
+    for (const action of position.actions) {
+      if (actionRows.has(action.id)) continue;
+      const execute = element('button', 'button execute', '执行');
+      execute.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
+      actions.append(element('div', 'action manual-action',
+        element('div', 'action-description', ...(action.asset ? [picture(action.asset)] : []), action.label),
+        element('div', 'branch-buttons', execute)));
+    }
+  }
+  if (!actions.children.length) {
     const message = chance ? '尚未观察到随机结果。可集中搜索这个节点。'
       : currentTree?.kind === 'terminal' ? '已到终局。' : '当前局面没有合法动作。';
     actions.append(element('p', 'empty', message));
@@ -547,7 +558,10 @@ function inspectTree(actionId, path) {
     if (actionId != null) {
       const node = currentTree ?? await inspect([]);
       const link = node.actions.find(action => action.id === actionId)?.link;
-      if (link == null) throw new Error('搜索路径已更新，请重试。');
+      if (link == null) {
+        showTree(node);
+        return;
+      }
       path = [...node.path, link];
     }
     showTree(await inspect(path, actionId != null));
@@ -817,9 +831,17 @@ byId('comparison').addEventListener('submit', event => {
 byId('balance').addEventListener('click', () => compareActions([...actionRows]
   .filter(([, row]) => !row.closed).map(([id]) => id)));
 
-function compareActions(actions) {
+async function compareActions(actions) {
   if (!byId('samples').reportValidity()) return;
-  runAnalysis('compare', { actions, samples: byId('samples').valueAsNumber, path: currentTree?.path ?? [] });
+  if (!currentTree) await inspectTree(null, []);
+  if (currentTree?.kind !== 'decision') return;
+  const eligible = new Set(currentTree.actions.filter(action => !action.closed).map(action => action.id));
+  const selected = actions.filter(id => eligible.has(id));
+  if (!selected.length) {
+    notice('所选动作已由 AI 简化，请从搜索候选中选择。');
+    return;
+  }
+  runAnalysis('compare', { actions: selected, samples: byId('samples').valueAsNumber, path: currentTree.path });
 }
 
 function analysisPayload(settings) {

@@ -99,7 +99,7 @@ namespace WhiteCastle
             while (CanPlanGameMove())
             {
                 cancellation.ThrowIfCancellationRequested();
-                simulation.FillAnalysisChoices(choices);
+                simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
                 if (choices.Count != 1) return choices.Count > 1;
                 var move = new CastleMove(choices[0]);
                 if (EndsGamePlan(move)) break;

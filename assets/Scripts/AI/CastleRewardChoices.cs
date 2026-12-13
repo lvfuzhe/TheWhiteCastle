@@ -5,7 +5,10 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleHeuristics
     {
-        internal void PruneRewardChoices(List<Choice> choices, bool greedyLastReward = false)
+        const int IncomeDeploymentDepth = 3;
+
+        internal void PruneRewardChoices(List<Choice> choices, bool greedyLastReward = false,
+            bool prioritizeParallelIncome = true)
         {
             if (choices.Count < 2 || S.phase == Phase.Draft) return;
             if (S.tasks.Count == 0)
@@ -18,6 +21,11 @@ namespace WhiteCastle
                 return;
             }
             var task = S.tasks[0];
+            if (IsParallelTask(task))
+            {
+                if (prioritizeParallelIncome) PrioritizeParallelIncome(choices);
+                return;
+            }
             if (task.kind == "gain")
             {
                 if (greedyLastReward || task.arg == (int)Resource.Seal && S.tasks.Count == 1)
@@ -25,15 +33,13 @@ namespace WhiteCastle
                 else if (task.arg == (int)Resource.Any) PruneFlexibleReward(choices,task.amount);
                 return;
             }
-            if (!(task.kind is "card-actions" or "order" or "round-gardens" or "light" or "domain" or "tile-color") &&
-                !task.kind.StartsWith("tile-",StringComparison.Ordinal) && task.kind != "pay") return;
+            if (!(task.kind is "light" or "domain" or "pay") &&
+                !task.kind.StartsWith("tile-",StringComparison.Ordinal)) return;
 
             Span<bool> pure = stackalloc bool[choices.Count];
             pure.Clear();
             int best = -1;
             double bestRank = double.NegativeInfinity;
-            bool bestCollectFirst = false;
-            bool ordered = task.kind is "card-actions" or "order" or "round-gardens";
             bool hasHeronChoice = false;
             foreach (var choice in choices)
             {
@@ -45,37 +51,20 @@ namespace WhiteCastle
             Span<int> pending = stackalloc int[3];
             pending.Clear();
             QueueCosts(S.tasks,1,pending,2);
-            bool hasCompetingAction = false;
-            if (ordered)
-                foreach (var choice in choices)
-                {
-                    var move = new CastleMove(choice);
-                    var reward = SelectedReward(task,move);
-                    bool paidTile = move.Is("effect-tile") && task.children[move.First].kind == "pay";
-                    if (!paidTile && !move.Is("pay-effect") && (reward == null || IsPureReward(reward))) continue;
-                    hasCompetingAction = true;
-                    break;
-                }
             for (int index = 0; index < choices.Count; index++)
             {
                 var move = new CastleMove(choices[index]);
                 var reward = SelectedReward(task,move);
                 if (reward == null || !IsPureReward(reward)) continue;
-                // Choosing a tile here also decides which queued action to settle first.
-                if (move.Is("effect-tile") && task.children.Count > 1) continue;
-                bool collectFirst = ordered && IsOrderedReward(move);
-                if (collectFirst ? !CanCollectNow(reward,hasCompetingAction) : S.tasks.Count > 1 && FundsPending(reward,pending))
-                    continue;
+                if (S.tasks.Count > 1 && FundsPending(reward,pending)) continue;
                 pure[index] = true;
                 double rank = MoveValue(move);
-                if (bestCollectFirst && !collectFirst || bestCollectFirst == collectFirst && rank <= bestRank) continue;
+                if (rank <= bestRank) continue;
                 best = index;
                 bestRank = rank;
-                bestCollectFirst = collectFirst;
             }
             if (best < 0) return;
-            if (bestCollectFirst && !hasHeronChoice ||
-                !ordered && S.tasks.Count == 1 && task.kind != "pay" && OnlyFreeRewards(choices,pure))
+            if (S.tasks.Count == 1 && task.kind != "pay" && OnlyFreeRewards(choices,pure))
             {
                 KeepOnly(choices,best);
                 return;
@@ -91,8 +80,115 @@ namespace WhiteCastle
             }
         }
 
-        static bool IsOrderedReward(CastleMove move) =>
-            move.Is("card-row") || move.Is("effect") || move.Is("round-garden");
+        static bool IsParallelTask(Effect task) => task.kind is "card-actions" or "order" or "round-gardens";
+
+        internal bool PrioritizeParallelIncome(List<Choice> choices)
+        {
+            if (choices.Count < 2 || S.tasks.Count == 0 || !IsParallelTask(S.tasks[0])) return false;
+            var task = S.tasks[0];
+            Span<int> gains = stackalloc int[(int)Resource.Any];
+            int best = -1;
+            for (int index = 0; index < choices.Count; index++)
+            {
+                var move = new CastleMove(choices[index]);
+                if (!move.Is("card-row") && !move.Is("round-garden") && !move.Is("effect")) continue;
+                var reward = SelectedReward(task,move);
+                if (reward == null || !IsPureReward(reward)) continue;
+                gains.Clear();
+                int flexible = 0;
+                CountReward(reward,gains,ref flexible);
+                if (flexible > 0) continue;
+
+                bool coins = gains[(int)Resource.Coin] > 0;
+                bool capped = gains[(int)Resource.Food] > 0 || gains[(int)Resource.Iron] > 0 ||
+                    gains[(int)Resource.Pearl] > 0 || gains[(int)Resource.Seal] > 0;
+                if (!coins && (!capped || best >= 0)) continue;
+                if (capped && !FitsActionLine(gains)) continue;
+                best = index;
+                if (coins) break;
+            }
+            if (best < 0) return false;
+            KeepOnly(choices,best);
+            return true;
+        }
+
+        bool FitsActionLine(ReadOnlySpan<int> gains)
+        {
+            // Ignore payments when proving a gain fits. They may be optional or happen after this reward.
+            var player = rules.Current;
+            int seals = player.Get(Resource.Seal);
+            int sealIncome = PotentialIncome(S.tasks,Resource.Seal,Rules.SealLimit+1,IncomeDeploymentDepth);
+            bool sealOverflow = seals+sealIncome > Rules.SealLimit;
+            if (gains[(int)Resource.Seal] > 0 && sealOverflow) return false;
+
+            // Seal overflow can also add a basic resource through a trade.
+            int exchanges = 0;
+            if (!rules.SimplifyActions || sealOverflow)
+                exchanges = sealIncome > Rules.SealLimit ? Rules.ResourceLimit(Resource.Food) : (seals+sealIncome)/2;
+            for (int index = 0; index <= (int)Resource.Pearl; index++)
+            {
+                if (gains[index] == 0) continue;
+                var resource = (Resource)index;
+                int room = Rules.ResourceLimit(resource)-player.Get(resource)-exchanges;
+                if (gains[index] > room || PotentialIncome(S.tasks,resource,room+1,IncomeDeploymentDepth) > room)
+                    return false;
+            }
+            return true;
+        }
+
+        int PotentialIncome(List<Effect> effects, Resource resource, int limit, int depth)
+        {
+            int total = 0;
+            foreach (var effect in effects)
+            {
+                total += PotentialIncome(effect,resource,limit-total,depth);
+                if (total >= limit) break;
+            }
+            return total;
+        }
+
+        int PotentialIncome(Effect effect, Resource resource, int limit, int depth)
+        {
+            switch (effect.kind)
+            {
+                case "gain":
+                    return effect.arg == (int)resource || effect.arg == (int)Resource.Any && resource <= Resource.Pearl
+                        ? Math.Min(effect.amount,limit) : 0;
+                case "well":
+                    return Math.Min(limit,(resource == Resource.Seal ? 1 : 0) +
+                        WellIncome(0,resource) + WellIncome(1,resource));
+                case "lantern": return PotentialIncome(rules.Current.lantern,resource,limit,depth);
+                case "pay": case "card-row": case "all": case "sequence": case "order":
+                case "card-actions": case "round-gardens":
+                    return PotentialIncome(effect.children,resource,limit,depth);
+                case "yard-reward": return PotentialIncome(Yards[S.yards[effect.arg]],resource,limit,depth);
+                case "garden-repeat": return PotentialIncome(Gardens[S.gardens[effect.arg]-1],resource,limit,depth);
+                case "warrior":
+                    if (Array.IndexOf(rules.Current.warriors,-1) < 0) return 0;
+                    if (depth == 0) return limit;
+                    int upper = PotentialIncome(Yards[S.yards[2]],resource,limit,depth-1);
+                    if (upper < limit) upper += PotentialIncome(Yards[S.yards[3]],resource,limit-upper,depth-1);
+                    for (int index = 0; index < 2 && upper < limit; index++)
+                        upper = Math.Max(upper,PotentialIncome(Yards[S.yards[index]],resource,limit,depth-1));
+                    return upper;
+                case "gardener":
+                    if (Array.IndexOf(rules.Current.gardeners,-1) < 0) return 0;
+                    if (depth == 0) return limit;
+                    int best = 0;
+                    for (int index = 0; index < S.gardens.Length && best < limit; index++)
+                        if (Array.IndexOf(rules.Current.gardeners,index) < 0)
+                            best = Math.Max(best,PotentialIncome(Gardens[S.gardens[index]-1],resource,limit,depth-1));
+                    return best;
+                case "influence": case "refill-room": case "reveal-room": return 0;
+                default: return limit;
+            }
+        }
+
+        int WellIncome(int slot, Resource resource)
+        {
+            var reward = rules.WellTileResource(slot);
+            return reward == resource || reward == Resource.Any && resource <= Resource.Pearl ? 1 : 0;
+        }
 
         static bool OnlyFreeRewards(List<Choice> choices, ReadOnlySpan<bool> pure)
         {
@@ -136,18 +232,6 @@ namespace WhiteCastle
             foreach (var child in effect.children)
                 if (!IsPureReward(child)) return false;
             return true;
-        }
-
-        bool CanCollectNow(Effect reward, bool hasCompetingAction)
-        {
-            Span<int> stock = stackalloc int[(int)Resource.Any];
-            rules.Current.resources.AsSpan().CopyTo(stock);
-            int flexible = 0;
-            CountReward(reward,stock,ref flexible);
-            if (hasCompetingAction && flexible > 0) return false;
-            for (int index = 0; index <= (int)Resource.Pearl; index++)
-                if (stock[index]+flexible > Rules.ResourceLimit((Resource)index)) return false;
-            return stock[(int)Resource.Seal] <= Rules.SealLimit;
         }
 
         bool FundsPending(Effect reward, ReadOnlySpan<int> costs)
