@@ -280,10 +280,9 @@ function updateControls() {
   const locked = held || dirty || !position;
   const depth = currentTree?.path.length ?? 0;
   const canCompare = currentTree ? currentTree.kind === 'decision' && !currentTree.pathClosed : Boolean(position?.actions.length);
-  byId('start').disabled = locked || !position?.actions.length;
-  byId('start').textContent = rootSamples ? '继续根节点搜索' : '开始搜索';
-  byId('focus-search').hidden = !depth || currentTree.kind === 'terminal';
-  byId('focus-search').disabled = locked || Boolean(currentTree?.pathClosed);
+  const canSearch = currentTree ? currentTree.kind !== 'terminal' && !currentTree.pathClosed : Boolean(position?.actions.length);
+  byId('start').disabled = locked || !canSearch;
+  byId('start').textContent = depth ? '集中搜索当前节点' : (rootSamples ? '继续根节点搜索' : '开始搜索');
   byId('stop').disabled = !connected || stopping;
   ownStrategy.disabled = opponentStrategy.disabled = held || !position;
   byId('tree-root').disabled = locked || !depth;
@@ -846,8 +845,7 @@ for (const id of ['minimum-samples', 'reply-review-samples']) {
     if (replyOptions() && currentTree) inspectTree(null, currentTree.path);
   });
 }
-byId('start').addEventListener('click', () => runAnalysis('search', { path: [] }));
-byId('focus-search').addEventListener('click', () => runAnalysis('search', { path: currentTree.path }));
+byId('start').addEventListener('click', () => runAnalysis('search', { path: currentTree?.path ?? [] }));
 byId('comparison').addEventListener('submit', event => {
   event.preventDefault();
   const selected = [...actionRows].filter(([, row]) => row.selected?.checked && !row.closed).map(([id]) => id);
