@@ -22,6 +22,8 @@ let analysisMode = 'search';
 const comparisonHelp = '均衡采样给所有开启的动作追加等量样本，也可勾选动作补采样。';
 let currentTree, rootSamples = 0;
 const terminalLabels = ['己方终局均分', '对手终局均分', '平均分差', '模拟胜率', '分差标准差', '分差 95% 区间'];
+const roundRollLabel = '新一轮骰点 · ';
+const roundRollPreviewLimit = 50;
 
 function option(value, label = String(value)) {
   return [value, label];
@@ -298,7 +300,7 @@ function updateControls() {
     if (!row) continue;
     if (row.execute) row.execute.disabled = locked;
     row.dive.disabled = locked || Boolean(currentTree?.roundRoll);
-    row.reply.pathButton.disabled = locked;
+    row.reply.pathButton.disabled = row.dive.disabled;
     if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
     if (row.closeBelow) {
       row.closeBelow.hidden = !sortedByMargin || row.closed || !hasOpenBelow;
@@ -315,7 +317,6 @@ function renderActions(previousSelections = []) {
   const entries = currentTree ? currentTree.actions : position.actions;
   actionRows = new Map();
   actions.replaceChildren();
-  byId('action-count').textContent = formatter.format(entries.length);
   for (const action of entries) {
     let asset = action.asset;
     if (root && action.id.startsWith('draft:')) {
@@ -372,7 +373,9 @@ function renderActions(previousSelections = []) {
     panel.hidden = true;
     pathButton.type = 'button';
     const reply = { panel, value, margin, status, coverage, pathButton };
-    pathButton.addEventListener('click', () => inspectTree(null, [...currentTree.path, ...reply.path]));
+    pathButton.addEventListener('click', () => {
+      if (!currentTree.roundRoll && reply.path?.length) inspectTree(null, [...currentTree.path, ...reply.path]);
+    });
     const buttons = element('div', 'branch-buttons', ...(closeBelow ? [closeBelow, toggle] : []), dive, ...(execute ? [execute] : []));
     const card = element('div', 'action', text, buttons,
       element('div', 'action-number', element('span', '', percent, exploration), count), meter, terminal, panel);
@@ -391,6 +394,15 @@ function renderActions(previousSelections = []) {
 
 function showTree(next) {
   branchError();
+  // A running service may still be serving the previous response format.
+  if (next.roundRoll ?? (next.kind === 'chance' && next.actions[0]?.label.startsWith(roundRollLabel))) {
+    next.roundRoll = true;
+    next.roundRollOutcomes ??= next.actions.length;
+    if (next.actions.length > roundRollPreviewLimit) {
+      next.actions.sort((a, b) => b.naturalVisits - a.naturalVisits);
+      next.actions.length = roundRollPreviewLimit;
+    }
+  }
   const samePath = currentTree?.path.join() === next.path.join();
   const sameActions = samePath && currentTree.actions.map(item => item.id + ':' + Boolean(item.closed)).join()
     === next.actions.map(item => item.id + ':' + Boolean(item.closed)).join();
@@ -398,6 +410,7 @@ function showTree(next) {
   currentTree = next;
   rootSamples = next.rootSamples;
   byId('iterations').textContent = formatter.format(rootSamples);
+  byId('action-count').textContent = formatter.format(next.roundRollOutcomes ?? next.actions.length);
   if (!sameActions) renderActions(checked);
   if (!samePath) actions.scrollTop = 0;
 
@@ -406,7 +419,7 @@ function showTree(next) {
   trail.title = trail.textContent;
   const chance = next.kind === 'chance';
   const summary = next.kind === 'terminal' ? '终局'
-    : chance ? '随机节点，' + formatter.format(next.naturalVisits) + ' 次自然抽样'
+    : chance ? (next.roundRoll ? '轮末随机骰点' : '随机节点') + ' · ' + formatter.format(next.naturalVisits) + ' 次自然抽样'
     : next.path.length ? (next.hand ? '第 ' + next.hand + ' 手' : '开局选牌') + ' · ' + seatNames[next.seat] + '行动' : '当前局面';
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
     + (next.result.own === null ? '' : ' · 己方 ' + next.result.own.toFixed(1) + ' / 对手 ' + next.result.opponent.toFixed(1))
@@ -419,12 +432,22 @@ function showTree(next) {
     ? next.exact.action ?? '' : formatReplyCoverage(next.reply?.coverage);
   byId('tree-reply-margin-label').textContent = next.exact ? '模拟应手分差 ' : '估计分差 ';
   byId('tree-reply-margin').textContent = formatMargin(next.reply?.margin);
-  byId('visit-label').textContent = chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
+  byId('visit-label').textContent = next.roundRollOutcomes > next.actions.length
+    ? '显示抽样最多的 ' + formatter.format(next.actions.length) + ' 种骰点，共 ' + formatter.format(next.roundRollOutcomes) + ' 种'
+    : chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
   const byAction = new Map(next.actions.map(action => [action.id, action]));
   const total = chance ? next.naturalVisits : next.outgoingVisits;
   for (const [id, row] of actionRows) {
     const action = byAction.get(id);
-    if (action && row.actionLabel.textContent !== action.label) row.actionLabel.textContent = action.label;
+    if (action) {
+      const leadsToRoundRoll = action.leadsToRoundRoll ?? action.reply?.moves[1]?.startsWith(roundRollLabel);
+      const diveLabel = leadsToRoundRoll ? '查看骰点' : '深入';
+      if (row.actionLabel.textContent !== action.label || row.dive.textContent !== diveLabel) {
+        row.actionLabel.textContent = action.label;
+        row.dive.textContent = diveLabel;
+        row.dive.setAttribute('aria-label', diveLabel + ' ' + action.label);
+      }
+    }
     const visits = action?.visits ?? 0;
     const ratio = total && !row.closed ? (chance ? action?.naturalVisits ?? 0 : visits) / total : 0;
     const result = action?.result;
@@ -469,13 +492,16 @@ function showReply(row, reply) {
   row.margin.textContent = formatMargin(reply.margin);
   row.status.textContent = reply.pending ? '待验证' : '';
   row.coverage.textContent = formatReplyCoverage(reply.coverage);
-  row.path = reply.path;
-  row.pathButton.hidden = reply.path.length === 0;
-  const label = reply.sampledOutcome ? '随机结果示例'
+  const rollIndex = reply.stopsAtRoundRoll === undefined ? reply.moves.findIndex(move => move.startsWith(roundRollLabel)) : -1;
+  const moves = rollIndex < 0 ? reply.moves : reply.moves.slice(0, rollIndex);
+  row.path = rollIndex < 0 ? reply.path : reply.path.slice(0, rollIndex);
+  row.pathButton.hidden = currentTree.roundRoll || row.path.length === 0;
+  const stopsAtRoundRoll = reply.stopsAtRoundRoll || rollIndex >= 0;
+  const label = stopsAtRoundRoll ? '查看轮末骰点' : reply.sampledOutcome ? '随机结果示例'
     : reply.winRate == null ? '待验证路径' : reply.opponentMove ? '应手路径' : '终局路径';
-  const path = reply.opponentMove || reply.moves.at(-1);
-  row.pathButton.textContent = path ? label + ' · ' + path : '';
-  row.pathButton.title = reply.moves.join(' › ');
+  const move = stopsAtRoundRoll ? moves.at(-1) : reply.opponentMove || moves.at(-1);
+  row.pathButton.textContent = move ? label + ' · ' + move : '';
+  row.pathButton.title = moves.join(' › ');
 }
 
 function toggleBranch(id, closed, closeBelow = false) {
@@ -497,7 +523,7 @@ function branchError(message = '') {
 }
 
 function inspectTree(actionId, path) {
-  if (dirty) return;
+  if (dirty || (actionId != null && currentTree?.roundRoll)) return;
   return runWorkspaceRequest(async () => {
     const inspect = async (path, fold = false) =>
       (await request('/api/tree', analysisPayload({ path, fold, options: replyOptions() }))).json();
@@ -537,6 +563,7 @@ function resetAnalysis() {
   branchError();
   renderActions();
   byId('iterations').textContent = '0';
+  byId('action-count').textContent = formatter.format(position?.actions.length ?? 0);
   byId('tree-trail').textContent = byId('tree-trail').title = '';
   byId('tree-info').textContent = '点击动作旁的「深入」浏览后续节点。';
   byId('tree-reply').hidden = true;

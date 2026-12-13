@@ -7,14 +7,16 @@ namespace WhiteCastle.Web
     sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
         string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null, bool CloseBelow = false);
     sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
-        TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false);
+        TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false,
+        bool LeadsToRoundRoll = false);
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
-        ReplyCoverage Coverage = null);
+        ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false);
     sealed record ExactEndgame(double WinRate, string Action);
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
-        TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll);
+        TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
+        int? RoundRollOutcomes);
 }
 
 namespace WhiteCastle
@@ -23,6 +25,8 @@ namespace WhiteCastle
 
     internal sealed partial class CastleAnalysisTree
     {
+        const int RoundRollPreviewLimit = 50;
+
         public CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
             bool prepareRoot = true)
             : this(state, preset, ownGoal, opponentGoal, (ulong)Random.Shared.NextInt64(),
@@ -37,7 +41,7 @@ namespace WhiteCastle
         public TreeView View(int[] path, bool fold = false, TreeOptions options = null)
         {
             var trail = new List<Step>();
-            var node = Replay(path, trail);
+            var node = Replay(path, trail, stopAtRoundRoll: true);
             // Uncompressed archives can still contain single-action decision nodes.
             if (fold) node = FollowForced(node, trail, onlyLegal: true);
             return Describe(node, trail, options);
@@ -46,7 +50,7 @@ namespace WhiteCastle
         public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options, bool closeBelow = false)
         {
             var trail = new List<Step>();
-            var node = Replay(path, trail);
+            var node = Replay(path, trail, stopAtRoundRoll: true);
             if (node.Kind != "decision")
                 throw new InvalidOperationException("只有决策节点可以关闭动作分支。");
             var edge = node.Edges.Find(candidate => candidate.Id == id);
@@ -85,18 +89,22 @@ namespace WhiteCastle
             var solved = GetSolvedEndgame(node);
             var exact = solved == null ? null : new ExactEndgame(solved.WinRate, solved.Moves.Length == 0 ? null :
                 node.Edges.Find(edge => edge.Move.Equals(solved.Moves[0]))?.Label);
+            var visibleEdges = node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0);
+            int? roundRollOutcomes = node.RoundRoll ? visibleEdges.Count() : null;
+            if (roundRollOutcomes > RoundRollPreviewLimit)
+                visibleEdges = visibleEdges.OrderByDescending(edge => edge.NaturalVisits).Take(RoundRollPreviewLimit);
             return new TreeView(path, path[..parentLength],
                 trail.Select(step => step.Edge.LineLabel).ToArray(), node.Seat, node.Kind, node.Hand,
                 root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
                 node.Edges.Sum(edge => edge.NaturalVisits),
-                node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0)
+                visibleEdges
                     .Select(edge => new TreeAction(edge.Link, edge.Id, edge.LineLabel, edge.Asset, edge.Visits,
                         edge.NaturalVisits, Result(edge), edge.Closed,
-                        options == null ? null : DescribeReply(edge.Target, options, edge, node.Kind == "chance"),
-                        bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper)).ToArray(),
+                        options == null ? null : DescribeReply(edge.Target, options, edge, node),
+                        bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper,
+                        edge.Target?.RoundRoll == true)).ToArray(),
                 ViewStats(node.Estimate, "node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
-                options == null ? null : DescribeReply(node, options), exact,
-                node.Kind == "chance" && simulation.State.tasks.Count == 0);
+                options == null ? null : DescribeReply(node, options), exact, node.RoundRoll, roundRollOutcomes);
         }
 
         static TerminalResult Result(Edge edge) => edge.Target == null
@@ -154,7 +162,7 @@ namespace WhiteCastle
             finally { report(Frame(path, options, completed, target)); }
         }
 
-        BestReply DescribeReply(Node node, TreeOptions options, Edge action = null, bool chanceAction = false)
+        BestReply DescribeReply(Node node, TreeOptions options, Edge action = null, Node parent = null)
         {
             if (action?.Closed == true) return null;
             if (node == null || action?.Visits == 0) return new(null, null, true, [], [], null, false);
@@ -163,16 +171,23 @@ namespace WhiteCastle
             // Send a suffix so the browser can join it to the visible path, including at shared nodes.
             var path = new List<int>();
             var moves = new List<string>();
-            if (action != null)
+            bool canNavigate = parent?.RoundRoll != true;
+            if (action != null && canNavigate)
             {
                 path.Add(action.Link);
                 moves.Add(action.LineLabel);
             }
             string opponentMove = action?.ForcedOpponentMove;
             bool sampledOutcome = false;
+            bool stopsAtRoundRoll = false;
             ReplyCoverage coverageAtReply = null;
             while (true)
             {
+                if (node.RoundRoll && canNavigate)
+                {
+                    stopsAtRoundRoll = true;
+                    canNavigate = false;
+                }
                 if (coverageAtReply == null && node.Kind == "decision" && node.Seat != ownSeat && node.Prepared)
                 {
                     int total = 0, covered = 0;
@@ -183,15 +198,18 @@ namespace WhiteCastle
                         if (edge.Visits >= options.ReplyReviewSamples) covered++;
                     }
                     if (total > 1)
-                        coverageAtReply = new(covered, total, options.ReplyReviewSamples, chanceAction || sampledOutcome);
+                        coverageAtReply = new(covered, total, options.ReplyReviewSamples, parent?.Kind == "chance" || sampledOutcome);
                 }
                 if (node.Reply.Next is not { } next) break;
                 sampledOutcome |= node.Kind == "chance";
                 if (node.Kind == "decision" && node.Seat != ownSeat)
                     opponentMove ??= next.Label;
                 opponentMove ??= next.ForcedOpponentMove;
-                path.Add(next.Link);
-                moves.Add(next.LineLabel);
+                if (canNavigate)
+                {
+                    path.Add(next.Link);
+                    moves.Add(next.LineLabel);
+                }
                 node = next.Target;
             }
 
@@ -199,7 +217,7 @@ namespace WhiteCastle
             double? winRate = showEstimate ? estimate.WinRate : null;
             bool pending = winRate == null || coverage < options.MinimumSamples;
             return new(winRate, showEstimate ? estimate.Margin : null, pending, path.ToArray(), moves.ToArray(),
-                opponentMove, sampledOutcome, coverageAtReply);
+                opponentMove, sampledOutcome, coverageAtReply, stopsAtRoundRoll);
         }
 
         static TerminalResult ViewStats(Stats stats, string id, long samples)

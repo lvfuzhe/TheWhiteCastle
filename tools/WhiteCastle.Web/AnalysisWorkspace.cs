@@ -257,7 +257,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             if (view.Kind == "terminal")
                 throw new InvalidOperationException("当前节点已到终局。");
             return StartJob(request.Id, disconnected, (report, token) =>
-                search.Run(request.Path, options, null, 0, report, token));
+                search.Run(view.Path, options, null, 0, report, token));
         }
     }
 
@@ -280,7 +280,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 throw new InvalidOperationException("请选择当前决策节点已开启的动作，每个动作只能选一次。");
 
             return StartJob(request.Id, disconnected, (report, token) =>
-                search.Run(request.Path, options, actions, request.Samples, report, token));
+                search.Run(view.Path, options, actions, request.Samples, report, token));
         }
     }
 

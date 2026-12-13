@@ -47,7 +47,7 @@ namespace WhiteCastle
         {
             public readonly int Id, Depth, Seat, Hand;
             public readonly string Kind;
-            public readonly bool FinalDraft, ResourceOrGarden;
+            public readonly bool FinalDraft, ResourceOrGarden, RoundRoll;
             public readonly List<Edge> Edges = new();
             public readonly HashSet<Node> Parents = new();
             public Dictionary<CastlePosition, Edge> Outcomes;
@@ -71,6 +71,7 @@ namespace WhiteCastle
                         task.kind == "principal-choice" && task.amount == 0;
                 }
                 Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
+                RoundRoll = Kind == "chance" && board.tasks.Count == 0;
             }
         }
 
@@ -290,12 +291,13 @@ namespace WhiteCastle
             return length;
         }
 
-        Node Replay(int[] path, List<Step> trail)
+        Node Replay(int[] path, List<Step> trail, bool stopAtRoundRoll = false)
         {
             simulation.CopyFrom(rootState);
             Node node = root;
             foreach (int link in path ?? Array.Empty<int>())
             {
+                if (stopAtRoundRoll && node.RoundRoll) break;
                 Prepare(node);
                 var edge = node.Edges.Find(item => item.Link == link)
                     ?? throw new InvalidOperationException("搜索路径已失效，请返回根节点。");
