@@ -543,11 +543,27 @@ namespace WhiteCastle
                 ? ReplyUtility(node.Seat, edge, options.MinimumSamples)
                 : edge.Target.Estimate.Mean(node.Seat);
             double Error(Edge edge) => edge.Target.Estimate.UtilityError(node.Seat);
+            bool BetterTiedReply(Edge edge, Edge incumbent)
+            {
+                if (goal != DuelGoal.WinRate) return false;
+                var reply = edge.Target.Reply;
+                var other = incumbent.Target.Reply;
+                return reply.WinRate is double rate && rate == other.WinRate &&
+                    CompareReplyMargins(reply, other, node.Seat == ownSeat) > 0;
+            }
             var best = candidates[0];
+            double bestMean = Mean(best);
             foreach (var edge in candidates)
-                if (Mean(edge) > Mean(best)) best = edge;
+            {
+                double mean = Mean(edge);
+                if (mean > bestMean || mean == bestMean && BetterTiedReply(edge, best))
+                {
+                    best = edge;
+                    bestMean = mean;
+                }
+            }
             // With overlapping intervals, give uncertain alternatives a larger exploration bonus.
-            double lower = Mean(best) - 1.96 * Error(best);
+            double lower = bestMean - 1.96 * Error(best);
             double log = Math.Log(Math.Max(2, node.Samples));
             double BestValue(Edge edge)
             {
@@ -562,7 +578,7 @@ namespace WhiteCastle
             foreach (var edge in candidates)
             {
                 double value = BestValue(edge);
-                if (value <= selectedValue) continue;
+                if (value <= selectedValue && !(value == selectedValue && BetterTiedReply(edge, selected))) continue;
                 selected = edge;
                 selectedValue = value;
             }

@@ -48,6 +48,7 @@ namespace WhiteCastle
         ReplyEstimate ChooseReply(Node node)
         {
             bool maximize = node.Seat == ownSeat;
+            bool preferMargin = (maximize ? ownGoal : opponentGoal) == DuelGoal.WinRate;
             long coverage = long.MaxValue;
             ReplyEstimate best = default;
             Edge chosen = null;
@@ -58,18 +59,25 @@ namespace WhiteCastle
                 if (edge.Visits == 0) continue;
                 var candidate = edge.Target.Reply;
                 if (candidate.WinRate is not double rate) continue;
-                if (chosen == null ||
-                    (maximize ? rate > best.WinRate.Value : rate < best.WinRate.Value) ||
-                    (rate == best.WinRate.Value && edge.Visits > chosen.Visits))
+                if (chosen != null)
                 {
-                    chosen = edge;
-                    best = candidate;
+                    int comparison = maximize ? rate.CompareTo(best.WinRate.Value) : best.WinRate.Value.CompareTo(rate);
+                    if (comparison == 0 && preferMargin) comparison = CompareReplyMargins(candidate, best, maximize);
+                    if (comparison < 0 || comparison == 0 && edge.Visits <= chosen.Visits) continue;
                 }
+                chosen = edge;
+                best = candidate;
             }
 
             return chosen == null ? FromSamples(node, 0) :
                 new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
                     !maximize || best.HasReply || chosen.ForcedOpponent);
+        }
+
+        static int CompareReplyMargins(ReplyEstimate candidate, ReplyEstimate incumbent, bool maximize)
+        {
+            if (candidate.Margin is not double margin || incumbent.Margin is not double otherMargin) return 0;
+            return maximize ? margin.CompareTo(otherMargin) : otherMargin.CompareTo(margin);
         }
 
         static ReplyEstimate AverageOutcomes(Node node)
