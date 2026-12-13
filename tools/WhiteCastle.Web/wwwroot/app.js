@@ -435,8 +435,9 @@ function showTree(next) {
     : chance ? (next.roundRoll ? '轮末随机骰点' : '随机节点') + ' · ' + formatter.format(next.naturalVisits) + ' 次自然抽样'
     : next.path.length ? (next.hand ? '第 ' + next.hand + ' 手' : '开局选牌') + ' · ' + seatNames[next.seat] + '行动' : '当前局面';
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
-    + (next.result.own === null ? '' : ' · 己方 ' + next.result.own.toFixed(1) + ' / 对手 ' + next.result.opponent.toFixed(1))
+    + (next.result.own === null ? '' : ' · 终局均分 ' + next.result.own.toFixed(1) + ' / ' + next.result.opponent.toFixed(1))
     + (next.pathClosed ? ' · 路径经过已关闭分支' : '');
+  showGardenSettlement(next);
   const rollWeighted = next.roundRoll || isRollWeighted(next.reply);
   byId('tree-reply').hidden = !next.reply;
   byId('tree-reply-label').textContent = rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
@@ -445,7 +446,8 @@ function showTree(next) {
   byId('tree-reply-status').textContent = next.exact ? '精确求解' : next.reply?.pending ? '待验证' : '';
   byId('tree-reply-coverage').textContent = next.exact
     ? next.exact.action ?? '' : formatReplyCoverage(next.reply);
-  byId('tree-reply-margin-label').textContent = rollWeighted ? '掷骰前加权分差 ' : next.exact ? '模拟应手分差 ' : '估计分差 ';
+  byId('tree-reply-margin-label').textContent = rollWeighted ? '掷骰前加权终局分差 '
+    : next.exact ? '模拟应手终局分差 ' : '预计终局分差 ';
   byId('tree-reply-margin').textContent = formatMargin(next.reply?.margin);
   byId('visit-label').textContent = next.roundRollOutcomes > next.actions.length
     ? '显示抽样最多的 ' + formatter.format(next.actions.length) + ' 种骰点，共 ' + formatter.format(next.roundRollOutcomes) + ' 种'
@@ -493,8 +495,30 @@ function formatMargin(margin) {
   return margin == null ? '—' : (margin >= 0 ? '+' : '') + margin.toFixed(1);
 }
 
+function showGardenSettlement(tree) {
+  const details = byId('tree-settlement');
+  const settled = tree.settlement;
+  details.hidden = settled == null;
+  if (!settled) return;
+  const margin = settled.own - settled.opponent;
+  const baseline = settled.fromRoot ? '从本次搜索起点计' : '从轮末园丁结算开始计';
+  const scoreScope = settled.complete ? '掷骰前后盘面比分' : '当前盘面比分';
+  const lines = [
+    '第 ' + settled.round + ' 轮园丁' + (settled.complete ? '已结算' : '结算中'),
+    scoreScope + '（' + seatNames[tree.ownSeat] + ' / ' + seatNames[1 - tree.ownSeat] + '）' +
+      settled.own + ' / ' + settled.opponent,
+    '盘面分差 ' + formatMargin(settled.beforeMargin) + ' → ' + formatMargin(margin) +
+      '，净变化 ' + formatMargin(margin - settled.beforeMargin) + '（' + baseline + '）'
+  ];
+  if (settled.ownCourtiers || settled.opponentCourtiers)
+    lines.push('上场或登城的家臣 ' + settled.ownCourtiers + ' / ' + settled.opponentCourtiers + '（己方 / 对手）');
+  details.textContent = lines.join(' · ');
+}
+
 function formatReplyCoverage(reply) {
   const details = [];
+  if (reply?.effectiveSamples != null)
+    details.push(formatter.format(Math.round(reply.effectiveSamples)) + ' 个应手有效样本');
   const coverage = reply?.coverage;
   if (coverage) details.push((coverage.conditional ? '随机路径示例 · ' : '') +
     formatter.format(coverage.covered) + '/' + formatter.format(coverage.total) +
@@ -515,7 +539,7 @@ function showReply(row, reply) {
   const rollWeighted = !currentTree.roundRoll && isRollWeighted(reply);
   const scope = currentTree.roundRoll ? '该骰点下的估计胜率' : rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
   row.scope.textContent = scope + '（' + seatNames[currentTree.ownSeat] + '） ';
-  row.marginLabel.textContent = rollWeighted ? '掷骰前加权分差 ' : '估计分差 ';
+  row.marginLabel.textContent = rollWeighted ? '掷骰前加权终局分差 ' : '预计终局分差 ';
   row.value.textContent = formatReplyWinRate(reply.winRate);
   row.margin.textContent = formatMargin(reply.margin);
   row.status.textContent = reply.pending ? '待验证' : '';
@@ -597,6 +621,7 @@ function resetAnalysis() {
   byId('action-count').textContent = formatter.format(position?.actions.length ?? 0);
   byId('tree-trail').textContent = byId('tree-trail').title = '';
   byId('tree-info').textContent = '点击动作旁的「深入」浏览后续节点。';
+  byId('tree-settlement').hidden = true;
   byId('tree-reply').hidden = true;
   byId('visit-label').textContent = '访问占比按本节点开启的分支计算';
   byId('comparison-progress').textContent = comparisonHelp;

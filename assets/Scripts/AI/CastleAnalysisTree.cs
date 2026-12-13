@@ -545,14 +545,14 @@ namespace WhiteCastle
 
             var goal = node.Seat == ownSeat ? ownGoal : opponentGoal;
             double Mean(Edge edge) => goal == DuelGoal.WinRate
-                ? ReplyUtility(node.Seat, edge, options.MinimumSamples)
+                ? ReplyUtility(node, edge)
                 : edge.Target.Estimate.Mean(node.Seat);
             double Error(Edge edge) => edge.Target.Estimate.UtilityError(node.Seat);
             bool BetterTiedReply(Edge edge, Edge incumbent)
             {
                 if (goal != DuelGoal.WinRate) return false;
-                var reply = edge.Target.Reply;
-                var other = incumbent.Target.Reply;
+                var reply = DecisionReply(node, edge);
+                var other = DecisionReply(node, incumbent);
                 return reply.WinRate is double rate && rate == other.WinRate &&
                     CompareReplyMargins(reply, other, node.Seat == ownSeat) > 0;
             }
@@ -668,9 +668,16 @@ namespace WhiteCastle
             return new Edge(link, id, label, asset) { ChanceSeed = seed };
         }
 
-        int ReadRolloutMoves(int depth)
+        int ReadRolloutMoves(int depth, bool settleGardens)
         {
-            int count = simulation.WriteMoves(moves, rollout: true);
+            int count;
+            if (settleGardens)
+            {
+                simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
+                count = choices.Count;
+                for (int i = 0; i < count; i++) moves[i] = new CastleMove(choices[i]);
+            }
+            else count = simulation.WriteMoves(moves, rollout: true);
             if (!closedBranchesByDepth.ContainsKey(depth) ||
                 !positions.TryGetValue((depth, positionKeys.ReadPublic(simulation.State)), out var node))
                 return count;
@@ -691,6 +698,8 @@ namespace WhiteCastle
         void Rollout(int depth, int seed, CancellationToken cancellation, long deadline)
         {
             var noise = new Random(seed);
+            gardenPlan.Clear();
+            int gardenMove = 0;
             Span<int> indices = stackalloc int[4];
             Span<double> values = stackalloc double[4];
             for (; !simulation.IsTerminal; depth++)
@@ -701,8 +710,11 @@ namespace WhiteCastle
                     simulation.ResolveChance(new Random(ChanceSeed(seed)));
                     continue;
                 }
-                int count = ReadRolloutMoves(depth);
+                bool settleGardens = ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate &&
+                    (gardenMove < gardenPlan.Count || CastleRoundGardenSettlement.Applies(simulation.State));
+                int count = ReadRolloutMoves(depth, settleGardens);
                 if (count == 0) throw new InvalidOperationException("模拟局面没有合法动作。");
+                if (settleGardens && TryApplyGardenPlan(count, ref gardenMove, cancellation, deadline)) continue;
                 bool analysisRefine = count > 1 && simulation.HasAnalysisContinuation();
                 bool refine = analysisRefine || count > 1 && simulation.HasContinuation(true);
                 bool noisy = noise.NextDouble() < preset.noiseProbability;
@@ -736,6 +748,30 @@ namespace WhiteCastle
                 }
                 simulation.Apply(moves[best]);
             }
+        }
+
+        bool TryApplyGardenPlan(int count, ref int index, CancellationToken cancellation, long deadline)
+        {
+            var legal = moves.AsSpan(0, count);
+            if (index < gardenPlan.Count)
+            {
+                var planned = gardenPlan[index++];
+                foreach (var move in legal)
+                {
+                    if (!move.Equals(planned)) continue;
+                    simulation.Apply(move);
+                    return true;
+                }
+            }
+
+            index = 0;
+            gardenPlan.Clear();
+            if (count < 2) return false;
+            gardenSettlement ??= new CastleRoundGardenSettlement(preset);
+            if (!gardenSettlement.Plan(simulation, legal, gardenPlan, cancellation, deadline, prioritizeParallelIncome))
+                return false;
+            simulation.Apply(gardenPlan[index++]);
+            return true;
         }
     }
 }

@@ -46,6 +46,7 @@ static class Checks
         CheckEconomyOutlook();
         CheckChainPayment();
         CheckPaidGardenRepeatEvaluation();
+        CheckRoundGardenCourtiers();
         CheckHeronFeature();
         CheckRequiredDeployments();
         CheckRewardPruning();
@@ -2181,6 +2182,173 @@ static class Checks
                 IronPriority(Position(State.RoundCount,6,1,false))) < 1e-9 &&
             Replay(final,false,false,false) == 2,"The final round credited a repeat that cannot occur.");
         Console.WriteLine("PASS paid garden evaluation: resource allocation, same-round costs, usable repeat, matching dice and final-round cutoff.");
+    }
+
+    static void CheckRoundGardenCourtiers()
+    {
+        const int defender = 0, opponent = 1;
+        var preset = Program.Current("weak-2p");
+        var state = Rules.NewGame(2, 75).State;
+        state.phase = Phase.Playing;
+        state.round = 2;
+        state.turn = 5;
+        state.order = new[] {opponent, defender};
+        state.active = defender;
+        state.gardens = new[] {3, 7, 1, 6, 4, 8};
+        state.rooms = new[] {102, 107, 115, 202, 205};
+        state.well = new[] {2, 4};
+        state.upcomingDice.RemoveRange(0, State.DicePerRound(2));
+        state.players[defender].actionCard = 301;
+        state.players[defender].resources[(int)Resource.Point] = 25;
+        var threat = state.players[opponent];
+        threat.actionCard = 303;
+        threat.gardeners = new[] {0, 2, -1, -1, -1};
+        threat.warriors = new[] {2, 2, 2, -1, -1};
+        threat.resources[(int)Resource.Coin] = 11;
+        threat.resources[(int)Resource.Pearl] = 4;
+        Rules.ReconstructPublicCardPools(state);
+
+        // Playing either singleton die at the well has the same immediate
+        // result. Only black removes the trigger of the castle-tile garden.
+        var remaining = state.bridge.GroupBy(die => die.color).Select(color => color.First()).ToArray();
+        var occupied = state.bridge.Except(remaining).ToArray();
+        state.bridge.RemoveAll(die => occupied.Contains(die));
+        for (int i = 0; i < occupied.Length; i++) state.spaces[i].dice.Add(occupied[i]);
+        foreach (var die in remaining) die.value = 3;
+        Rules.Validate(state);
+
+        var before = Encode(state);
+        var both = AtGardenQueue(2);
+        int beforeGardens = Margin(both);
+        Require(beforeGardens < 0 && both.State.tasks[0].children.Select(effect => effect.arg).SequenceEqual(new[] {0, 2}),
+            "Leaving both trigger colors did not let the losing opponent resolve two paid gardens.");
+        Apply(both, "pay-effect:0", "audience", "climb:0:1", "light:2");
+        Refill(both);
+        Apply(both, "round-garden:2", "tile:3:0", "audience", "climb:1:3", "light:0");
+        Refill(both);
+        Apply(both, "confirm");
+        int afterGardens = Margin(both);
+        Require(IsRoundRoll(both) && CourtierCount(both) == 2 && afterGardens > 0 &&
+            both.State.players[opponent].Get(Resource.Coin) == 0 &&
+            both.State.players[opponent].Get(Resource.Pearl) == 0,
+            "Two funded garden chains must place and promote two courtiers, reversing the margin before dice.");
+        both.ResolveChance(new Random(914));
+        Require(both.State.round == 3 && Margin(both) == afterGardens,
+            "Round dice changed the points already scored by the courtiers.");
+
+        var denied = AtGardenQueue(1);
+        Require(Margin(denied) == beforeGardens &&
+            denied.State.tasks[0].children.Single().arg == 0,
+            "Taking the last matching die did not deny exactly one garden.");
+        Apply(denied, "pay-effect:0", "audience", "climb:0:1", "light:2");
+        Refill(denied);
+        Apply(denied, "confirm");
+        Require(IsRoundRoll(denied) && CourtierCount(denied) == 1 && Margin(denied) < afterGardens,
+            "Removing the black trigger must prevent the second new courtier from scoring before dice.");
+
+        var shortCoins = AtGardenQueue(2);
+        shortCoins.State.players[opponent].resources[(int)Resource.Coin] = 10;
+        Apply(shortCoins, "pay-effect:0", "audience", "climb:0:1", "light:2");
+        Refill(shortCoins);
+        Apply(shortCoins, "round-garden:2", "tile:3:0");
+        var legal = new List<Choice>();
+        shortCoins.FillAnalysisChoices(legal);
+        Require(legal.All(choice => choice.id != "audience"),
+            "The second courtier reused coin that was spent by the first garden.");
+
+        var planner = new CastleRoundGardenSettlement(preset);
+        var plannedBoth = SettleWithAi(2, 11);
+        var plannedDenied = SettleWithAi(1, 11);
+        var plannedShort = SettleWithAi(2, 10);
+        Require(CourtierCount(plannedBoth) == 2 && Margin(plannedBoth) >= afterGardens &&
+            CourtierCount(plannedDenied) == 1 && Margin(plannedDenied) < Margin(plannedBoth) &&
+            CourtierCount(plannedShort) == 1,
+            "The settlement planner failed to find the funded pair or exceeded its remaining coins or garden triggers.");
+        var searchPosition = state.Copy();
+        searchPosition.players[defender].resources[(int)Resource.Point] += 5;
+        CastleAnalysisTree.CheckRoundGardenPlacement(searchPosition, preset,
+            $"place:{remaining[1].id}:7", $"place:{remaining[2].id}:7");
+        Require(Encode(state) == before, "A garden replay altered the original placement position.");
+        Console.WriteLine($"PASS round garden courtiers: paid chain moves opponent margin {beforeGardens:+#;-#;0} to {afterGardens:+#;-#;0} before dice, single trigger denied gives {Margin(denied):+#;-#;0}.");
+
+        CastleSimulation AtGardenQueue(int placedColor)
+        {
+            var simulation = new CastleSimulation(2, preset, simplifyActions: true, useSeatPolicy: false,
+                combineCardRewards: true);
+            simulation.State.CopyFrom(state, includeHidden: false);
+            simulation.ForgetHiddenOrder();
+            Apply(simulation, $"place:{remaining[placedColor].id}:7", "confirm");
+            Require(simulation.State.phase == Phase.RoundEnd && simulation.State.active == opponent,
+                "The defender's last placement did not enter the opponent's garden queue.");
+            return simulation;
+        }
+
+        CastleSimulation SettleWithAi(int placedColor, int coins)
+        {
+            var simulation = AtGardenQueue(placedColor);
+            simulation.State.players[opponent].resources[(int)Resource.Coin] = coins;
+            var choices = new List<Choice>();
+            var plan = new List<CastleMove>();
+            for (int step = 0; step < 24 && !IsRoundRoll(simulation); step++)
+            {
+                if (simulation.IsChance)
+                {
+                    Refill(simulation);
+                    continue;
+                }
+                simulation.FillAnalysisChoices(choices, prioritizeParallelIncome: true);
+                if (choices.Count == 1)
+                {
+                    simulation.Apply(new CastleMove(choices[0]));
+                    continue;
+                }
+                string previous = Encode(simulation.State);
+                var legalMoves = choices.Select(choice => new CastleMove(choice)).ToArray();
+                if (planner.Plan(simulation, legalMoves, plan, default, long.MaxValue))
+                {
+                    Require(Encode(simulation.State) == previous, "The settlement planner changed its source position.");
+                    Apply(simulation, plan.Select(move => move.Id).ToArray());
+                    continue;
+                }
+                Require(simulation.State.tasks.Count == 0 && choices.Any(choice => choice.id == "confirm"),
+                    "The settlement planner missed an available garden decision.");
+                Apply(simulation, "confirm");
+            }
+            Require(IsRoundRoll(simulation), "The planned gardener chain did not stop before the public dice.");
+            return simulation;
+        }
+
+        static void Apply(CastleSimulation simulation, params string[] moves)
+        {
+            var choices = new List<Choice>();
+            foreach (string move in moves)
+            {
+                simulation.FillAnalysisChoices(choices);
+                Require(choices.Any(choice => choice.id == move),
+                    $"The round-garden fixture could not play {move} from {string.Join(", ", choices.Select(choice => choice.id))}.");
+                simulation.Apply(new CastleMove(move));
+            }
+        }
+
+        static void Refill(CastleSimulation simulation)
+        {
+            Require(simulation.IsChance && !IsRoundRoll(simulation), "The promoted courtier did not schedule a refill.");
+            simulation.ResolveChance(new Random(177));
+        }
+
+        static int CourtierCount(CastleSimulation simulation) =>
+            simulation.State.players[opponent].courtiers.Count(room => room >= 0);
+
+        static bool IsRoundRoll(CastleSimulation simulation) => simulation.IsChance && simulation.State.tasks.Count == 0;
+
+        static int Margin(CastleSimulation simulation)
+        {
+            var score = new Score();
+            simulation.Score(opponent, score);
+            int opponentScore = score.total;
+            simulation.Score(defender, score);
+            return opponentScore - score.total;
+        }
     }
 
     static void CheckHeronFeature()

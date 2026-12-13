@@ -67,6 +67,18 @@ namespace WhiteCastle
                 node ??= FindNode(depth);
                 Prepare(node);
                 if (node.Edges.Count == 0) break;
+                if (node.Reply.Next == null && node.Edges.Count > 1 && Stopwatch.GetTimestamp() < deadline &&
+                    CastleRoundGardenSettlement.Applies(simulation.State))
+                {
+                    gardenSettlement ??= new CastleRoundGardenSettlement(preset);
+                    var legal = node.Edges.Where(edge => !edge.Closed).Select(edge => edge.Move).ToArray();
+                    if (gardenSettlement.Plan(simulation, legal, gardenPlan, cancellation, deadline, prioritizeParallelIncome))
+                    {
+                        foreach (var move in gardenPlan)
+                            if (!Append(move)) break;
+                        return (int)root.Samples;
+                    }
+                }
                 if (plan.Count > 0 && node.ResourceOrGarden && node.Edges.Count > 1 &&
                     node.Edges.Count(edge => edge.Visits > 0) < 2) break;
                 var edge = node.Reply.Next ?? HighestPriority(node);

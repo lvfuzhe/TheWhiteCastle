@@ -11,12 +11,15 @@ namespace WhiteCastle.Web
         bool LeadsToRoundRoll = false);
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
-        ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false, double? UnexpandedRollWeight = null);
+        ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false, double? UnexpandedRollWeight = null,
+        double? EffectiveSamples = null);
     sealed record ExactEndgame(double WinRate, string Action);
+    sealed record GardenSettlement(int Round, bool Complete, bool FromRoot, int BeforeMargin, int Own, int Opponent,
+        int OwnCourtiers, int OpponentCourtiers);
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
-        int? RoundRollOutcomes);
+        int? RoundRollOutcomes, GardenSettlement Settlement);
 }
 
 namespace WhiteCastle
@@ -26,6 +29,7 @@ namespace WhiteCastle
     internal sealed partial class CastleAnalysisTree
     {
         const int RoundRollPreviewLimit = 50;
+        CastleSimulation settlementReplay;
 
         public CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
             bool prepareRoot = true, bool prioritizeParallelIncome = true)
@@ -105,7 +109,59 @@ namespace WhiteCastle
                         bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper,
                         edge.Target?.RoundRoll == true)).ToArray(),
                 ViewStats(node.Estimate, "node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
-                options == null ? null : DescribeReply(node, options), exact, node.RoundRoll, roundRollOutcomes);
+                options == null ? null : DescribeReply(node, options), exact, node.RoundRoll, roundRollOutcomes,
+                DescribeGardenSettlement(node, trail));
+        }
+
+        GardenSettlement DescribeGardenSettlement(Node node, List<Step> trail)
+        {
+            var board = simulation.State;
+            if (board.phase != Phase.RoundEnd) return null;
+            int round = board.round;
+            bool fromRoot = rootState.State.phase == Phase.RoundEnd && rootState.State.round == round;
+            var start = fromRoot ? rootState : ReplayGardenSettlementStart(round, trail);
+            if (start == null) return null;
+
+            start.Score(ownSeat, score);
+            int beforeOwn = score.total;
+            start.Score(1 - ownSeat, score);
+            int beforeMargin = beforeOwn - score.total;
+            simulation.Score(ownSeat, score);
+            int own = score.total;
+            simulation.Score(1 - ownSeat, score);
+            return new GardenSettlement(round, node.RoundRoll, fromRoot, beforeMargin, own, score.total,
+                CountAdvancedCourtiers(start.State.players[ownSeat], board.players[ownSeat]),
+                CountAdvancedCourtiers(start.State.players[1 - ownSeat], board.players[1 - ownSeat]));
+        }
+
+        CastleSimulation ReplayGardenSettlementStart(int round, List<Step> trail)
+        {
+            settlementReplay ??= new CastleSimulation(2, preset, simplifyActions: true, combineCardRewards: true,
+                useSeatPolicy: false);
+            settlementReplay.CopyFrom(rootState);
+            bool AtStart() => settlementReplay.State.phase == Phase.RoundEnd && settlementReplay.State.round == round;
+            // Compacted edges can include both the last turn's confirmation and the first garden activation.
+            foreach (var step in trail)
+            {
+                if (step.Node.Kind == "chance") settlementReplay.ResolveChance(new Random(step.Edge.ChanceSeed));
+                else settlementReplay.Apply(step.Edge.Move);
+                if (AtStart()) return settlementReplay;
+                if (step.Edge.ForcedMoves == null) continue;
+                foreach (var move in step.Edge.ForcedMoves)
+                {
+                    settlementReplay.Apply(move);
+                    if (AtStart()) return settlementReplay;
+                }
+            }
+            return null;
+        }
+
+        static int CountAdvancedCourtiers(Player before, Player after)
+        {
+            int count = 0;
+            for (int piece = 0; piece < before.courtiers.Length; piece++)
+                if (after.courtiers[piece] > before.courtiers[piece]) count++;
+            return count;
         }
 
         static TerminalResult Result(Edge edge) => edge.Target == null
@@ -167,8 +223,11 @@ namespace WhiteCastle
         {
             if (action?.Closed == true) return null;
             if (node == null || action?.Visits == 0) return new(null, null, true, [], [], null, false);
-            var estimate = node.Reply;
+            var estimate = parent?.Kind == "decision" && action != null ? DecisionReply(parent, action) : node.Reply;
             long coverage = action == null ? estimate.Coverage : Coverage(action);
+            double samples = action == null ? estimate.Samples : Math.Min(action.Visits, estimate.Samples);
+            bool exactTerminal = estimate.Coverage == long.MaxValue;
+            bool rollWeighted = node.RoundRoll || estimate.UnexpandedRollWeight.HasValue;
             // Send a suffix so the browser can join it to the visible path, including at shared nodes.
             var path = new List<int>();
             var moves = new List<string>();
@@ -217,9 +276,12 @@ namespace WhiteCastle
             bool showEstimate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal" ||
                 estimate.UnexpandedRollWeight.HasValue || parent?.RoundRoll == true;
             double? winRate = showEstimate ? estimate.WinRate : null;
-            bool pending = winRate == null || coverage < options.MinimumSamples;
+            bool pending = winRate == null || !exactTerminal &&
+                (samples < Math.Max(options.MinimumSamples, MinimumReliableReplySamples) ||
+                    !rollWeighted && coverage < options.MinimumSamples);
             return new(winRate, showEstimate ? estimate.Margin : null, pending, path.ToArray(), moves.ToArray(),
-                opponentMove, sampledOutcome, coverageAtReply, stopsAtRoundRoll, estimate.UnexpandedRollWeight);
+                opponentMove, sampledOutcome, coverageAtReply, stopsAtRoundRoll, estimate.UnexpandedRollWeight,
+                showEstimate && !exactTerminal ? samples : null);
         }
 
         static TerminalResult ViewStats(Stats stats, string id, long samples)

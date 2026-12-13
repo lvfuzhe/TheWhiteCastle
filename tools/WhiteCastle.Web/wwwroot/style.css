@@ -227,6 +227,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .search-archive-controls [data-tone="error"] { color: #ffc3ad; }
 .tree-navigation { padding: 6px 17px; border-top: 1px solid #4c5147; color: #d5d2c1; font-size: .78rem; }
 .tree-navigation p { margin: 4px 0 0; }
+#tree-settlement { color: #f7f2e6; font-variant-numeric: tabular-nums; }
 .tree-path, .branch-buttons { display: flex; align-items: center; gap: 5px; }
 .tree-path { flex-wrap: wrap; }
 .tree-path > button { flex-shrink: 0; }

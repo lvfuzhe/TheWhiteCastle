@@ -16,6 +16,9 @@ namespace WhiteCastle
         CastleSimulation placementProbe;
         State placementAlternative;
         readonly List<Choice> placementChoices = new();
+        CastleRoundGardenSettlement gardenSettlement;
+        readonly List<CastleMove> gardenPlan = new();
+        readonly CastleMove[] placementGardenMoves = new CastleMove[512];
 
         Node SampleSettlement(Node start, Phase phase, Node node, TreeOptions options, List<Step> trail,
             CancellationToken cancellation, long deadline, bool compareTurn = false)
@@ -73,6 +76,7 @@ namespace WhiteCastle
             int index = 0;
             foreach (var item in completed.OrderByDescending(item => item.Value))
                 ordered[completed[index++].Index] = item.Edge;
+            PrioritizeGardenDenial(ordered);
             SetSettlementOrder(ordered);
         }
 
@@ -137,8 +141,52 @@ namespace WhiteCastle
                 }
                 placementProbe.Apply(best);
                 if (!best.Is("confirm")) continue;
+                if (placementProbe.State.phase == Phase.RoundEnd && !TrySettleGardenQueues(deadline, cancellation))
+                    return false;
                 value = placementProbe.EstimatedScore(seat) - placementProbe.EstimatedScore(1 - seat);
                 return true;
+            }
+            return false;
+        }
+
+        bool TrySettleGardenQueues(long deadline, CancellationToken cancellation)
+        {
+            for (int step = 0; step < PlacementProbeActions; step++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (Stopwatch.GetTimestamp() >= deadline) return false;
+                if (placementProbe.IsChance)
+                {
+                    if (placementProbe.State.tasks.Count == 0) return true;
+                    placementProbe.ResolveChance(new Random(ChanceSeed(placementProbe.State, PlacementProbeSeed)));
+                    continue;
+                }
+
+                placementProbe.FillAnalysisChoices(placementChoices, prioritizeParallelIncome);
+                if (placementChoices.Count == 0) return false;
+                int count = placementChoices.Count;
+                for (int i = 0; i < count; i++) placementGardenMoves[i] = new CastleMove(placementChoices[i]);
+                if (count > 1 && CastleRoundGardenSettlement.Applies(placementProbe.State))
+                {
+                    gardenSettlement ??= new CastleRoundGardenSettlement(preset);
+                    if (gardenSettlement.Plan(placementProbe, placementGardenMoves.AsSpan(0, count), gardenPlan,
+                        cancellation, deadline, prioritizeParallelIncome))
+                    {
+                        foreach (var move in gardenPlan) placementProbe.Apply(move);
+                        continue;
+                    }
+                }
+                var best = placementGardenMoves[0];
+                double value = count > 1 ? placementProbe.MoveValue(best) : 0;
+                for (int index = 1; index < count; index++)
+                {
+                    var move = placementGardenMoves[index];
+                    double other = placementProbe.MoveValue(move);
+                    if (other <= value) continue;
+                    best = move;
+                    value = other;
+                }
+                placementProbe.Apply(best);
             }
             return false;
         }
@@ -161,7 +209,16 @@ namespace WhiteCastle
 
         void PrioritizeSettlementAlternative(Node node)
         {
-            if (!UsesSettlementOrder(node) || node.Edges.Count < 3 || CastleDuelTurn.AtPlacement(simulation.State)) return;
+            if (!UsesSettlementOrder(node) || node.Edges.Count < 3) return;
+            if (CastleDuelTurn.AtPlacement(simulation.State))
+            {
+                if (simulation.State.round < State.RoundCount && simulation.State.turn >= 4)
+                {
+                    var placements = node.Edges.OrderByDescending(edge => edge.Priority).ToArray();
+                    if (PrioritizeGardenDenial(placements)) SetSettlementOrder(placements);
+                }
+                return;
+            }
             Edge best = null, alternative = null;
             foreach (var edge in node.Edges)
                 if (!edge.Closed && (best == null || edge.Priority > best.Priority)) best = edge;
@@ -175,6 +232,26 @@ namespace WhiteCastle
             ordered.Remove(alternative);
             ordered.Insert(ordered.IndexOf(best) + 1, alternative);
             SetSettlementOrder(ordered);
+        }
+
+        bool PrioritizeGardenDenial(Edge[] ordered)
+        {
+            // The first visits compare a placement of the last matching die
+            // with a placement that leaves the paid garden available.
+            int first = Array.FindIndex(ordered, edge => !edge.Closed && edge.Move.Is("place"));
+            if (first < 0) return false;
+            bool denies = CastleRoundGardenSettlement.DenialColor(simulation.State, ordered[first].Move) >= 0;
+            for (int index = first + 1; index < ordered.Length; index++)
+            {
+                var alternative = ordered[index];
+                if (alternative.Closed || !alternative.Move.Is("place")) continue;
+                bool alternativeDenies = CastleRoundGardenSettlement.DenialColor(simulation.State, alternative.Move) >= 0;
+                if (denies == alternativeDenies) continue;
+                Array.Copy(ordered, first + 1, ordered, first + 2, index - first - 1);
+                ordered[first + 1] = alternative;
+                return true;
+            }
+            return false;
         }
 
         static void SetSettlementOrder(IReadOnlyList<Edge> ordered)

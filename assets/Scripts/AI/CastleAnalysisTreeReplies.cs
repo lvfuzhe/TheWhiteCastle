@@ -59,7 +59,7 @@ namespace WhiteCastle
                 if (edge.Closed) continue;
                 coverage = Math.Min(coverage, Coverage(edge));
                 if (edge.Visits == 0) continue;
-                var candidate = edge.Target.Reply;
+                var candidate = DecisionReply(node, edge);
                 if (candidate.WinRate is not double rate) continue;
                 if (chosen != null)
                 {
@@ -71,9 +71,44 @@ namespace WhiteCastle
                 best = candidate;
             }
 
-            return chosen == null ? FromSamples(node, 0) :
-                new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
-                    !maximize || best.HasReply || chosen.ForcedOpponent, best.UnexpandedRollWeight);
+            if (chosen == null) return FromSamples(node, 0);
+
+            return new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
+                !maximize || best.HasReply || chosen.ForcedOpponent, best.UnexpandedRollWeight);
+        }
+
+        static ReplyEstimate DecisionReply(Node node, Edge edge)
+        {
+            var target = edge.Target;
+            var reply = target.Reply;
+            if (target.Kind == "terminal" || reply.Coverage == long.MaxValue ||
+                reply.WinRate is not double rate || reply.Margin is not double margin)
+                return reply;
+
+            // Sparse opponent lines use this action's own rollout evidence. At
+            // chance nodes the conditional decisions are already blended before
+            // their natural-roll average, which also remains the action value.
+            double support = Math.Min(edge.Visits, reply.Samples);
+            if (target.Kind == "decision" && reply.Next != null && support < MinimumReliableReplySamples)
+            {
+                double weight = support / MinimumReliableReplySamples;
+                double meanRate = target.Estimate.Wins / target.Estimate.Weight;
+                double meanMargin = target.Estimate.Margin;
+                rate = meanRate + weight * (rate - meanRate);
+                margin = meanMargin + weight * (margin - meanMargin);
+            }
+
+            double samples = Math.Min(edge.Visits, target.Estimate.EffectiveSamples);
+            if (samples < MinimumReliableReplySamples && node.Estimate.Weight > 0)
+            {
+                double weight = samples / MinimumReliableReplySamples;
+                double meanRate = node.Estimate.Wins / node.Estimate.Weight;
+                double meanMargin = node.Estimate.Margin;
+                rate = meanRate + weight * (rate - meanRate);
+                margin = meanMargin + weight * (margin - meanMargin);
+            }
+            return new(rate, margin,
+                reply.Coverage, reply.Samples, reply.Next, reply.HasReply, reply.UnexpandedRollWeight);
         }
 
         static int CompareReplyMargins(ReplyEstimate candidate, ReplyEstimate incumbent, bool maximize)
@@ -131,16 +166,11 @@ namespace WhiteCastle
                     includesRoundRoll ? unexpandedRolls / draws : null);
         }
 
-        double ReplyUtility(int seat, Edge edge, int minimumSamples)
+        double ReplyUtility(Node node, Edge edge)
         {
-            double mean = edge.Target.Estimate.Mean(seat);
-            var reply = edge.Target.Reply;
-            if (reply.WinRate is not double winRate) return mean;
-            double replyUtility = seat == ownSeat ? 2 * winRate - 1 : 1 - 2 * winRate;
-            // A low-sample continuation can look extreme after taking max/min.
-            double weight = edge.Target.Kind == "terminal" ? 1 :
-                Math.Min(1, Math.Min(edge.Visits, reply.Samples) / Math.Max(minimumSamples, MinimumReliableReplySamples));
-            return mean + weight * (replyUtility - mean);
+            var reply = DecisionReply(node, edge);
+            if (reply.WinRate is not double winRate) return edge.Target.Estimate.Mean(node.Seat);
+            return node.Seat == ownSeat ? 2 * winRate - 1 : 1 - 2 * winRate;
         }
 
         bool PrunesReplies(Node node) =>
