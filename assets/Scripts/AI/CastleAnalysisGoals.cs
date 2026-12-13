@@ -13,12 +13,13 @@ namespace WhiteCastle
         readonly CastleSimulation probe;
 
         internal CastleAnalysisGoals(DuelGoal ownGoal, DuelGoal opponentGoal, AiPreset preset, bool simplifyActions,
-            bool combineCardRewards = false)
+            bool combineCardRewards = false, bool simplifyCourtierActions = false)
         {
             this.ownGoal = ownGoal;
             this.opponentGoal = opponentGoal;
             if (ownGoal == DuelGoal.LowerRivalScore || opponentGoal == DuelGoal.LowerRivalScore)
-                probe = new CastleSimulation(2,preset,simplifyActions,combineCardRewards:combineCardRewards);
+                probe = new CastleSimulation(2,preset,simplifyActions,combineCardRewards:combineCardRewards,
+                    simplifyCourtierActions:simplifyCourtierActions);
         }
 
         internal void Capture(CastleSimulation root)

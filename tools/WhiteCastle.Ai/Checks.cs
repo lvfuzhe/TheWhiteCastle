@@ -30,6 +30,7 @@ static class Checks
         CheckTurnPlans();
         CheckActionMaskAndTrades();
         CheckAnalysisActions();
+        CheckAnalysisCourtierActions();
         CheckAnalysisStrategies();
         CheckGameActions();
         CheckGameDuelAnalysis();
@@ -385,6 +386,112 @@ static class Checks
         var final = search.RolloutWeakDuel(new CastleMove("resources:0:0:1"), 42, CancellationToken.None);
         Require(final.Own >= 0 && final.Opponent >= 0, "Grouped rewards must work in terminal simulations.");
         Console.WriteLine("PASS analysis actions: single-resource or exact-coin overflow exchanges, exact payment exchanges and equivalent resource allocations.");
+    }
+
+    static void CheckAnalysisCourtierActions()
+    {
+        var game = Rules.NewGame(2, 42);
+        while (game.State.phase == Phase.Draft)
+            game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+        game.Apply(game.Choices().First(choice => choice.id.StartsWith("place:") && choice.target == 7).id);
+        var state = game.State;
+        state.tasks.Clear();
+        state.tasks.Add(Catalog.Do("courtier"));
+        int existingRoom = Array.IndexOf(state.rooms, 107);
+        if (existingRoom >= 0) state.rooms[existingRoom] = state.rooms[0];
+        state.rooms[0] = 107;
+        Rules.ReconstructPublicCardPools(state);
+
+        var player = game.Current;
+        Array.Clear(player.resources);
+        player.resources[(int)Resource.Coin] = 2;
+        player.resources[(int)Resource.Pearl] = 7;
+        player.courtiers[0] = 1;
+        state.players[1 - state.active].courtiers[0] = 0;
+        var emptyGate = AnalysisRules();
+        Require(emptyGate.Choices().Any(choice => choice.id == "audience") &&
+            emptyGate.Choices().Any(choice => choice.id == "skip") &&
+            emptyGate.Choices().Any(choice => choice.id == "climb:0:4"),
+            "With an empty gate, the audience, skip and existing courtier promotions must coexist.");
+        emptyGate.Apply("audience");
+        Require(emptyGate.Choices().Select(choice => choice.id).ToHashSet().SetEquals(new[] {
+                "climb:1:1", "climb:1:2", "climb:1:3", "skip" }),
+            "A newly recruited courtier must only have first-floor promotions in the simplified menu.");
+        var ordinary = new Rules(state);
+        ordinary.Apply("audience");
+        Require(ordinary.Choices().Any(choice => choice.id == "climb:1:4") &&
+            ordinary.Choices().Any(choice => choice.id == "climb:0:4"),
+            "The default rules must still allow two-floor and existing-piece promotions after an audience.");
+
+        player.courtiers[0] = 0;
+        player.resources[(int)Resource.Coin] = 1;
+        player.resources[(int)Resource.Pearl] = 1;
+        player.resources[(int)Resource.Seal] = 3;
+        var occupiedGate = AnalysisRules();
+        var rootChoices = occupiedGate.Choices();
+        Require(rootChoices.All(choice => choice.id != "audience") &&
+            rootChoices.Single(choice => choice.id == "climb:0:1").exchange.Pearl == 1,
+            "A gate courtier must be available for promotion with exact funding before the audience.");
+        var afterLight = BeforeRefill(occupiedGate);
+        var choices = occupiedGate.Choices();
+        Require(choices.Select(choice => choice.id).ToHashSet().SetEquals(new[] { "audience", "skip" }) &&
+            choices.Single(choice => choice.id == "audience").exchange.Coins == 1,
+            "An optional audience must keep its exact coin exchange and precede the refill.");
+        occupiedGate.ApplySimulation("audience", stopAtChance: true);
+        Require(occupiedGate.PendingChance && occupiedGate.Current.courtiers[1] == 0 &&
+            occupiedGate.Current.Get(Resource.Seal) == 0 && occupiedGate.State.rooms[0] == 0,
+            "The audience must be resolved and paid before the unknown card is revealed.");
+        occupiedGate.ResolvePublicRefill(0);
+        Require(occupiedGate.State.rooms[0] == afterLight[0] &&
+            occupiedGate.State.stewardDeck.SequenceEqual(afterLight.Skip(1)) &&
+            occupiedGate.Choices().Single().id == "confirm",
+            "The audience and refill must each finish once.");
+
+        var skipAudience = AnalysisRules();
+        BeforeRefill(skipAudience);
+        skipAudience.ApplySimulation("skip", stopAtChance: true);
+        Require(skipAudience.PendingChance && skipAudience.Current.courtiers[1] == -1 &&
+            skipAudience.Current.Get(Resource.Seal) == 1,
+            "Skipping the audience must keep the unspent seal and still reveal the room card.");
+
+        var skipPromotion = AnalysisRules();
+        skipPromotion.Apply("skip:climb");
+        Require(skipPromotion.Choices().Select(choice => choice.id).ToHashSet().SetEquals(new[] { "audience", "skip" }),
+            "Skipping a promotion must allow recruiting alone or giving up the entire action.");
+        skipPromotion.Apply("audience");
+        Require(skipPromotion.Current.courtiers.Take(2).SequenceEqual(new[] { 0, 0 }) &&
+            skipPromotion.State.rooms[0] == 107 && skipPromotion.Choices().Single().id == "confirm",
+            "Recruiting without promotion must leave the existing courtier and room card in place.");
+
+        var ordinaryOrder = new Rules(state, resume: false, simplifyActions: true, combineCardRewards: true);
+        Require(ordinaryOrder.Choices().Any(choice => choice.id == "audience"),
+            "Existing rule modes must keep the audience in the original combined menu.");
+        ordinaryOrder.ApplySimulation("climb:0:1", stopAtChance: true);
+        ordinaryOrder.ApplySimulation("light:2", stopAtChance: true);
+        Require(ordinaryOrder.PendingChance, "The default action order must still reveal a promoted room first.");
+        ordinaryOrder.ResolvePublicRefill(0);
+        Require(ordinaryOrder.Choices().Any(choice => choice.id == "audience"),
+            "The original rules must still let the audience follow a refill.");
+
+        player.resources[(int)Resource.Seal] = 1;
+        Require(AnalysisRules().Choices().Any(choice => choice.id == "audience"),
+            "An occupied gate must still allow an audience when no promotion can be paid for.");
+        Console.WriteLine("PASS analysis courtier actions: empty gate, first-floor recruitment, audience before refill, exact exchanges and original rules.");
+
+        Rules AnalysisRules() => new Rules(state, resume: false, simplifyActions: true, combineCardRewards: true,
+            simplifyCourtierActions: true);
+
+        static int[] BeforeRefill(Rules rules)
+        {
+            var deck = rules.State.stewardDeck.ToArray();
+            rules.ApplySimulation("climb:0:1", stopAtChance: true);
+            Require(rules.Choices().Any(choice => choice.id == "light:2"),
+                "The acquired room card must keep its light action.");
+            rules.ApplySimulation("light:2", stopAtChance: true);
+            Require(!rules.PendingChance && rules.State.rooms[0] == 0 && rules.State.stewardDeck.SequenceEqual(deck),
+                "The refill must remain unknown while the audience is pending.");
+            return deck;
+        }
     }
 
     static void CheckAnalysisStrategies()

@@ -657,10 +657,11 @@ namespace WhiteCastle
         internal void NormalizePendingCardRewards() => rules.NormalizePendingCardRewards();
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
-            CastleAnalysisGoals analysisGoals = null, bool combineCardRewards = false)
+            CastleAnalysisGoals analysisGoals = null, bool combineCardRewards = false,
+            bool simplifyCourtierActions = false)
         {
             rules = Rules.ForSimulation(count, simplifyActions, useSeatPolicy ? preset.SimplifyForSeat : null,
-                combineCardRewards);
+                combineCardRewards, simplifyCourtierActions);
             this.preset = preset;
             this.analysisGoals = analysisGoals;
             estimates = new CastleHeuristics(rules, preset, count);

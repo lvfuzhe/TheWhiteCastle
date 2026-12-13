@@ -16,7 +16,8 @@ namespace WhiteCastle
             LeaveDiceProbability(CountBridge(garden/2),S.bridge.Count,RoundPicks());
 
         (double Immediate, double Repeat) GardenPath(int garden, int seat, double chance, bool futurePlacement) =>
-            (gardenPathProbe ??= new GardenPathProbe(preset,S.players.Length)).Estimate(S,garden,seat,chance,futurePlacement);
+            (gardenPathProbe ??= new GardenPathProbe(preset,S.players.Length,rules.SimplifiesCourtierActions))
+                .Estimate(S,garden,seat,chance,futurePlacement);
 
         double GardenFundingGain(Player player, int food, int iron, int pearl)
         {
@@ -102,9 +103,10 @@ namespace WhiteCastle
             readonly List<Choice> options = new();
             readonly Score score = new();
 
-            internal GardenPathProbe(AiPreset preset, int players)
+            internal GardenPathProbe(AiPreset preset, int players, bool simplifyCourtierActions)
             {
-                probe = Rules.ForSimulation(players,simplifyActions:true,combineCardRewards:true);
+                probe = Rules.ForSimulation(players,simplifyActions:true,combineCardRewards:true,
+                    simplifyCourtierActions:simplifyCourtierActions);
                 scoring = new CastleHeuristics(probe,preset,players,priceGardenPaths: false);
             }
 

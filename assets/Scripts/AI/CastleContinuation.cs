@@ -29,9 +29,9 @@ namespace WhiteCastle
             }
 
             internal CastleContinuation(AiPreset preset, int count, bool simplifyActions = false,
-                bool combineCardRewards = false)
+                bool combineCardRewards = false, bool simplifyCourtierActions = false)
             {
-                probe = Rules.ForSimulation(count,simplifyActions,preset.SimplifyForSeat,combineCardRewards);
+                probe = Rules.ForSimulation(count,simplifyActions,preset.SimplifyForSeat,combineCardRewards,simplifyCourtierActions);
                 scoring = new CastleHeuristics(probe, preset, count);
                 deploymentChoices = new CastleDeploymentChoices(probe);
             }
@@ -519,6 +519,7 @@ namespace WhiteCastle
             if (rules.State.tasks.Count == 0 ||
                 rules.SimplifyActions && choices.Exists(choice => choice.exchange.Seals > 0)) return;
             var task = rules.State.tasks[0];
+            if (rules.SimplifiesCourtierActions && task.kind == "courtier") return;
             int requiredTrades = 0;
             protectedActions.Clear();
             if (IsDeployment(task) || IsPaidDeployment(task))

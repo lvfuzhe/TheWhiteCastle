@@ -32,11 +32,11 @@ namespace WhiteCastle
         CastleSimulation settlementReplay;
 
         public CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
-            bool prepareRoot = true, bool prioritizeParallelIncome = true)
+            bool prepareRoot = true, bool prioritizeParallelIncome = true, bool simplifyCourtierActions = true)
             : this(state, preset, ownGoal, opponentGoal, (ulong)Random.Shared.NextInt64(),
                 (ulong)Random.Shared.NextInt64(), prepareRoot: prepareRoot,
                 actionLabel: PositionEditor.ActionLabel, chanceLabel: ChanceLabel,
-                prioritizeParallelIncome: prioritizeParallelIncome) { }
+                prioritizeParallelIncome: prioritizeParallelIncome, simplifyCourtierActions: simplifyCourtierActions) { }
 
         static string ChanceLabel(State state, int room) => room < 0
             ? "新一轮骰点 · " + string.Join(" / ", state.bridge.GroupBy(die => die.color)
@@ -137,7 +137,7 @@ namespace WhiteCastle
         CastleSimulation ReplayGardenSettlementStart(int round, List<Step> trail)
         {
             settlementReplay ??= new CastleSimulation(2, preset, simplifyActions: true, combineCardRewards: true,
-                useSeatPolicy: false);
+                useSeatPolicy: false, simplifyCourtierActions: simplifyCourtierActions);
             settlementReplay.CopyFrom(rootState);
             bool AtStart() => settlementReplay.State.phase == Phase.RoundEnd && settlementReplay.State.round == round;
             // Compacted edges can include both the last turn's confirmation and the first garden activation.

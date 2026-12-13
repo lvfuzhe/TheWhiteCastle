@@ -13,21 +13,25 @@ namespace WhiteCastle
         readonly Func<int,bool> simplifyForSeat;
         readonly bool combineCardRewards;
         internal bool CombinesCardRewards => combineCardRewards;
+        internal bool SimplifiesCourtierActions { get; }
         internal bool SimplifyActions => SimplifyAllActions || simplifyForSeat?.Invoke(State.active) == true;
         public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
         public const int LastInfluenceSpace = 20;
         internal const int SealLimit = 5;
+        const int AudienceCompleted = 1, ClimbCompleted = 2, FirstFloorOnly = 4;
         static readonly Resource[] WellTileResources = { Resource.Coin, Resource.Any, Resource.Food, Resource.Pearl, Resource.Iron };
         static readonly int[] DuelExcludedCards = { 101,103,106,108,111,114,201,209,212 };
         List<(int player, Resource resource, int amount)> resourceChanges;
 
         public Rules(State state, bool resume = false) : this(state, resume, simplifyActions:false) { }
 
-        internal Rules(State state, bool resume, bool simplifyActions, bool combineCardRewards = false)
+        internal Rules(State state, bool resume, bool simplifyActions, bool combineCardRewards = false,
+            bool simplifyCourtierActions = false)
         {
             SimplifyAllActions = simplifyActions;
             this.combineCardRewards = combineCardRewards;
+            SimplifiesCourtierActions = simplifyCourtierActions;
             if (state?.version == WhiteCastle.State.LegacyDiceVersion)
             {
                 state = state.Copy();
@@ -44,13 +48,16 @@ namespace WhiteCastle
         }
         // This rules instance belongs to one search or match worker.
         internal static Rules ForSimulation(int count, bool simplifyActions = false, Func<int,bool> simplifyForSeat = null,
-            bool combineCardRewards = false) => new Rules(count, simplifyActions, simplifyForSeat, combineCardRewards);
-        Rules(int count, bool simplifyActions, Func<int,bool> simplifyForSeat, bool combineCardRewards)
+            bool combineCardRewards = false, bool simplifyCourtierActions = false) =>
+            new Rules(count, simplifyActions, simplifyForSeat, combineCardRewards, simplifyCourtierActions);
+        Rules(int count, bool simplifyActions, Func<int,bool> simplifyForSeat, bool combineCardRewards,
+            bool simplifyCourtierActions)
         {
             State = WhiteCastle.State.CreateBuffer(count);
             SimplifyAllActions = simplifyActions;
             this.simplifyForSeat = simplifyForSeat;
             this.combineCardRewards = combineCardRewards;
+            SimplifiesCourtierActions = simplifyCourtierActions;
         }
 
         public static Rules NewGame(int count, int seed, string[] names = null, SeatControl[] controls = null)
@@ -578,14 +585,18 @@ namespace WhiteCastle
                     add("yard:"+task.arg,"训练场收益 · "+Catalog.Describe(Catalog.Yard(s.yards[task.arg])),null,2);
                     return;
                 case "audience": case "climb": case "courtier":
-                    if(task.kind!="climb" && (task.arg&1)==0 && p.courtiers.Contains(-1))
+                    if(task.kind!="climb" && (task.arg&AudienceCompleted)==0 && p.courtiers.Contains(-1))
                         AddPaidChoice(options,"audience","支付 2 钱币 · 家臣进入城门",Resource.Coin,2,target:0);
-                    if(task.kind!="audience" && (task.arg&2)==0)
+                    int audienceChoices = options.Count;
+                    bool firstFloorOnly = SimplifiesCourtierActions && task.kind == "courtier" &&
+                        (task.arg & FirstFloorOnly) != 0;
+                    if(task.kind!="audience" && (task.arg&ClimbCompleted)==0)
                     for(int piece=0;piece<5;piece++)
                     {
                         if(p.courtiers[piece]<0 || p.courtiers[piece]==6) continue;
+                        if(firstFloorOnly && p.courtiers[piece]!=0) continue;
                         int floor=Floor(p.courtiers[piece]);
-                        for(int levels=1;levels<=2;levels++)
+                        for(int levels=1;levels<=(firstFloorOnly?1:2);levels++)
                         {
                             int cost = levels==1 ? 2 : 5;
                             if (floor+levels>3 || !TryPayment(Resource.Pearl,cost,out var exchange)) continue;
@@ -606,6 +617,12 @@ namespace WhiteCastle
                                 }
                             }
                         }
+                    }
+                    if (audienceChoices > 0 && options.Count > audienceChoices && PrefersCourtierClimb(task))
+                    {
+                        options.RemoveAt(0);
+                        add("skip:climb","跳过晋升",null,-1);
+                        return;
                     }
                     break;
                 case "domain": case "tile-color": // The old name for the three-color Personal Domain icon.
@@ -784,6 +801,7 @@ namespace WhiteCastle
             }
             var task=s.tasks[0];s.tasks.RemoveAt(0);
             if(id=="skip" || id=="stop") return;
+            if(id=="skip:climb") { ContinueCourtierAction(task, ClimbCompleted);return; }
             switch(a[0])
             {
                 case "card-row":
@@ -847,13 +865,16 @@ namespace WhiteCastle
                     Push(Catalog.Yard(s.yards[tile]));
                     break;
                 case "audience":
+                    bool firstFloorOnly = SimplifiesCourtierActions && task.kind == "courtier" && task.arg == 0 &&
+                        !p.courtiers.Contains(0);
                     PayResource(Resource.Coin,2);p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
-                    ContinueCourtierAction(task, 1);
+                    ContinueCourtierAction(task, AudienceCompleted, firstFloorOnly);
                     break;
                 case "climb":
+                    bool audienceBeforeRefill = PrefersCourtierClimb(task);
                     int piece=int.Parse(a[1]),room=int.Parse(a[2]);int levels=Floor(room)-Floor(p.courtiers[piece]);
                     PayResource(Resource.Pearl,levels==1?2:5);p.courtiers[piece]=room;
-                    ContinueCourtierAction(task, 2);
+                    if (!audienceBeforeRefill || room == 6) ContinueCourtierAction(task, ClimbCompleted);
                     if(room==6)
                     {
                         s.daimyoArrivals.Add(s.active * 5 + piece);
@@ -863,14 +884,16 @@ namespace WhiteCastle
                     else
                     {
                         var deck=room<=3?s.stewardDeck:s.diplomatDeck;
-                        if(deck.Count==0) Push(new Effect("light",1,s.rooms[room-1]));
-                        else
+                        int lightCard=s.rooms[room-1];
+                        if(deck.Count>0)
                         {
                             var old=Catalog.Cards[p.actionCard];p.lantern.Add(old.back.Copy());p.lanternCards.Add(old.id);
-                            p.actionCard=s.rooms[room-1];s.rooms[room-1]=0;
+                            p.actionCard=lightCard;s.rooms[room-1]=0;
                             Push(new Effect("refill-room",1,room-1));
-                            Push(Catalog.Do("light"));
+                            lightCard=0;
                         }
+                        if (audienceBeforeRefill) ContinueCourtierAction(task, ClimbCompleted);
+                        Push(new Effect("light",1,lightCard));
                     }
                     break;
                 case "domain":
@@ -898,11 +921,15 @@ namespace WhiteCastle
                 default: throw new InvalidOperationException(id);
             }
         }
-        void ContinueCourtierAction(Effect task, int completedStep)
+        bool PrefersCourtierClimb(Effect task) => SimplifiesCourtierActions && task.kind == "courtier" && task.arg == 0 &&
+            Current.courtiers.Contains(0);
+
+        void ContinueCourtierAction(Effect task, int completedStep, bool firstFloorOnly = false)
         {
-            int completed = task.arg | completedStep;
-            if (task.kind == "courtier" && completed != 3)
-                Push(new Effect("courtier", 1, completed));
+            const int allSteps = AudienceCompleted | ClimbCompleted;
+            int completed = (task.arg | completedStep) & allSteps;
+            if (task.kind == "courtier" && completed != allSteps)
+                Push(new Effect("courtier", 1, completed | (firstFloorOnly ? FirstFloorOnly : 0)));
         }
         void ClaimFavor(int slot, int piece)
         {

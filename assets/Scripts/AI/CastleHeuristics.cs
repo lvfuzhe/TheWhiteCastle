@@ -283,7 +283,8 @@ namespace WhiteCastle
 
         internal double ContinuationAdjustment(CastleMove move, bool thorough = true)
         {
-            continuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyAllActions);
+            continuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyAllActions,
+                simplifyCourtierActions: rules.SimplifiesCourtierActions);
             var weights = preset.ForRound(S.round);
             return continuation.Adjustment(this, move, weights, thorough);
         }
@@ -317,7 +318,7 @@ namespace WhiteCastle
             bool resource = move.Is("resource") || move.Is("resources");
             if (!resource && !move.Is("domain") && !move.Is("tile") && !move.Is("effect-tile")) return 0;
             analysisContinuation ??= new CastleContinuation(preset, S.players.Length, rules.SimplifyAllActions,
-                rules.CombinesCardRewards);
+                rules.CombinesCardRewards, rules.SimplifiesCourtierActions);
             return analysisContinuation.AnalysisAdjustment(this, move, preset.ForRound(S.round), resource);
         }
 

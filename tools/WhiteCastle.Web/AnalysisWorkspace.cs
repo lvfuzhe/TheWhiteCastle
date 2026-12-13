@@ -163,7 +163,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 var settings = ValidateSettings(saved.Settings);
                 var ownGoal = ParseGoal(settings.OwnStrategy);
                 var opponentGoal = ParseGoal(settings.OpponentStrategy);
-                var restored = PositionEditor.Open(saved.State);
+                var restored = PositionEditor.Open(saved.State, saved.Checkpoint.SimplifyCourtierActions);
                 var restoredTree = CastleAnalysisTree.Restore(restored.State, preset, ownGoal, opponentGoal, saved.Checkpoint);
                 var view = restoredTree.View(saved.Path, options: settings.Options);
                 var position = PositionEditor.View(restored, revision + 1, saved.BridgeBeforePlacement);
@@ -206,7 +206,8 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         var opponentGoal = ParseGoal(opponent);
         if (tree == null || treeRevision != revision || treeOwn != ownGoal || treeOpponent != opponentGoal)
         {
-            tree = new CastleAnalysisTree(rules.State, preset, ownGoal, opponentGoal);
+            tree = new CastleAnalysisTree(rules.State, preset, ownGoal, opponentGoal,
+                simplifyCourtierActions: rules.SimplifiesCourtierActions);
             treeRevision = revision;
             treeOwn = ownGoal;
             treeOpponent = opponentGoal;

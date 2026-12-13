@@ -11,7 +11,7 @@ namespace WhiteCastle
         const double RoundingAllowance = 1e-12;
         readonly AiPreset preset;
         readonly bool combineCardRewards;
-        readonly bool prioritizeParallelIncome;
+        readonly bool prioritizeParallelIncome, simplifyCourtierActions;
         readonly CastlePositionKeys keys = new CastlePositionKeys();
         readonly (CastlePosition Key, Entry Entry)[] cache = new (CastlePosition, Entry)[CacheCapacity];
         readonly List<Level> levels = new();
@@ -46,20 +46,22 @@ namespace WhiteCastle
             internal readonly List<(Choice Choice, double Rank)> Ranked = new();
             internal readonly CastleHeuristics Heuristics;
 
-            internal Level(AiPreset preset, bool combineCardRewards)
+            internal Level(AiPreset preset, bool combineCardRewards, bool simplifyCourtierActions)
             {
-                Rules = combineCardRewards ? Rules.ForSimulation(2,simplifyActions:true,combineCardRewards:true) :
+                Rules = combineCardRewards ? Rules.ForSimulation(2,simplifyActions:true,combineCardRewards:true,
+                    simplifyCourtierActions:simplifyCourtierActions) :
                     Rules.ForSimulation(2,simplifyForSeat:preset.SimplifyForSeat);
                 Heuristics = new CastleHeuristics(Rules,preset,2);
             }
         }
 
         internal CastlePublicEndgame(AiPreset preset, bool combineCardRewards = false,
-            bool prioritizeParallelIncome = false)
+            bool prioritizeParallelIncome = false, bool simplifyCourtierActions = false)
         {
             this.preset = preset;
             this.combineCardRewards = combineCardRewards;
             this.prioritizeParallelIncome = prioritizeParallelIncome;
+            this.simplifyCourtierActions = simplifyCourtierActions;
         }
         internal int Nodes { get; private set; }
 
@@ -143,7 +145,7 @@ namespace WhiteCastle
 
         Level At(int index)
         {
-            if (index == levels.Count) levels.Add(new Level(preset,combineCardRewards));
+            if (index == levels.Count) levels.Add(new Level(preset,combineCardRewards,simplifyCourtierActions));
             return levels[index];
         }
 

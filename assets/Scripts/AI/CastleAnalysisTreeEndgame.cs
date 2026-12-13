@@ -46,7 +46,7 @@ namespace WhiteCastle
             long stop = start + available;
             cancellation.ThrowIfCancellationRequested();
             exactEndgame ??= new CastlePublicEndgame(preset,combineCardRewards:true,
-                prioritizeParallelIncome:prioritizeParallelIncome);
+                prioritizeParallelIncome:prioritizeParallelIncome,simplifyCourtierActions:simplifyCourtierActions);
             endgameMoves.Clear();
             double winRate;
             if (node.Kind == "chance")

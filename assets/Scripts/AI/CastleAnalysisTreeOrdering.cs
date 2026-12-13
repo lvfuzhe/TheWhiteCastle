@@ -83,7 +83,7 @@ namespace WhiteCastle
         bool TryRankPlacement(CastleMove placement, long deadline, CancellationToken cancellation, out double value)
         {
             placementProbe ??= new CastleSimulation(2, preset, simplifyActions: true, useSeatPolicy: false,
-                combineCardRewards: true);
+                combineCardRewards: true, simplifyCourtierActions: simplifyCourtierActions);
             placementProbe.CopyFrom(simulation);
             int seat = placementProbe.PlayerToMove;
             CastleMove alternative = default;
@@ -168,7 +168,7 @@ namespace WhiteCastle
                 for (int i = 0; i < count; i++) placementGardenMoves[i] = new CastleMove(placementChoices[i]);
                 if (count > 1 && CastleRoundGardenSettlement.Applies(placementProbe.State))
                 {
-                    gardenSettlement ??= new CastleRoundGardenSettlement(preset);
+                    gardenSettlement ??= new CastleRoundGardenSettlement(preset, simplifyCourtierActions);
                     if (gardenSettlement.Plan(placementProbe, placementGardenMoves.AsSpan(0, count), gardenPlan,
                         cancellation, deadline, prioritizeParallelIncome))
                     {

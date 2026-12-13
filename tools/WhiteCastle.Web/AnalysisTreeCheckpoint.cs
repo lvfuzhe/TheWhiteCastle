@@ -7,7 +7,8 @@ using Web;
 internal sealed partial class CastleAnalysisTree
 {
     internal sealed record Checkpoint(ulong RandomState, ulong TrialSalt, NodeCheckpoint[] Nodes,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrioritizeParallelIncome = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrioritizeParallelIncome = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SimplifyCourtierActions = false);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
     internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
         double Priority, int ChanceSeed, bool Closed = false,
@@ -21,7 +22,7 @@ internal sealed partial class CastleAnalysisTree
                 node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
                     edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed,
                     edge.ForcedMoves?.Length ?? 0)).ToArray());
-        return new Checkpoint(randomState, trialSalt, nodes, prioritizeParallelIncome);
+        return new Checkpoint(randomState, trialSalt, nodes, prioritizeParallelIncome, simplifyCourtierActions);
     }
 
     internal static CastleAnalysisTree Restore(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
@@ -30,7 +31,8 @@ internal sealed partial class CastleAnalysisTree
         if (checkpoint?.Nodes is not { Length: > 0 })
             throw new InvalidDataException("Missing search tree.");
         var tree = new CastleAnalysisTree(state, preset, ownGoal, opponentGoal, prepareRoot: false,
-            prioritizeParallelIncome: checkpoint.PrioritizeParallelIncome)
+            prioritizeParallelIncome: checkpoint.PrioritizeParallelIncome,
+            simplifyCourtierActions: checkpoint.SimplifyCourtierActions)
         {
             randomState = checkpoint.RandomState,
             trialSalt = checkpoint.TrialSalt
