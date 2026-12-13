@@ -11,7 +11,7 @@ namespace WhiteCastle.Web
         bool LeadsToRoundRoll = false);
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
-        ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false);
+        ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false, double? UnexpandedRollWeight = null);
     sealed record ExactEndgame(double WinRate, string Action);
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
@@ -213,11 +213,12 @@ namespace WhiteCastle
                 node = next.Target;
             }
 
-            bool showEstimate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal";
+            bool showEstimate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal" ||
+                estimate.UnexpandedRollWeight.HasValue || parent?.RoundRoll == true;
             double? winRate = showEstimate ? estimate.WinRate : null;
             bool pending = winRate == null || coverage < options.MinimumSamples;
             return new(winRate, showEstimate ? estimate.Margin : null, pending, path.ToArray(), moves.ToArray(),
-                opponentMove, sampledOutcome, coverageAtReply, stopsAtRoundRoll);
+                opponentMove, sampledOutcome, coverageAtReply, stopsAtRoundRoll, estimate.UnexpandedRollWeight);
         }
 
         static TerminalResult ViewStats(Stats stats, string id, long samples)

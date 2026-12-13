@@ -362,17 +362,19 @@ function renderActions(previousSelections = []) {
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
     terminal.children[3].title = '根据当前各分支的访问次数加权，包含探索和早期模拟样本';
     terminal.lastChild.title = '根据搜索样本估算，供比较用';
+    const scope = element('span');
     const value = element('strong');
     const margin = element('strong');
+    const marginLabel = element('span');
     const status = element('span', 'reply-status');
     const coverage = element('span', 'reply-coverage');
     const pathButton = element('button', 'button execute reply-path');
     const panel = element('div', 'action-reply',
-      element('p', '', '最佳应手下的估计胜率 ', value, status, coverage,
-        element('span', 'reply-margin', '估计分差 ', margin)), pathButton);
+      element('p', '', scope, value, status, coverage,
+        element('span', 'reply-margin', marginLabel, margin)), pathButton);
     panel.hidden = true;
     pathButton.type = 'button';
-    const reply = { panel, value, margin, status, coverage, pathButton };
+    const reply = { panel, scope, value, marginLabel, margin, status, coverage, pathButton };
     pathButton.addEventListener('click', () => {
       if (!currentTree.roundRoll && reply.path?.length) inspectTree(null, [...currentTree.path, ...reply.path]);
     });
@@ -424,13 +426,15 @@ function showTree(next) {
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
     + (next.result.own === null ? '' : ' · 己方 ' + next.result.own.toFixed(1) + ' / 对手 ' + next.result.opponent.toFixed(1))
     + (next.pathClosed ? ' · 路径经过已关闭分支' : '');
+  const rollWeighted = next.roundRoll || isRollWeighted(next.reply);
   byId('tree-reply').hidden = !next.reply;
+  byId('tree-reply-label').textContent = rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
   byId('tree-reply-seat').textContent = seatNames[next.ownSeat] ?? '';
   byId('tree-reply-value').textContent = formatReplyWinRate(next.exact?.winRate ?? next.reply?.winRate);
   byId('tree-reply-status').textContent = next.exact ? '精确求解' : next.reply?.pending ? '待验证' : '';
   byId('tree-reply-coverage').textContent = next.exact
-    ? next.exact.action ?? '' : formatReplyCoverage(next.reply?.coverage);
-  byId('tree-reply-margin-label').textContent = next.exact ? '模拟应手分差 ' : '估计分差 ';
+    ? next.exact.action ?? '' : formatReplyCoverage(next.reply);
+  byId('tree-reply-margin-label').textContent = rollWeighted ? '掷骰前加权分差 ' : next.exact ? '模拟应手分差 ' : '估计分差 ';
   byId('tree-reply-margin').textContent = formatMargin(next.reply?.margin);
   byId('visit-label').textContent = next.roundRollOutcomes > next.actions.length
     ? '显示抽样最多的 ' + formatter.format(next.actions.length) + ' 种骰点，共 ' + formatter.format(next.roundRollOutcomes) + ' 种'
@@ -478,20 +482,33 @@ function formatMargin(margin) {
   return margin == null ? '—' : (margin >= 0 ? '+' : '') + margin.toFixed(1);
 }
 
-function formatReplyCoverage(coverage) {
-  if (!coverage) return '';
-  return (coverage.conditional ? '随机路径示例 · ' : '') +
+function formatReplyCoverage(reply) {
+  const details = [];
+  const coverage = reply?.coverage;
+  if (coverage) details.push((coverage.conditional ? '随机路径示例 · ' : '') +
     formatter.format(coverage.covered) + '/' + formatter.format(coverage.total) +
-    ' 个应手达到 ' + formatter.format(coverage.target) + ' 次';
+    ' 个应手达到 ' + formatter.format(coverage.target) + ' 次');
+  if (reply?.unexpandedRollWeight > 0)
+    details.push('未展开骰点占估值权重 ' + (reply.unexpandedRollWeight * 100).toFixed(1) + '%');
+  return details.join(' · ');
+}
+
+function isRollWeighted(reply) {
+  return reply?.unexpandedRollWeight != null || reply?.stopsAtRoundRoll ||
+    (reply?.stopsAtRoundRoll === undefined && reply?.moves.some(move => move.startsWith(roundRollLabel)));
 }
 
 function showReply(row, reply) {
   row.panel.hidden = !reply;
   if (!reply) return;
+  const rollWeighted = !currentTree.roundRoll && isRollWeighted(reply);
+  const scope = currentTree.roundRoll ? '该骰点下的估计胜率' : rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
+  row.scope.textContent = scope + '（' + seatNames[currentTree.ownSeat] + '） ';
+  row.marginLabel.textContent = rollWeighted ? '掷骰前加权分差 ' : '估计分差 ';
   row.value.textContent = formatReplyWinRate(reply.winRate);
   row.margin.textContent = formatMargin(reply.margin);
   row.status.textContent = reply.pending ? '待验证' : '';
-  row.coverage.textContent = formatReplyCoverage(reply.coverage);
+  row.coverage.textContent = formatReplyCoverage(reply);
   const rollIndex = reply.stopsAtRoundRoll === undefined ? reply.moves.findIndex(move => move.startsWith(roundRollLabel)) : -1;
   const moves = rollIndex < 0 ? reply.moves : reply.moves.slice(0, rollIndex);
   row.path = rollIndex < 0 ? reply.path : reply.path.slice(0, rollIndex);

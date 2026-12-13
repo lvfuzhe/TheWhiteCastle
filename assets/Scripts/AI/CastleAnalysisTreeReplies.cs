@@ -17,9 +17,10 @@ namespace WhiteCastle
             public readonly double Samples;
             public readonly Edge Next;
             public readonly bool HasReply;
+            public readonly double? UnexpandedRollWeight;
 
             public ReplyEstimate(double? winRate, double? margin, long coverage, double samples,
-                Edge next = null, bool hasReply = false)
+                Edge next = null, bool hasReply = false, double? unexpandedRollWeight = null)
             {
                 WinRate = winRate;
                 Margin = margin;
@@ -27,6 +28,7 @@ namespace WhiteCastle
                 Samples = samples;
                 Next = next;
                 HasReply = hasReply;
+                UnexpandedRollWeight = unexpandedRollWeight;
             }
         }
 
@@ -71,7 +73,7 @@ namespace WhiteCastle
 
             return chosen == null ? FromSamples(node, 0) :
                 new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
-                    !maximize || best.HasReply || chosen.ForcedOpponent);
+                    !maximize || best.HasReply || chosen.ForcedOpponent, best.UnexpandedRollWeight);
         }
 
         static int CompareReplyMargins(ReplyEstimate candidate, ReplyEstimate incumbent, bool maximize)
@@ -82,10 +84,11 @@ namespace WhiteCastle
 
         static ReplyEstimate AverageOutcomes(Node node)
         {
-            double wins = 0, margin = 0, squaredWeights = 0;
+            double wins = 0, margin = 0, squaredWeights = 0, unexpandedRolls = 0;
             long draws = 0, coverage = long.MaxValue;
             Edge representative = null;
             bool hasReply = false;
+            bool includesRoundRoll = node.RoundRoll;
             foreach (var edge in node.Edges)
             {
                 if (edge.NaturalVisits == 0) continue;
@@ -99,6 +102,17 @@ namespace WhiteCastle
                 wins += rate * edge.NaturalVisits;
                 margin += scoreMargin * edge.NaturalVisits;
                 draws += edge.NaturalVisits;
+                if (node.RoundRoll)
+                {
+                    // This outcome has only rollout scores until an action is explored.
+                    if (outcome.Next == null && edge.Target.Kind != "terminal")
+                        unexpandedRolls += edge.NaturalVisits;
+                }
+                else if (outcome.UnexpandedRollWeight is double weight)
+                {
+                    includesRoundRoll = true;
+                    unexpandedRolls += weight * edge.NaturalVisits;
+                }
                 squaredWeights += edge.NaturalVisits * (double)edge.NaturalVisits /
                     Math.Min(edge.NaturalVisits, outcome.Samples);
                 coverage = Math.Min(coverage, outcome.Coverage);
@@ -113,7 +127,8 @@ namespace WhiteCastle
 
             return draws == 0 ? FromSamples(node, 0) :
                 new(wins / draws, margin / draws, Math.Min(coverage, draws),
-                    draws * (double)draws / squaredWeights, representative, hasReply);
+                    draws * (double)draws / squaredWeights, representative, hasReply,
+                    includesRoundRoll ? unexpandedRolls / draws : null);
         }
 
         double ReplyUtility(int seat, Edge edge, int minimumSamples)
