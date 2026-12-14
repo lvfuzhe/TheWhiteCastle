@@ -18,8 +18,11 @@ public sealed class MultiTouchManager : BaseInput
     {
         Input.multiTouchEnabled = true;
         Input.simulateMouseWithTouches = false;
-        var module = system.GetComponent<StandaloneInputModule>();
-        if (!module) module = system.gameObject.AddComponent<StandaloneInputModule>();
+        if (!system.TryGetComponent<TabletopInputModule>(out var module))
+        {
+            if (system.TryGetComponent<StandaloneInputModule>(out var previous)) previous.enabled = false;
+            module = system.gameObject.AddComponent<TabletopInputModule>();
+        }
         if (!system.TryGetComponent<MultiTouchManager>(out var input))
             input = system.gameObject.AddComponent<MultiTouchManager>();
         module.inputOverride = input;

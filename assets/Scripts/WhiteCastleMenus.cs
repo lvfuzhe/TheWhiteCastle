@@ -1622,43 +1622,120 @@ namespace WhiteCastle
         }
         private static void ValidateLongPressTolerance()
         {
+            // Route presses and moves through the real input module and a draggable board.
+            // Advancing only the hold timer would miss UGUI's independent drag threshold.
+            var system = EventSystem.current;
+            var module = system.GetComponent<StandaloneInputModule>();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var press = typeof(StandaloneInputModule).GetMethod("ProcessTouchPress", flags);
+            var drag = module.GetType().GetMethod("ProcessDrag", flags);
+            var advance = typeof(TabletopLongPress).GetMethod("Advance", flags);
             var root = new GameObject("HoldTest", typeof(RectTransform), typeof(Canvas));
             try
             {
                 var canvas = root.GetComponent<Canvas>();
-                var hold = root.AddComponent<TabletopLongPress>();
+                var table = new GameObject("Table", typeof(RectTransform)).GetComponent<RectTransform>();
+                table.SetParent(root.transform, false);
+                table.sizeDelta = new Vector2(2000f, 1200f);
+                var board = new GameObject("Board", typeof(RectTransform)).AddComponent<TabletopBoardGesture>();
+                var rect = (RectTransform)board.transform;
+                rect.SetParent(table, false);
+                rect.sizeDelta = new Vector2(400f, 300f);
+                board.Configure();
+                var card = new GameObject("HoldTarget", typeof(RectTransform));
+                card.transform.SetParent(rect, false);
+                var hold = card.AddComponent<TabletopLongPress>();
+                card.AddComponent<TabletopBoardGesture>().ConfigureRelay(board);
                 int shown = 0, released = 0;
                 hold.IsAvailable = true;
                 hold.Configure(() => shown++, () => released++);
-                var advance = typeof(TabletopLongPress).GetMethod("Advance",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+                PointerEventData Down(GameObject target, int id = 70)
+                {
+                    var p = new PointerEventData(system) { pointerId = id, position = new Vector2(500, 500),
+                        pointerCurrentRaycast = new RaycastResult { gameObject = target } };
+                    press.Invoke(module, new object[] { p, true, false });
+                    return p;
+                }
+                void Up(PointerEventData p) => press.Invoke(module, new object[] { p, false, true });
+                void Move(PointerEventData p, Vector2 delta)
+                {
+                    p.position += delta;
+                    p.delta = delta;
+                    drag.Invoke(module, new object[] { p });
+                }
                 void Wait(float seconds) => advance.Invoke(hold, new object[] { seconds });
+                var normalThreshold = system.pixelDragThreshold;
                 foreach (var scale in new[] { 1f, 0.5f })
                 {
                     canvas.scaleFactor = scale;
-                    var point = new PointerEventData(EventSystem.current) { pointerId = 70, eligibleForClick = true };
-                    var second = new PointerEventData(EventSystem.current) { pointerId = 71, eligibleForClick = true };
                     var limit = 12f * scale;
                     var before = shown;
-                    hold.OnPointerDown(point);
-                    point.position += Vector2.right * limit;
+                    board.ResetLayout();
+                    var point = Down(card);
+                    Move(point, Vector2.right * limit);
+                    if (point.dragging || rect.anchoredPosition != Vector2.zero)
+                        throw new Exception($"UGUI moved the board at the inclusive hold limit of {limit} px.");
                     Wait(0.54f);
                     if (shown != before) throw new Exception("Short touch opened card details.");
                     Wait(0.55f);
-                    if (shown != before + 1 || point.eligibleForClick) throw new Exception("Long-press tolerance or duration changed.");
-                    hold.OnPointerUp(point);
+                    if (shown != before + 1 || point.eligibleForClick) throw new Exception("Long-press duration or click consumption changed.");
+                    Move(point, Vector2.left);
+                    Wait(0.60f);
+                    if (point.dragging || released != before || shown != before + 1)
+                        throw new Exception("Minor movement closed or reopened card details.");
+                    Up(point);
                     if (released != shown) throw new Exception("Long-press release failed.");
-                    point.eligibleForClick = true;
-                    hold.OnPointerDown(point);
-                    point.position += Vector2.right * (limit + 1f);
+
+                    point = Down(card);
+                    Move(point, Vector2.right * (limit + 1f));
+                    if (!point.dragging || point.eligibleForClick || rect.anchoredPosition.x <= 0f)
+                        throw new Exception($"Crossing the hold limit at {limit + 1f} px did not start a board drag.");
+                    Move(point, Vector2.left * (limit + 1f));
                     Wait(0.55f);
-                    hold.OnPointerDown(point); hold.OnBeginDrag(point); Wait(0.55f);
-                    hold.OnPointerDown(point); hold.OnPointerDown(second); Wait(0.55f);
-                    hold.OnPointerDown(point); hold.OnPointerExit(point); Wait(0.55f);
-                    hold.OnPointerDown(point); hold.SendMessage("OnApplicationFocus", false); Wait(0.55f);
-                    if (shown != before + 1) throw new Exception("Canceled hold still opened card details.");
+                    Up(point);
+
+                    point = Down(card);
+                    Move(point, Vector2.one * (limit * 0.8f));
+                    if (!point.dragging) throw new Exception("Diagonal movement did not use radial tolerance.");
+                    Wait(0.55f);
+                    Up(point);
+                    point = Down(card);
+                    var second = Down(board.gameObject, 71);
+                    Wait(0.55f);
+                    if (point.eligibleForClick || point.useDragThreshold || second.useDragThreshold)
+                        throw new Exception("Second contact did not take over the board gesture.");
+                    Up(second);
+                    Up(point);
+
+                    point = Down(card);
+                    hold.OnPointerExit(point);
+                    Wait(0.55f);
+                    Up(point);
+                    point = Down(card);
+                    hold.SendMessage("OnApplicationFocus", false);
+                    Wait(0.55f);
+                    Up(point);
+                    if (shown != before + 1 || released != shown) throw new Exception("A cancelled hold still opened card details.");
+
+                    point = Down(card);
+                    Wait(0.55f);
+                    Move(point, Vector2.right * (limit + 1f));
+                    if (!point.dragging || shown != before + 2 || released != shown)
+                        throw new Exception("Dragging did not dismiss the open details.");
+                    Up(point);
+
+                    hold.IsAvailable = false;
+                    point = Down(card);
+                    Move(point, Vector2.right * (normalThreshold - 1));
+                    if (point.dragging) throw new Exception("An inactive detail target dragged too early.");
+                    Move(point, Vector2.right);
+                    if (!point.dragging || system.pixelDragThreshold != normalThreshold)
+                        throw new Exception("Non-inspectable controls lost their usual drag threshold.");
+                    Up(point);
+                    hold.IsAvailable = true;
                 }
-                Debug.Log("Long press passed at 4K and half scale: 0.55s, 12 units, drag, exit, extra finger and focus.");
+                Debug.Log("Long press passed through UGUI at 4K and half scale: 0.55s, 12 units, drag, exit, extra finger and focus.");
             }
             finally { UnityEngine.Object.Destroy(root); }
         }
