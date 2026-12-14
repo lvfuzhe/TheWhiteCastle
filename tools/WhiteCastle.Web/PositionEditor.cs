@@ -33,9 +33,11 @@ static class PositionEditor
         return Open(rules.State);
     }
 
-    internal static Rules Open(State state, bool simplifyCourtierActions = true) =>
+    internal static Rules Open(State state, bool simplifyCourtierActions = true,
+        bool collapseEquivalentCourtierChoices = true) =>
         new Rules(state, resume:false, simplifyActions:true, combineCardRewards:true,
-            simplifyCourtierActions:simplifyCourtierActions);
+            simplifyCourtierActions:simplifyCourtierActions,
+            collapseEquivalentCourtierChoices:collapseEquivalentCourtierChoices);
 
     public static PositionView View(Rules rules, int revision, int[] bridgeBeforePlacement)
     {
@@ -171,7 +173,7 @@ static class PositionEditor
         KeepDeckOrder(state.stewardDeck, stewardOrder);
         KeepDeckOrder(state.diplomatDeck, diplomatOrder);
         state.last = "";
-        return Open(state, rules.SimplifiesCourtierActions);
+        return Open(state, rules.SimplifiesCourtierActions, rules.CollapsesEquivalentCourtierChoices);
     }
 
     static void ApplyDice(State state, BoardEdit board)

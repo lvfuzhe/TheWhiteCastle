@@ -28,7 +28,8 @@ namespace WhiteCastle
     {
         readonly CastleSimulation rootState, simulation;
         readonly AiPreset preset;
-        readonly bool prioritizeParallelIncome, simplifyCourtierActions, collapseEquivalentCardChoices;
+        readonly bool prioritizeParallelIncome, simplifyCourtierActions, collapseEquivalentCardChoices,
+            collapseEquivalentCourtierChoices;
         readonly Func<State, Choice, string> actionLabel;
         readonly Func<State, int, string> chanceLabel;
         readonly CastlePositionKeys positionKeys = new();
@@ -182,12 +183,13 @@ namespace WhiteCastle
             ulong seed, ulong salt, bool prepareRoot = true,
             Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null,
             bool prioritizeParallelIncome = true, bool simplifyCourtierActions = false,
-            bool collapseEquivalentCardChoices = false)
+            bool collapseEquivalentCardChoices = false, bool collapseEquivalentCourtierChoices = true)
         {
             this.preset = preset;
             this.prioritizeParallelIncome = prioritizeParallelIncome;
             this.simplifyCourtierActions = simplifyCourtierActions;
             this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
+            this.collapseEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
             this.actionLabel = actionLabel;
             this.chanceLabel = chanceLabel;
             randomState = seed;
@@ -196,16 +198,19 @@ namespace WhiteCastle
             this.opponentGoal = opponentGoal;
             var goals = ownGoal == DuelGoal.Normal && opponentGoal == DuelGoal.Normal
                 ? null : new CastleAnalysisGoals(ownGoal, opponentGoal, preset, simplifyActions: true,
-                    combineCardRewards: true, simplifyCourtierActions: simplifyCourtierActions);
+                    combineCardRewards: true, simplifyCourtierActions: simplifyCourtierActions,
+                    collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices);
             rootState = new CastleSimulation(2, preset, simplifyActions: true, combineCardRewards: true,
-                useSeatPolicy: false, simplifyCourtierActions: simplifyCourtierActions);
+                useSeatPolicy: false, simplifyCourtierActions: simplifyCourtierActions,
+                collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices);
             rootState.State.CopyFrom(state, includeHidden: false);
             rootState.ForgetHiddenOrder();
             rootState.NormalizePendingCardRewards();
             goals?.Capture(rootState);
             simulation = new CastleSimulation(2, preset, simplifyActions: true, analysisGoals: goals,
                 combineCardRewards: true, useSeatPolicy: false, simplifyCourtierActions: simplifyCourtierActions,
-                collapseEquivalentCardChoices: collapseEquivalentCardChoices);
+                collapseEquivalentCardChoices: collapseEquivalentCardChoices,
+                collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices);
             simulation.CopyFrom(rootState);
             ownSeat = simulation.PlayerToMove;
             root = FindNode(0);
@@ -772,7 +777,8 @@ namespace WhiteCastle
             index = 0;
             gardenPlan.Clear();
             if (count < 2) return false;
-            gardenSettlement ??= new CastleRoundGardenSettlement(preset, simplifyCourtierActions, collapseEquivalentCardChoices);
+            gardenSettlement ??= new CastleRoundGardenSettlement(preset, simplifyCourtierActions,
+                collapseEquivalentCardChoices, collapseEquivalentCourtierChoices);
             if (!gardenSettlement.Plan(simulation, legal, gardenPlan, cancellation, deadline, prioritizeParallelIncome))
                 return false;
             simulation.Apply(gardenPlan[index++]);

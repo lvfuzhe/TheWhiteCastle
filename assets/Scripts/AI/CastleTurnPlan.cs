@@ -26,7 +26,7 @@ namespace WhiteCastle
         {
             if (plan.Count == 0 && !combineCardRewards) return;
             simple ??= Rules.ForSimulation(root.players.Length,simplifyActions:true,combineCardRewards:combineCardRewards);
-            live ??= Rules.ForSimulation(root.players.Length);
+            live ??= Rules.ForSimulation(root.players.Length,collapseEquivalentCourtierChoices:false);
             simple.State.CopyFrom(root);
             simple.NormalizePendingCardRewards();
             live.State.CopyFrom(root);

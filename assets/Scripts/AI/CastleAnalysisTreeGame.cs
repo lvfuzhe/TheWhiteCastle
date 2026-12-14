@@ -70,7 +70,8 @@ namespace WhiteCastle
                 if (node.Reply.Next == null && node.Edges.Count > 1 && Stopwatch.GetTimestamp() < deadline &&
                     CastleRoundGardenSettlement.Applies(simulation.State))
                 {
-                    gardenSettlement ??= new CastleRoundGardenSettlement(preset, simplifyCourtierActions);
+                    gardenSettlement ??= new CastleRoundGardenSettlement(preset, simplifyCourtierActions,
+                        collapseEquivalentCardChoices, collapseEquivalentCourtierChoices);
                     var legal = node.Edges.Where(edge => !edge.Closed).Select(edge => edge.Move).ToArray();
                     if (gardenSettlement.Plan(simulation, legal, gardenPlan, cancellation, deadline, prioritizeParallelIncome))
                     {

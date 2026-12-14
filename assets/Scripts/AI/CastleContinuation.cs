@@ -29,9 +29,11 @@ namespace WhiteCastle
             }
 
             internal CastleContinuation(AiPreset preset, int count, bool simplifyActions = false,
-                bool combineCardRewards = false, bool simplifyCourtierActions = false)
+                bool combineCardRewards = false, bool simplifyCourtierActions = false,
+                bool collapseEquivalentCourtierChoices = true)
             {
-                probe = Rules.ForSimulation(count,simplifyActions,preset.SimplifyForSeat,combineCardRewards,simplifyCourtierActions);
+                probe = Rules.ForSimulation(count,simplifyActions,preset.SimplifyForSeat,combineCardRewards,
+                    simplifyCourtierActions,collapseEquivalentCourtierChoices);
                 scoring = new CastleHeuristics(probe, preset, count);
                 deploymentChoices = new CastleDeploymentChoices(probe);
             }

@@ -9,7 +9,8 @@ internal sealed partial class CastleAnalysisTree
     internal sealed record Checkpoint(ulong RandomState, ulong TrialSalt, NodeCheckpoint[] Nodes,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrioritizeParallelIncome = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SimplifyCourtierActions = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCardChoices = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCardChoices = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCourtierChoices = false);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
     internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
         double Priority, int ChanceSeed, bool Closed = false,
@@ -24,7 +25,7 @@ internal sealed partial class CastleAnalysisTree
                     edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed,
                     edge.ForcedMoves?.Length ?? 0)).ToArray());
         return new Checkpoint(randomState, trialSalt, nodes, prioritizeParallelIncome, simplifyCourtierActions,
-            collapseEquivalentCardChoices);
+            collapseEquivalentCardChoices, collapseEquivalentCourtierChoices);
     }
 
     internal static CastleAnalysisTree Restore(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
@@ -37,7 +38,8 @@ internal sealed partial class CastleAnalysisTree
             actionLabel: PositionEditor.ActionLabel, chanceLabel: ChanceLabel,
             prioritizeParallelIncome: checkpoint.PrioritizeParallelIncome,
             simplifyCourtierActions: checkpoint.SimplifyCourtierActions,
-            collapseEquivalentCardChoices: checkpoint.CollapseEquivalentCardChoices);
+            collapseEquivalentCardChoices: checkpoint.CollapseEquivalentCardChoices,
+            collapseEquivalentCourtierChoices: checkpoint.CollapseEquivalentCourtierChoices);
         var nodes = new Node[checkpoint.Nodes.Length];
         var links = new HashSet<int>();
         var buffers = new List<State>();

@@ -12,6 +12,7 @@ namespace WhiteCastle
         readonly AiPreset preset;
         readonly bool combineCardRewards;
         readonly bool prioritizeParallelIncome, simplifyCourtierActions, collapseEquivalentCardChoices;
+        readonly bool collapseEquivalentCourtierChoices;
         readonly CastlePositionKeys keys = new CastlePositionKeys();
         readonly (CastlePosition Key, Entry Entry)[] cache = new (CastlePosition, Entry)[CacheCapacity];
         readonly List<Level> levels = new();
@@ -46,24 +47,28 @@ namespace WhiteCastle
             internal readonly List<(Choice Choice, double Rank)> Ranked = new();
             internal readonly CastleHeuristics Heuristics;
 
-            internal Level(AiPreset preset, bool combineCardRewards, bool simplifyCourtierActions)
+            internal Level(AiPreset preset, bool combineCardRewards, bool simplifyCourtierActions,
+                bool collapseEquivalentCourtierChoices)
             {
                 Rules = combineCardRewards ? Rules.ForSimulation(2,simplifyActions:true,combineCardRewards:true,
-                    simplifyCourtierActions:simplifyCourtierActions) :
-                    Rules.ForSimulation(2,simplifyForSeat:preset.SimplifyForSeat);
+                    simplifyCourtierActions:simplifyCourtierActions,
+                    collapseEquivalentCourtierChoices:collapseEquivalentCourtierChoices) :
+                    Rules.ForSimulation(2,simplifyForSeat:preset.SimplifyForSeat,
+                        collapseEquivalentCourtierChoices:collapseEquivalentCourtierChoices);
                 Heuristics = new CastleHeuristics(Rules,preset,2);
             }
         }
 
         internal CastlePublicEndgame(AiPreset preset, bool combineCardRewards = false,
             bool prioritizeParallelIncome = false, bool simplifyCourtierActions = false,
-            bool collapseEquivalentCardChoices = false)
+            bool collapseEquivalentCardChoices = false, bool collapseEquivalentCourtierChoices = true)
         {
             this.preset = preset;
             this.combineCardRewards = combineCardRewards;
             this.prioritizeParallelIncome = prioritizeParallelIncome;
             this.simplifyCourtierActions = simplifyCourtierActions;
             this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
+            this.collapseEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
         }
         internal int Nodes { get; private set; }
 
@@ -147,7 +152,8 @@ namespace WhiteCastle
 
         Level At(int index)
         {
-            if (index == levels.Count) levels.Add(new Level(preset,combineCardRewards,simplifyCourtierActions));
+            if (index == levels.Count)
+                levels.Add(new Level(preset,combineCardRewards,simplifyCourtierActions,collapseEquivalentCourtierChoices));
             return levels[index];
         }
 

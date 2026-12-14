@@ -76,7 +76,7 @@ static class Checks
             int[] openingSchedule=live.State.upcomingDice.ToArray();
             uint openingRandom=live.State.random;
             Require(openingSchedule.Length==dicePerRound*2,"Both future rounds must be fixed at setup.");
-            var replay=Rules.ForSimulation(count);
+            var replay=Rules.ForSimulation(count,collapseEquivalentCourtierChoices:false);
             var sample=new CastleSimulation(count,weak);
             var full=new CastleSimulation(count,strong);
             var moves=new CastleMove[512];
@@ -473,6 +473,57 @@ static class Checks
             skipPromotion.State.rooms[0] == 107 && skipPromotion.Choices().Single().id == "confirm",
             "Recruiting without promotion must leave the existing courtier and room card in place.");
 
+        var promotionState = state.Copy();
+        promotionState.tasks.Clear();
+        promotionState.tasks.Add(Catalog.Do("climb"));
+        var promotionPlayer = promotionState.players[promotionState.active];
+        promotionPlayer.courtiers = new[] { 1, 3, 4, 5, -1 };
+        Array.Clear(promotionPlayer.resources);
+        promotionPlayer.resources[(int)Resource.Pearl] = 7;
+        var ordinaryPromotions = new Rules(promotionState).Choices().Where(choice => choice.id.StartsWith("climb:"))
+            .Select(choice => choice.id).ToHashSet();
+        var compactWeb = new Rules(promotionState, resume:false, simplifyActions:true, combineCardRewards:true,
+            simplifyCourtierActions:true, collapseEquivalentCourtierChoices:true);
+        var compactPromotions = compactWeb.Choices().Where(choice => choice.id.StartsWith("climb:"))
+            .Select(choice => choice.id).ToHashSet();
+        Require(ordinaryPromotions.Contains("climb:1:4") && ordinaryPromotions.Contains("climb:2:6:0") &&
+            ordinaryPromotions.Contains("climb:3:6:0"),
+            "Ordinary game rules must keep each courtier promotion individually selectable.");
+        Require(compactPromotions.Contains("climb:0:4") && compactPromotions.Contains("climb:0:5") &&
+            !compactPromotions.Contains("climb:1:4") && !compactPromotions.Contains("climb:1:5") &&
+            compactPromotions.Contains("climb:2:6:0") && !compactPromotions.Contains("climb:3:6:0") &&
+            compactPromotions.Count == 8 &&
+            compactPromotions.Count(id => id.StartsWith("climb:0:6:")) == 3 &&
+            compactPromotions.Count(id => id.StartsWith("climb:2:6:")) == 3,
+            "Analysis must keep one route per target from each first- or second-floor group and preserve all floor-three favor choices.");
+        Require(compactWeb.Choices().Single(choice => choice.id == "climb:0:4").label.StartsWith("一层家臣 →") &&
+            compactWeb.Choices().Single(choice => choice.id == "climb:2:6:0").label.StartsWith("二层家臣 →"),
+            "Compact promotion labels must name the floor without numbering courtiers.");
+
+        var aiPromotions = new List<Choice>();
+        var aiSimulation = new CastleSimulation(2, Program.Current("weak-2p"), useSeatPolicy:false);
+        aiSimulation.State.CopyFrom(promotionState);
+        aiSimulation.FillAnalysisChoices(aiPromotions);
+        Require(aiPromotions.Where(choice => choice.id.StartsWith("climb:")).Select(choice => choice.id)
+                .ToHashSet().SetEquals(compactPromotions),
+            "The AI action list must use the same compact courtier promotion paths as web analysis.");
+
+        var gateState = promotionState.Copy();
+        gateState.players[gateState.active].courtiers = new[] { 0, 0, 1, 3, 4 };
+        var compactGate = new Rules(gateState, resume:false, simplifyActions:true, combineCardRewards:true,
+            simplifyCourtierActions:true, collapseEquivalentCourtierChoices:true).Choices().Select(choice => choice.id)
+            .ToHashSet();
+        Require(compactGate.Contains("climb:0:1") && compactGate.Contains("climb:1:1") &&
+            compactGate.Contains("climb:0:3") && compactGate.Contains("climb:1:3"),
+            "Courtier paths from the gate must stay individually selectable.");
+
+        var compactReplay = new Rules(promotionState, resume:false, simplifyActions:true, combineCardRewards:true,
+            simplifyCourtierActions:true, collapseEquivalentCourtierChoices:true);
+        var ordinaryReplay = new Rules(promotionState);
+        compactReplay.ApplySimulation("climb:0:4", stopAtChance:true);
+        ordinaryReplay.ApplySimulation("climb:0:4", stopAtChance:true);
+        EqualPosition(compactReplay.State, ordinaryReplay.State);
+
         var ordinaryOrder = new Rules(state, resume: false, simplifyActions: true, combineCardRewards: true);
         Require(ordinaryOrder.Choices().Any(choice => choice.id == "audience"),
             "Existing rule modes must keep the audience in the original combined menu.");
@@ -486,7 +537,7 @@ static class Checks
         player.resources[(int)Resource.Seal] = 1;
         Require(AnalysisRules().Choices().Any(choice => choice.id == "audience"),
             "An occupied gate must still allow an audience when no promotion can be paid for.");
-        Console.WriteLine("PASS analysis courtier actions: empty gate, first-floor recruitment, refill before audience, exact exchanges and original rules.");
+        Console.WriteLine("PASS analysis courtier actions: compact promotions, first-floor recruitment, refill before audience, exact exchanges and original rules.");
 
         Rules AnalysisRules() => new Rules(state, resume: false, simplifyActions: true, combineCardRewards: true,
             simplifyCourtierActions: true);
@@ -3124,7 +3175,7 @@ static class Checks
 
         int BestOutcome(State state, int originalSeat)
         {
-            var position = Rules.ForSimulation(2);
+            var position = Rules.ForSimulation(2,collapseEquivalentCourtierChoices:false);
             position.State.CopyFrom(state);
             if (state.phase==Phase.Finished)
             {
@@ -3136,7 +3187,7 @@ static class Checks
             int bestValue = maximize ? int.MinValue : int.MaxValue;
             foreach (var move in position.Choices())
             {
-                var child = Rules.ForSimulation(2);
+                var child = Rules.ForSimulation(2,collapseEquivalentCourtierChoices:false);
                 child.State.CopyFrom(state);
                 child.ApplySimulation(move.id,stopAtChance:false);
                 int value = BestOutcome(child.State,originalSeat);

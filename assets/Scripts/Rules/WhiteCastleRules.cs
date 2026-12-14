@@ -14,6 +14,7 @@ namespace WhiteCastle
         readonly bool combineCardRewards;
         internal bool CombinesCardRewards => combineCardRewards;
         internal bool SimplifiesCourtierActions { get; }
+        internal bool CollapsesEquivalentCourtierChoices { get; }
         internal bool SimplifyActions => SimplifyAllActions || simplifyForSeat?.Invoke(State.active) == true;
         public bool CanUseDomainBonus(int color) => (State.domainBonusMask & (1 << color)) == 0;
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
@@ -27,11 +28,12 @@ namespace WhiteCastle
         public Rules(State state, bool resume = false) : this(state, resume, simplifyActions:false) { }
 
         internal Rules(State state, bool resume, bool simplifyActions, bool combineCardRewards = false,
-            bool simplifyCourtierActions = false)
+            bool simplifyCourtierActions = false, bool collapseEquivalentCourtierChoices = false)
         {
             SimplifyAllActions = simplifyActions;
             this.combineCardRewards = combineCardRewards;
             SimplifiesCourtierActions = simplifyCourtierActions;
+            CollapsesEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
             if (state?.version == WhiteCastle.State.LegacyDiceVersion)
             {
                 state = state.Copy();
@@ -56,16 +58,19 @@ namespace WhiteCastle
         }
         // This rules instance belongs to one search or match worker.
         internal static Rules ForSimulation(int count, bool simplifyActions = false, Func<int,bool> simplifyForSeat = null,
-            bool combineCardRewards = false, bool simplifyCourtierActions = false) =>
-            new Rules(count, simplifyActions, simplifyForSeat, combineCardRewards, simplifyCourtierActions);
+            bool combineCardRewards = false, bool simplifyCourtierActions = false,
+            bool collapseEquivalentCourtierChoices = true) =>
+            new Rules(count, simplifyActions, simplifyForSeat, combineCardRewards, simplifyCourtierActions,
+                collapseEquivalentCourtierChoices);
         Rules(int count, bool simplifyActions, Func<int,bool> simplifyForSeat, bool combineCardRewards,
-            bool simplifyCourtierActions)
+            bool simplifyCourtierActions, bool collapseEquivalentCourtierChoices)
         {
             State = WhiteCastle.State.CreateBuffer(count);
             SimplifyAllActions = simplifyActions;
             this.simplifyForSeat = simplifyForSeat;
             this.combineCardRewards = combineCardRewards;
             SimplifiesCourtierActions = simplifyCourtierActions;
+            CollapsesEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
         }
 
         public static Rules NewGame(int count, int seed, string[] names = null, SeatControl[] controls = null)
@@ -599,12 +604,21 @@ namespace WhiteCastle
                     int audienceChoices = options.Count;
                     bool firstFloorOnly = SimplifiesCourtierActions && task.kind == "courtier" &&
                         (task.arg & FirstFloorOnly) != 0;
+                    int representedFloors = 0;
                     if(task.kind!="audience" && (task.arg&ClimbCompleted)==0)
                     for(int piece=0;piece<5;piece++)
                     {
                         if(p.courtiers[piece]<0 || p.courtiers[piece]==6) continue;
                         if(firstFloorOnly && p.courtiers[piece]!=0) continue;
                         int floor=Floor(p.courtiers[piece]);
+                        bool collapseFloor = CollapsesEquivalentCourtierChoices && floor is 1 or 2;
+                        if (collapseFloor)
+                        {
+                            // Use the first eligible piece so its move ID also works in the live game.
+                            int floorBit = 1 << floor;
+                            if ((representedFloors & floorBit) != 0) continue;
+                            representedFloors |= floorBit;
+                        }
                         for(int levels=1;levels<=(firstFloorOnly?1:2);levels++)
                         {
                             int cost = levels==1 ? 2 : 5;
@@ -613,7 +627,10 @@ namespace WhiteCastle
                             {
                                 if (room != 6 && s.rooms[room-1] == 0) continue;
                                 string id = "climb:"+piece+":"+room;
-                                string label = "家臣 "+(piece+1)+" → "+RoomName(room)+" · 支付 "+cost+" 珍珠";
+                                string courtier = collapseFloor
+                                    ? (floor == 1 ? "一层家臣" : "二层家臣")
+                                    : "家臣 "+(piece+1);
+                                string label = courtier+" → "+RoomName(room)+" · 支付 "+cost+" 珍珠";
                                 if (room != 6 || s.favorOwners.All(owner => owner >= 0))
                                     AddChoice(options,new Choice(id,label,target:room),exchange);
                                 else

@@ -46,11 +46,12 @@ namespace WhiteCastle
         }
 
         internal CastleRoundGardenSettlement(AiPreset preset, bool simplifyCourtierActions = false,
-            bool collapseEquivalentCardChoices = false)
+            bool collapseEquivalentCardChoices = false, bool collapseEquivalentCourtierChoices = true)
         {
             probe = new CastleSimulation(2, preset, simplifyActions: true, useSeatPolicy: false,
                 combineCardRewards: true, simplifyCourtierActions: simplifyCourtierActions,
-                collapseEquivalentCardChoices: collapseEquivalentCardChoices);
+                collapseEquivalentCardChoices: collapseEquivalentCardChoices,
+                collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices);
         }
 
         static bool PaidGarden(State state, int garden) =>

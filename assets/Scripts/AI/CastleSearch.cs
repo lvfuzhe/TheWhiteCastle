@@ -659,10 +659,11 @@ namespace WhiteCastle
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
             CastleAnalysisGoals analysisGoals = null, bool combineCardRewards = false,
-            bool simplifyCourtierActions = false, bool collapseEquivalentCardChoices = false)
+            bool simplifyCourtierActions = false, bool collapseEquivalentCardChoices = false,
+            bool collapseEquivalentCourtierChoices = true)
         {
             rules = Rules.ForSimulation(count, simplifyActions, useSeatPolicy ? preset.SimplifyForSeat : null,
-                combineCardRewards, simplifyCourtierActions);
+                combineCardRewards, simplifyCourtierActions, collapseEquivalentCourtierChoices);
             this.preset = preset;
             this.analysisGoals = analysisGoals;
             this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
