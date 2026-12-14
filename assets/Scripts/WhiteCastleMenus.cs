@@ -118,7 +118,13 @@ namespace WhiteCastle
             if(!table.gameObject.activeSelf) return;
             var box=Modal(IsReplay?"回放设置":"游戏设置",new Vector2(660,570));
             Button(box,"返回游戏",new Vector2(0,125),new Vector2(460,62),CloseOverlay);
-            Button(box,"撤销整个回合",new Vector2(0,45),new Vector2(460,62),()=>{CloseOverlay();UndoTurn();},CanUndoTurn);
+            Button undo = null;
+            undo = Button(box,"撤销整个回合",new Vector2(0,45),new Vector2(460,62),()=>
+            {
+                UndoTurn();
+                // Keep input suspended between consecutive resets, including on AI turns.
+                undo.interactable = CanUndoTurn;
+            },CanUndoTurn);
             Button(box,"恢复桌面布局",new Vector2(0,-35),new Vector2(460,62),()=>{ResetTableLayout();CloseOverlay();});
             Button(box,"返回主页",new Vector2(0,-115),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
             Button(box,"保存并退出",new Vector2(0,-195),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
@@ -657,6 +663,7 @@ namespace WhiteCastle
                         throw new Exception("Smoke: personal undo crossed a revealed-card action");
                     ShowSettings();yield return new WaitForEndOfFrame();
                     overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();
+                    CloseOverlay();
                     yield return null;
                 }
                 if(JsonUtility.ToJson(Game.State)!=before || Recording.frames.Count!=frames) throw new Exception("Smoke: workstation undo did not restore its allowed state");
@@ -1522,6 +1529,9 @@ namespace WhiteCastle
                 ShowSettings();yield return new WaitForEndOfFrame();
                 var reset=overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合");ValidateButtonRaycast(reset);
                 if(count==4) CaptureValidation(Path.Combine(output,"undo-settings-turn.png"));reset.onClick.Invoke();yield return null;
+                if (overlay.childCount==0 || reset.interactable)
+                    throw new Exception("Smoke: the menu must stay open and stop at the first frame");
+                CloseOverlay();
                 if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1 || CanUndoStep || CanUndoTurn)
                     throw new Exception("Smoke: settings undo did not remove all operations of the in-progress turn");
                 InvokeTableChoice(Game.Choices().Single(c=>c.id=="trade:3"));
@@ -1537,7 +1547,7 @@ namespace WhiteCastle
                 saved=History.Autosave();Resume(saved);yield return null;
                 if(CanUndoStep || !CanUndoTurn) throw new Exception("Smoke: confirmed handoff undo permissions changed after loading");
                 ShowSettings();yield return new WaitForEndOfFrame();
-                overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();yield return null;
+                overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();CloseOverlay();yield return null;
                 if(JsonUtility.ToJson(Game.State)!=turnStart || Recording.frames.Count!=1)
                     throw new Exception("Smoke: settings at the new turn did not cancel the entire previous turn");
                 var reveal=Game.State.Copy();reveal.placed=true;reveal.players[player].resources=new[]{0,0,7,30,5,0,0};
@@ -1576,7 +1586,7 @@ namespace WhiteCastle
                 if(JsonUtility.ToJson(Game.State)!=afterReveal || CanUndoStep) throw new Exception("Smoke: personal undo did not stop at the revealed state");
                 Undo();if(JsonUtility.ToJson(Game.State)!=afterReveal) throw new Exception("Smoke: repeated personal undo crossed the revealed card");
                 ShowSettings();yield return new WaitForEndOfFrame();
-                overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();yield return null;
+                overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合").onClick.Invoke();CloseOverlay();yield return null;
                 if(JsonUtility.ToJson(Game.State)!=beforeReveal || Recording.frames.Count!=1)
                     throw new Exception("Smoke: explicit settings reset did not cancel the whole reveal turn");
                 saved=JsonUtility.FromJson<Match>(revealedRecording);OpenReplay(saved);Seek(saved.frames.Count-1);Undo();UndoTurn();ShowSettings();yield return new WaitForEndOfFrame();
@@ -1610,9 +1620,160 @@ namespace WhiteCastle
             yield return new WaitForEndOfFrame();
             firstTarget.OnPointerUp(first);region.OnPointerUp(second);
         }
+        private static void ValidateLongPressTolerance()
+        {
+            var root = new GameObject("HoldTest", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                var canvas = root.GetComponent<Canvas>();
+                var hold = root.AddComponent<TabletopLongPress>();
+                int shown = 0, released = 0;
+                hold.IsAvailable = true;
+                hold.Configure(() => shown++, () => released++);
+                var advance = typeof(TabletopLongPress).GetMethod("Advance",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                void Wait(float seconds) => advance.Invoke(hold, new object[] { seconds });
+                foreach (var scale in new[] { 1f, 0.5f })
+                {
+                    canvas.scaleFactor = scale;
+                    var point = new PointerEventData(EventSystem.current) { pointerId = 70, eligibleForClick = true };
+                    var second = new PointerEventData(EventSystem.current) { pointerId = 71, eligibleForClick = true };
+                    var limit = 12f * scale;
+                    var before = shown;
+                    hold.OnPointerDown(point);
+                    point.position += Vector2.right * limit;
+                    Wait(0.54f);
+                    if (shown != before) throw new Exception("Short touch opened card details.");
+                    Wait(0.55f);
+                    if (shown != before + 1 || point.eligibleForClick) throw new Exception("Long-press tolerance or duration changed.");
+                    hold.OnPointerUp(point);
+                    if (released != shown) throw new Exception("Long-press release failed.");
+                    point.eligibleForClick = true;
+                    hold.OnPointerDown(point);
+                    point.position += Vector2.right * (limit + 1f);
+                    Wait(0.55f);
+                    hold.OnPointerDown(point); hold.OnBeginDrag(point); Wait(0.55f);
+                    hold.OnPointerDown(point); hold.OnPointerDown(second); Wait(0.55f);
+                    hold.OnPointerDown(point); hold.OnPointerExit(point); Wait(0.55f);
+                    hold.OnPointerDown(point); hold.SendMessage("OnApplicationFocus", false); Wait(0.55f);
+                    if (shown != before + 1) throw new Exception("Canceled hold still opened card details.");
+                }
+                Debug.Log("Long press passed at 4K and half scale: 0.55s, 12 units, drag, exit, extra finger and focus.");
+            }
+            finally { UnityEngine.Object.Destroy(root); }
+        }
+
+        static void ValidateTouchContacts(MultiTouchManager manager)
+        {
+            var module = UnityEngine.EventSystems.EventSystem.current.GetComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+            if (manager == null || module.inputOverride != manager || !Input.multiTouchEnabled || Input.simulateMouseWithTouches)
+                throw new InvalidOperationException("The UI must receive ten direct touch contacts without mouse emulation.");
+            var collect = typeof(MultiTouchManager).GetMethod("CollectFrame",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var sampled = typeof(MultiTouchManager).GetField("sampledFrame",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var touches = new Touch[11];
+            Func<int, Touch> read = i => touches[i];
+            void Frame(int count, int expected)
+            {
+                collect.Invoke(manager, new object[] { count, read });
+                sampled.SetValue(manager, Time.frameCount);
+                if (manager.ActiveCount != expected) throw new InvalidOperationException("Unexpected number of live fingers.");
+            }
+            for (int i = 0; i < 11; i++)
+                touches[i] = new Touch { fingerId = 70 + i, phase = TouchPhase.Began, position = new Vector2(i * 40, 500) };
+            Frame(11, 10);
+            if (module.input.touchCount != 10 || module.input.GetTouch(9).fingerId != 79)
+                throw new InvalidOperationException("An eleventh contact reached the UI.");
+            for (int i = 0; i < 11; i++) touches[i].phase = TouchPhase.Moved;
+            Array.Reverse(touches);
+            Frame(11, 10);
+            if (module.input.GetTouch(0).fingerId != 70 || module.input.GetTouch(9).fingerId != 79)
+                throw new InvalidOperationException("The driver changed ownership by reordering fingers.");
+            touches[1].phase = TouchPhase.Ended;
+            Frame(11, 9);
+            if (module.input.touchCount != 10 || module.input.GetTouch(9).phase != TouchPhase.Ended)
+                throw new InvalidOperationException("The released contact was not delivered to the UI.");
+            touches[1] = new Touch { fingerId = 100, phase = TouchPhase.Began };
+            Frame(11, 10);
+            if (module.input.GetTouch(9).fingerId != 100) throw new InvalidOperationException("An old contact claimed the new slot.");
+            touches[1] = new Touch { fingerId = 101, phase = TouchPhase.Began };
+            Frame(11, 10);
+            if (module.input.touchCount != 11 || module.input.GetTouch(9).phase != TouchPhase.Canceled ||
+                module.input.GetTouch(10).fingerId != 101)
+                throw new InvalidOperationException("Same-frame cancellation and replacement lost an event.");
+            Frame(0, 0);
+            if (module.input.touchCount != 10 || module.input.GetTouch(0).phase != TouchPhase.Canceled)
+                throw new InvalidOperationException("Missing fingers did not send cancellation.");
+            for (int i = 0; i < 10; i++) touches[i].phase = TouchPhase.Began;
+            Frame(10, 10);
+            manager.SendMessage("OnApplicationFocus", false);
+            if (manager.ActiveCount != 0) throw new InvalidOperationException("Focus loss kept touch contacts.");
+            manager.SendMessage("OnApplicationFocus", true);
+            Frame(0, 0);
+            if (module.input.touchCount != 10 || module.input.GetTouch(9).phase != TouchPhase.Canceled)
+                throw new InvalidOperationException("Losing focus left an active pointer.");
+            Frame(0, 0);
+            if (module.input.touchCount != 0) throw new InvalidOperationException("Cancellations were repeated.");
+            Debug.Log("Ten-touch UI input, overflow, slot reuse, missing contacts and focus loss passed.");
+        }
+
+        IEnumerator SmokeRepeatedManagementUndo()
+        {
+            StartGame(3, 14617);
+            string opening = JsonUtility.ToJson(Game.State);
+            int first = Game.State.order[0];
+            for (int i = 0; i < 3; i++)
+            {
+                if (Game.State.active != (first + 2 - i) % 3)
+                    throw new Exception("Smoke: reverse draft order inconsistent with physical seats");
+                for (int step = 0; Game.State.draftIndex == i && step < 50; step++)
+                {
+                    Choose(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+                    while (motion.IsBusy) yield return null;
+                }
+                if (Game.State.draftIndex != i + 1) throw new Exception("Smoke: draft did not advance");
+            }
+            if (Game.State.active != first || Game.State.phase != Phase.Playing)
+                throw new Exception("Smoke: wrong first seat after draft");
+            string afterDraft = JsonUtility.ToJson(Game.State);
+            ShowSettings();
+            yield return new WaitForEndOfFrame();
+            var undo = overlay.GetComponentsInChildren<Button>().Single(b=>b.name=="Button_撤销整个回合");
+            for (int remaining = 2; remaining >= 0; remaining--)
+            {
+                ValidateButtonRaycast(undo);
+                undo.onClick.Invoke();
+                yield return null;
+                if (Game.State.draftIndex != remaining || undo.interactable != (remaining > 0))
+                    throw new Exception("Smoke: overlapping or missing consecutive turn resets");
+            }
+            CloseOverlay();
+            if (JsonUtility.ToJson(Game.State) != opening || Recording.frames.Count != 1)
+                throw new Exception("Smoke: repeated undo changed the opening");
+            for (int step = 0; Game.State.phase == Phase.Draft && step < 150; step++)
+                Game.Apply(Game.Choices().First(c=>!c.id.StartsWith("trade:")).id);
+            if (JsonUtility.ToJson(Game.State) != afterDraft)
+                throw new Exception("Smoke: replaying the same draft changed the setup or dice");
+            Debug.Log("WHITE_CASTLE_CONSECUTIVE_UNDO_OK");
+        }
+
         IEnumerator SmokeBoardGestures(string output)
         {
+            ValidateTouchContacts(EventSystem.current.GetComponent<MultiTouchManager>());
+            ValidateLongPressTolerance();
             yield return SmokeBoardContact();
+            var activePulse = seatPulses[Game.State.active];
+            var pulseMaterial = activePulse.GetComponent<Graphic>().material;
+            if (!activePulse.IsActive || !pulseMaterial.HasProperty("_GlowStrength"))
+                throw new Exception("Smoke: the current seat must render the gold halo");
+            activePulse.RenderPulse(0f);
+            var brightColor = pulseMaterial.GetColor("_StrokeColor");
+            if (brightColor.b < .89f || pulseMaterial.GetFloat("_GlowStrength") < .99f)
+                throw new Exception("Smoke: missing bright white phase");
+            activePulse.RenderPulse(.55f);
+            if (pulseMaterial.GetColor("_StrokeColor").a > .21f || pulseMaterial.GetFloat("_GlowStrength") > .01f)
+                throw new Exception("Smoke: the gold halo must dim at half of a 1.1 s cycle");
             var regions=gestures.Select(g=>(RectTransform)g.transform).ToArray();
             var positions=regions.Select(r=>r.anchoredPosition).ToArray();
             var angles=regions.Select(r=>r.localRotation).ToArray();
@@ -1863,6 +2024,7 @@ namespace WhiteCastle
             yield return SmokeCardActions(output);
             yield return SmokeOutsideActions(output);
             yield return SmokeUndoBoundaries(output);
+            yield return SmokeRepeatedManagementUndo();
             bool topRewardsVerified=false;
             var inlineTradesVerified=new HashSet<string>();
             var resourceScreenshots=new HashSet<bool>();

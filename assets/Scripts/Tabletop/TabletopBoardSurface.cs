@@ -23,10 +23,11 @@ public sealed class TabletopBoardSurface : MaskableGraphic
 
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
-        PopulateRectangle(mesh, rectTransform.rect, color, cornerRadius, borderWidth);
+        PopulateRectangle(mesh, rectTransform.rect, color, cornerRadius, borderWidth,
+            TryGetComponent<TabletopBoardPulse>(out _) ? 56f : 24f);
     }
 
-    internal static void PopulateRectangle(VertexHelper mesh, Rect rect, Color color, float cornerRadius = 0, float borderWidth = 0)
+    internal static void PopulateRectangle(VertexHelper mesh, Rect rect, Color color, float cornerRadius = 0, float borderWidth = 0, float padding = 24f)
     {
         mesh.Clear();
         if (rect.width <= 0 || rect.height <= 0) return;
@@ -34,7 +35,6 @@ public sealed class TabletopBoardSurface : MaskableGraphic
         var halfSize = rect.size * .5f;
         float radius = Mathf.Min(cornerRadius, halfSize.x, halfSize.y);
         // Includes the pulse's maximum stroke width and room for small, zoomed-out boards.
-        const float padding = 24f;
         var low = rect.min - Vector2.one * padding;
         var high = rect.max + Vector2.one * padding;
         var uv = new Vector2(padding / rect.width, padding / rect.height);

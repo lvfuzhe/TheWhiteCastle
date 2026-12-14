@@ -12,6 +12,7 @@ namespace WhiteCastle
     [Serializable] public sealed class Match
     {
         public int version=1;
+        public int openingSeed;
         public string id=Guid.NewGuid().ToString("N");
         public string createdUtc=DateTime.UtcNow.ToString("o");
         public bool complete;

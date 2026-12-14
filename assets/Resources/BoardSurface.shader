@@ -5,6 +5,7 @@ Shader "WhiteCastle/Board Surface"
         [PerRendererData] _MainTex ("Artwork", 2D) = "white" {}
         _StrokeColor ("Stroke Color", Color) = (0,0,0,0)
         _StrokeWidth ("Stroke Width", Float) = 0
+        _GlowStrength ("Glow Strength", Float) = 0
     }
 
     SubShader
@@ -45,7 +46,7 @@ Shader "WhiteCastle/Board Surface"
             sampler2D _MainTex;
             float4 _MainTex_TexelSize;
             half4 _StrokeColor;
-            float _StrokeWidth;
+            float _StrokeWidth, _GlowStrength;
             float4 _ClipRect;
 
             Varyings Vert(Input v)
@@ -81,6 +82,12 @@ Shader "WhiteCastle/Board Surface"
                 fill.a *= fillCoverage;
                 half strokeAlpha = _StrokeColor.a * (outerCoverage - fillCoverage);
                 half4 result = half4(fill.rgb * fill.a + _StrokeColor.rgb * strokeAlpha, fill.a + strokeAlpha);
+                if (_GlowStrength > 0)
+                {
+                    half glow = saturate(1.0 - max(0.0, distance - 5.0) / lerp(30.0, 50.0, _GlowStrength));
+                    half glowAlpha = glow * glow * 0.85 * lerp(0.20, 1.0, _GlowStrength) * (1.0 - result.a);
+                    result += half4(half3(1.0, 0.70, 0.05) * glowAlpha, glowAlpha);
+                }
                 #ifdef UNITY_UI_CLIP_RECT
                 result *= UnityGet2DClipping(i.canvasPosition, _ClipRect);
                 #endif

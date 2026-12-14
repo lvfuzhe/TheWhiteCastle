@@ -41,19 +41,24 @@ namespace WhiteCastle
         readonly Color[] clanColors={new Color(.35f,.70f,.97f),new Color(.98f,.45f,.38f),new Color(.39f,.84f,.57f),new Color(.98f,.82f,.33f)};
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
-        static void RestoreStartupFullscreen()
+        static void ApplyDisplaySettings()
         {
-            if(Application.isEditor || Application.platform!=RuntimePlatform.WindowsPlayer ||
-                Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) return;
-            // Unity restores the previous window mode before managed startup, overriding
-            // Player Settings. Correct it once before the splash, only when necessary.
-            var native=Screen.currentResolution;
-            if(Screen.fullScreenMode!=FullScreenMode.FullScreenWindow || Screen.width!=native.width || Screen.height!=native.height)
-            {
-                Screen.SetResolution(native.width,native.height,FullScreenMode.FullScreenWindow);
-                Debug.Log("WHITE_CASTLE_STARTUP_FULLSCREEN: restored native borderless fullscreen");
-            }
+#if !UNITY_EDITOR
+            // The smoke harness owns its window and renders to an independent 4K target.
+            if (Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke")) return;
+#if UNITY_STANDALONE_OSX
+            int width = Display.main.systemWidth, height = Display.main.systemHeight;
+#else
+            const int width = 3840, height = 2160;
+#endif
+            if (Screen.fullScreenMode == FullScreenMode.FullScreenWindow &&
+                Screen.width == width && Screen.height == height) return;
+            Screen.SetResolution(width, height, FullScreenMode.FullScreenWindow);
+            Debug.Log("WHITE_CASTLE_STARTUP_FULLSCREEN: requested borderless " + width + "x" + height);
+#endif
         }
+
+        void OnApplicationFocus(bool focused) { if (focused) ApplyDisplaySettings(); }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Bootstrap()
@@ -67,10 +72,12 @@ namespace WhiteCastle
                 History.OverrideDirectory=System.IO.Path.Combine(ValidationPath(),"History");
                 Application.logMessageReceived+=(message,stack,type)=>{if(type==LogType.Exception)Application.Quit(1);};
             }
-            Application.targetFrameRate=60;Application.runInBackground=true;Input.multiTouchEnabled=true;
+            Application.targetFrameRate=60;Application.runInBackground=true;
             font=Resources.Load<TMP_FontAsset>("Fonts/ChineseUI SDF");
             if(font==null) throw new Exception("4K SDF UI font asset is missing");
-            if(FindObjectOfType<EventSystem>()==null) new GameObject("EventSystem",typeof(EventSystem),typeof(StandaloneInputModule));
+            var system=FindObjectOfType<EventSystem>();
+            if(system==null) system=new GameObject("EventSystem",typeof(EventSystem)).GetComponent<EventSystem>();
+            MultiTouchManager.Attach(system);
             var canvas=new GameObject("WhiteCastleCanvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             var rootCanvas = canvas.GetComponent<Canvas>();
             rootCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -222,7 +229,10 @@ namespace WhiteCastle
         }
         public void StartGame(int count,int? seed=null)
         {
-            Game=Rules.NewGame(count,seed??Environment.TickCount,names,seatControls);Recording=new Match();History.Append(Recording,Game.State,"开局");
+            int openingSeed=seed??Guid.NewGuid().GetHashCode();
+            Game=Rules.NewGame(count,openingSeed,names,seatControls);
+            Recording=new Match {openingSeed=openingSeed};
+            History.Append(Recording,Game.State,"开局");
             replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();SaveProgress();
         }
         void Resume(Match saved)

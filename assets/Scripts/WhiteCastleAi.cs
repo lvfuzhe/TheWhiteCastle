@@ -112,7 +112,7 @@ namespace WhiteCastle
             }
             search.Capture(state);
             aiGame=Game; aiFrame=Recording.frames.Count; aiSeat=state.active; aiPhase=state.phase;
-            int seed=unchecked(aiFrame*1640531527 + aiSeat*7919);
+            int seed=unchecked(Recording.openingSeed ^ (aiFrame*1640531527 + aiSeat*7919));
             aiCancellation=new CancellationTokenSource();
             var token=aiCancellation.Token;
             var iterations=aiSmokeIterations;

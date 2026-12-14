@@ -242,9 +242,21 @@ foreach(int count in new[]{2,3,4})
 }
 foreach(int count in new[]{2,3,4})
 {
-    int permutations=count==4?24:count==3?6:2;
-    Check(Enumerable.Range(1,300).Select(seed=>string.Join(",",Rules.NewGame(count,seed).State.order)).Distinct().Count()==permutations,
-        "all opening orders are possible for "+count+" players");
+    var starters = new HashSet<int>();
+    var options = new JsonSerializerOptions { IncludeFields = true };
+    for (int seed=1; seed<=300; seed++)
+    {
+        var opening = Rules.NewGame(count,seed).State;
+        int first = opening.order[0];
+        starters.Add(first);
+        Check(opening.order.SequenceEqual(Enumerable.Range(0,count).Select(i=>(first+i)%count)),
+            "opening order advances clockwise from its random starting seat");
+        Check(opening.active == opening.order.Last(), "reverse draft starts with the last seat");
+        if (seed <= 5)
+            Check(JsonSerializer.Serialize(opening,options)==JsonSerializer.Serialize(Rules.NewGame(count,seed).State,options),
+                "same seed fixes starting order, room decks, tiles, draft, gardens and all future dice");
+    }
+    Check(starters.Count==count,"every clockwise starting seat is reachable for "+count+" players");
 }
 foreach (bool takeLeftFirst in new[] { false, true })
 {

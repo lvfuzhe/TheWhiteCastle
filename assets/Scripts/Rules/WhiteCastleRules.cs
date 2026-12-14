@@ -74,13 +74,14 @@ namespace WhiteCastle
             var s = new State { random = (uint)seed == 0 ? 1u : (uint)seed, phase = Phase.Draft,
                 players = Enumerable.Range(0,count).Select(i=>new Player { name = names!=null && i<names.Length &&
                     !string.IsNullOrWhiteSpace(names[i])?names[i]:"玩家 "+(i+1) }).ToArray(),
-                order = Enumerable.Range(0,count).ToArray(), draftResources = new int[count+1], draftActions = new int[count+1] };
+                order = new int[count], draftResources = new int[count+1], draftActions = new int[count+1] };
             if (controls != null && controls.Length < count) throw new ArgumentException("Missing seat controls.",nameof(controls));
             if (controls != null)
                 for (int i = 0; i < count; i++) s.players[i].control = controls[i];
-            var shuffledOrder = s.order.ToList();
-            Shuffle(s, shuffledOrder);
-            s.order = shuffledOrder.ToArray();
+            // PlacePlayerBoard numbers the seats clockwise. Only the starting seat is random.
+            // Draft still walks this ring backwards and later rounds use the influence track.
+            int first = Next(s, count);
+            for (int i = 0; i < count; i++) s.order[i] = (first + i) % count;
             for(int i=0;i<count;i++) s.players[s.order[i]].influenceStamp=count-i;
             s.stamp=count;
             FillCourtierDecks(s);
