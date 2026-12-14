@@ -22,22 +22,22 @@ namespace WhiteCastle
         }
         void BuildDraftPopup(Choice[] choices)
         {
-            const float gap=6,padding=6;
-            float width=choices.Length*CardWidthMm+(choices.Length-1)*gap+2*padding;
-            float pairHeight = 2 * CardHeightMm + gap;
-            draftPopup = Box(draftLayer, "StartingCombinations", Vector2.zero, PlayerSizeMm(width, pairHeight + 2 * padding),
+            const float gap = 50f, padding = 50f;
+            float width=choices.Length*PlayerCardSize.x+(choices.Length-1)*gap+2*padding;
+            float pairHeight = 2 * PlayerCardSize.y + gap;
+            draftPopup = Box(draftLayer, "StartingCombinations", Vector2.zero, new Vector2(width, pairHeight + 2 * padding),
                 new Color(.06f, .13f, .15f, 1));
             for(int i=0;i<choices.Length;i++)
             {
                 var choice=choices[i];int index=int.Parse(choice.id.Split(':')[1]);
-                var pair = Button(draftPopup, "", PlayerSizeMm((i - (choices.Length - 1) * .5f) * (CardWidthMm + gap), 0),
-                    PlayerSizeMm(CardWidthMm, pairHeight), () => Choose(choice.id), true, Color.clear);
+                var pair = Button(draftPopup, "", new Vector2((i - (choices.Length - 1) * .5f) * (PlayerCardSize.x + gap), 0),
+                    new Vector2(PlayerCardSize.x, pairHeight), () => Choose(choice.id), true, Color.clear);
                 pair.name="BoardAction_"+choice.id;boardChoiceButtons[choice.id]=pair;
                 Relay((RectTransform)pair.transform, seats[Game.State.active]);
-                float cardY=(CardHeightMm+gap)*.5f;
-                var resources=Image(pair.transform,"Resources",choice.asset,PlayerSizeMm(0,cardY),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                float cardY=(PlayerCardSize.y+gap)*.5f;
+                var resources=Image(pair.transform,"Resources",choice.asset,new Vector2(0,cardY),PlayerCardSize);
                 var action=Image(pair.transform,"StartingAction",Catalog.Cards[Game.State.draftActions[index]].Asset,
-                    PlayerSizeMm(0,-cardY),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                    new Vector2(0,-cardY),PlayerCardSize);
                 resources.raycastTarget=true;action.raycastTarget=true;
                 draftCardRects.Add(resources.rectTransform);draftCardRects.Add(action.rectTransform);
             }
@@ -49,7 +49,7 @@ namespace WhiteCastle
             var seat=seats[draftOwner];
             float scale=draftLayer.InverseTransformVector(seat.TransformVector(Vector3.right)).magnitude;
             draftPopup.localScale=Vector3.one*scale;draftPopup.rotation=seat.rotation;
-            var point=new Vector3(0,seat.rect.yMax+6*PlayerUnitsPerMm+draftPopup.rect.height*.5f,0);
+            var point=new Vector3(0,seat.rect.yMax+50f+draftPopup.rect.height*.5f,0);
             draftPopup.anchoredPosition=draftLayer.InverseTransformPoint(seat.TransformPoint(point));
             // Keep the entire fixed-size popup visible after a player drags or rotates their panel.
             var corners=new Vector3[4];draftPopup.GetWorldCorners(corners);
@@ -75,8 +75,8 @@ namespace WhiteCastle
                 card.GetWorldCorners(corners);
                 float width=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
                 float height=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[1]));
-                float units=PhysicalUnits(seat);
-                if(Mathf.Abs(width-CardWidthMm*units)>.1f || Mathf.Abs(height-CardHeightMm*units)>.1f)
+                float scale = seat.localScale.x;
+                if(Mathf.Abs(width-PlayerCardSize.x * scale)>.1f || Mathf.Abs(height-PlayerCardSize.y * scale)>.1f)
                     throw new Exception("Smoke: starting cards do not match table card dimensions");
             }
             var center=seat.InverseTransformPoint(draftPopup.position);

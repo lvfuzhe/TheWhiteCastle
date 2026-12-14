@@ -43,7 +43,7 @@ namespace WhiteCastle
         {
             // Center each card between its slot's side lines and align its top to the printed edge.
             var top = BoardArtworkPoint(IsPaidGardenSlot(location) ? 370 : 124, 333 + location / 2 * 322);
-            return top - new Vector2(0, BoardSizeMm(0, CardWidthMm).y * .5f);
+            return top - new Vector2(0, BoardCardSize.x * .5f);
         }
 
         Vector2 BoardMemberPoint(int player, int family, int location)
@@ -54,7 +54,7 @@ namespace WhiteCastle
                     .Where(p => Game.State.players[p].gardeners.Contains(location)).ToArray();
                 float ownerOffset = (Array.IndexOf(owners, player) - (owners.Length - 1) * .5f) * .09f;
                 float printedOffset = IsPaidGardenSlot(location) ? .24f : -.25f;
-                return GardenCardPoint(location) + BoardSizeMm(CardHeightMm * (printedOffset + ownerOffset), -CardWidthMm * .045f);
+                return GardenCardPoint(location) + new Vector2(BoardCardSize.y * (printedOffset + ownerOffset), -BoardCardSize.x * .045f);
             }
             return WarriorPiecePoint(location, player);
         }
@@ -65,7 +65,7 @@ namespace WhiteCastle
         static string CourtierName(int player, int piece) => $"Courtier_{player}_{piece}";
 
         Vector2 DaimyoCardPoint() => BoardPoint(765, 226);
-        Vector2 DaimyoCardSize() => BoardSizeMm(CardHeightMm, CardWidthMm);
+        Vector2 DaimyoCardSize() => LandscapeBoardCardSize;
         Vector2 DaimyoFavorPoint(int slot) => DaimyoCardPoint() + Vector2.Scale(DaimyoCardSize(), new Vector2((slot - 1) / 3f, -.125f));
 
         IEnumerable<(int player, int piece, Vector2 point, Vector2 size)> DaimyoLayout(State state)
@@ -103,7 +103,7 @@ namespace WhiteCastle
 
             float left = room == 0
                 ? BoardArtworkPoint((CourtierAreaRight[room] - 100) * 2.5f, 0).x
-                : CastleCardPoint(room - 1).x + BoardSizeMm(CardWidthMm / 2, 0).x;
+                : CastleCardPoint(room - 1).x + BoardCardSize.x / 2;
             float right = BoardArtworkPoint(CourtierAreaRight[room] * 2.5f, 0).x;
             float bottom = BoardArtworkPoint(0, (CourtierAreaBottom[room] - (room == 0 ? 8 : 4)) * 2.5f).y;
             const float inset = 3f, gap = 2f;
@@ -150,7 +150,7 @@ namespace WhiteCastle
                     continue;
                 }
                 var source = deployed ? Rect(board, "CourtierFlightSource", origin.point, origin.size)
-                    : Rect(seats[active], "CourtierFlightSource", ReservePiecePoint(active, 0, reserve++), PlayerSizeMm(11, 13));
+                    : Rect(seats[active], "CourtierFlightSource", ReservePiecePoint(active, 0, reserve++), new Vector2(91.6667f, 108.3333f));
                 var image = target.GetComponent<Image>();
                 image.enabled = false;
                 motion.Fly(image.sprite, source, target, piece.size, landed: () => { if (image != null) image.enabled = true; });
@@ -229,7 +229,7 @@ namespace WhiteCastle
                         ? (RectTransform)destination.transform.Find("WarriorLayer_" + (landedCount - 1))
                         : destination.rectTransform;
                     var source = previous < 0
-                        ? Rect(seats[player], "MemberFlightSource", ReservePiecePoint(player, family, reserveSlot++), PlayerSizeMm(11, 13))
+                        ? Rect(seats[player], "MemberFlightSource", ReservePiecePoint(player, family, reserveSlot++), new Vector2(91.6667f, 108.3333f))
                         : Rect(board, "MemberFlightSource", BoardMemberPoint(player, family, previous), target.sizeDelta);
                     motion.Fly(destination.sprite, source, target, target.sizeDelta,
                         landed: () => { if (destination != null) SetBoardMemberCount(destination, landedCount); });
@@ -499,7 +499,7 @@ namespace WhiteCastle
             for (int piece = deployed; piece < ReserveSlots; piece++)
             {
                 var image = MemberPiece(rowRect, "Reserve_" + MemberFamilies[family] + "_" + piece, player, family,
-                    ReservePiecePoint(player, family, piece) - center, PlayerSizeMm(11, 13));
+                    ReservePiecePoint(player, family, piece) - center, new Vector2(91.6667f, 108.3333f));
                 image.raycastTarget = !IsReplay;
                 if (piece == deployed) row.targetGraphic = image;
             }
@@ -547,7 +547,7 @@ namespace WhiteCastle
                     ExecuteEvents.Execute(row.gameObject, pointer, ExecuteEvents.pointerUpHandler);
                     if (!pointer.eligibleForClick) throw new Exception("Smoke: reserve row rejected a tap");
                     ExecuteEvents.Execute(row.gameObject, pointer, ExecuteEvents.pointerClickHandler);
-                    if (row.anchoredPosition != before + Vector2.up * ReserveSlotPitch)
+                    if (Vector2.Distance(row.anchoredPosition, before + Vector2.up * ReserveSlotPitch) > .01f)
                         throw new Exception("Smoke: reserve row did not lift by one slot");
 
                     Refresh();
@@ -556,7 +556,7 @@ namespace WhiteCastle
                     piece = (RectTransform)row.Find("Reserve_" + MemberFamilies[family] + "_4");
                     button = row.GetComponent<Button>();
                     ValidateButtonRaycast(button, piece);
-                    if (row.anchoredPosition != before + Vector2.up * ReserveSlotPitch)
+                    if (Vector2.Distance(row.anchoredPosition, before + Vector2.up * ReserveSlotPitch) > .01f)
                         throw new Exception("Smoke: refreshing the table reset a raised row");
                     var drag = row.GetComponent<TabletopBoardGesture>();
                     drag.OnPointerDown(pointer); drag.OnBeginDrag(pointer); drag.OnEndDrag(pointer);
@@ -565,13 +565,13 @@ namespace WhiteCastle
                         CaptureValidation(Path.Combine(output, "reserve-row-raised.png"));
                     var artwork = (RectTransform)seats[player].Find("ReserveArtwork_" + MemberFamilies[family]);
                     TapArtwork(artwork, Vector2.zero);
-                    if (row.anchoredPosition != before)
+                    if (Vector2.Distance(row.anchoredPosition, before) > .01f)
                         throw new Exception("Smoke: tapping the exposed artwork did not lower the reserve row");
                     TapArtwork(artwork, Vector2.down * 66f);
-                    if (row.anchoredPosition != before + Vector2.up * ReserveSlotPitch)
+                    if (Vector2.Distance(row.anchoredPosition, before + Vector2.up * ReserveSlotPitch) > .01f)
                         throw new Exception("Smoke: tapping the artwork below the pieces did not lift the reserve row");
                     button.onClick.Invoke();
-                    if (row.anchoredPosition != before)
+                    if (Vector2.Distance(row.anchoredPosition, before) > .01f)
                         throw new Exception("Smoke: tapping the pieces did not lower the reserve row");
                 }
             }

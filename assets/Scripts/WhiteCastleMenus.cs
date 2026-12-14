@@ -519,7 +519,7 @@ namespace WhiteCastle
                     throw new Exception("Smoke: undo during the resource/decree flights left cards or source anchors behind");
                 InvokeTableChoice(Game.Choices().Single(x=>x.id==choice.id));
                 while(motion.IsBusy) yield return null;
-                ValidateEmbeddedActions();ValidatePhysicalGeometry();
+                ValidateEmbeddedActions();ValidateTableGeometry();
                 if(lanternCardRects[player].Count!=expectedCount)
                     throw new Exception("Smoke: starting resource "+resource+" has an incorrect visible lantern stack");
                 if(expectedCount==2)
@@ -1194,7 +1194,7 @@ namespace WhiteCastle
                     if(Game.State.spaces[0].dice.Count!=2 || placedDieRects[secondDie].parent.gameObject.activeSelf)
                         throw new Exception("Smoke: incoming stacked die has no separate flight target");
                     while(motion.IsBusy) yield return null;
-                    ValidatePlacedDice();ValidatePhysicalGeometry();yield return new WaitForEndOfFrame();
+                    ValidatePlacedDice();ValidateTableGeometry();yield return new WaitForEndOfFrame();
                     CaptureValidation(Path.Combine(output,"dice-stack-"+count+".png"));
                     SaveProgress();var saved=History.Autosave();if(saved==null) throw new Exception("Smoke: dice stack did not save");
                     Resume(saved);ValidatePlacedDice();OpenReplay(saved);Seek(saved.frames.Count-1);ValidatePlacedDice();
@@ -1455,7 +1455,7 @@ namespace WhiteCastle
                 var slot=spaceRects[space];var left=(RectTransform)boardChoiceButtons["principal:"+families[0]].transform;
                 var right=(RectTransform)boardChoiceButtons["principal:"+families[1]].transform;
                 if(left.parent!=board || right.parent!=board || left.anchoredPosition.x>=slot.anchoredPosition.x || right.anchoredPosition.x<=slot.anchoredPosition.x ||
-                    Mathf.Abs(left.anchoredPosition.y-slot.anchoredPosition.y)>BoardSizeMm(0,6).y ||
+                    Mathf.Abs(left.anchoredPosition.y-slot.anchoredPosition.y)>10.3636f ||
                     auxiliaryChoiceButtons.Keys.Any(k=>k.StartsWith("principal:")))
                     throw new Exception("Smoke: outside actions are not on the two sides of the occupied workstation");
                 foreach(string family in families) ValidateButtonRaycast(boardChoiceButtons["principal:"+family]);
@@ -1633,9 +1633,9 @@ namespace WhiteCastle
             }
             if(regions.Where((r,i)=>r.anchoredPosition!=positions[i]).Any())
                 throw new Exception("Smoke: rotation/pinch moved a region centre");
-            ValidatePhysicalGeometry();ValidateEmbeddedActions();
+            ValidateTableGeometry();ValidateEmbeddedActions();
             CaptureValidation(Path.Combine(output,"table-4-transformed.png"));
-            CloseOverlay();ValidatePhysicalGeometry();
+            CloseOverlay();ValidateTableGeometry();
             if(Vector3.Distance(board.localScale,sizes[0]*.72f)>.001f)
                 throw new Exception("Smoke: UI refresh lost the board scale");
 
@@ -1829,7 +1829,7 @@ namespace WhiteCastle
                         Game.Apply(Game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
                     Refresh();
                     yield return new WaitForEndOfFrame();
-                    ValidatePhysicalGeometry();
+                    ValidateTableGeometry();
                 }
                 yield return SmokeBoardGestures(output);
                 Application.Quit(0);
@@ -1957,13 +1957,13 @@ namespace WhiteCastle
                     while(motion.IsBusy) yield return null;
                 }
                 if(gestures.Any(g=>!g.IsPlacementValid())) throw new Exception("Smoke: default blocks overlap");
-                Refresh();ValidatePhysicalGeometry();ValidateEmbeddedActions();yield return new WaitForSeconds(.3f);ValidateNormalDice();CaptureValidation(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
+                Refresh();ValidateTableGeometry();ValidateEmbeddedActions();yield return new WaitForSeconds(.3f);ValidateNormalDice();CaptureValidation(Path.Combine(output,"table-"+count+".png"));yield return new WaitForSeconds(.2f);
             }
             if(!topRewardsVerified) throw new Exception("Smoke: top-player draft rewards were not exercised");
             if(inlineTradesVerified.Count!=4) throw new Exception("Smoke: not all four inline exchange types were exercised");
             yield return SmokeBoardGestures(output);
             // Exercise placement and undo while the public board is transformed.
-            yield return Pinch(gestures[0],.75f,12f);ValidatePhysicalGeometry();
+            yield return Pinch(gestures[0],.75f,12f);ValidateTableGeometry();
             var placement=Game.Choices().First(x=>x.id.StartsWith("place:"));var parts=placement.id.Split(':');
             var beforeDieSelection=JsonUtility.ToJson(Game.State);int dieSelectionFrames=Recording.frames.Count;
             dieRects[int.Parse(parts[1])].GetComponent<Button>().onClick.Invoke();
@@ -2007,7 +2007,7 @@ namespace WhiteCastle
             if(saved.frames.Count!=Recording.frames.Count) throw new Exception("Smoke: backup-only history lost frames");
             File.Move(historyPath+".bak",historyPath);
             yield return SmokeReplayControls(saved);
-            ValidateEmbeddedActions();ValidatePhysicalGeometry();
+            ValidateEmbeddedActions();ValidateTableGeometry();
             int frames=saved.frames.Count;Choose("confirm");Undo();
             if(saved.frames.Count!=frames) throw new Exception("Smoke: replay mutated history");
             yield return new WaitForSeconds(.3f);CaptureValidation(Path.Combine(output,"replay.png"));

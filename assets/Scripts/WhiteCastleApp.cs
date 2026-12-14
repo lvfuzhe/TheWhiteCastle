@@ -242,19 +242,19 @@ namespace WhiteCastle
                 var settingsButton = Button(table, "设置", new Vector2(-1810, -1010), new Vector2(90, 54), ShowSettings);
                 settingsButton.transform.localScale = Vector3.one * 2;
             }
-            int n=Game.State.players.Length;physicalLayout=CalculatePhysicalLayout(n);
+            int n = Game.State.players.Length;
             var mainArt = Sprite("Bga/original/img/twc-main-board").texture;
-            board = BoardSurface(table, "MainBoard", Vector2.zero, new Vector2(1140, MainHeightMm * BoardUnitsPerMm),
+            board = BoardSurface(table, "MainBoard", Vector2.zero, MainBoardSize,
                 Color.white, 0f, mainArt).rectTransform;
-            PlacePhysical(board,physicalLayout.placements[0]);
+            board.localScale = Vector3.one * MainBoardScale;
             var boardGesture=board.gameObject.AddComponent<TabletopBoardGesture>();boardGesture.Configure();gestures.Add(boardGesture);
             actions=null;
             for(int p=0;p<n;p++)
             {
                 var surface = BoardSurface(table, "Player_" + p, Vector2.zero,
-                    PlayerSizeMm(PlayerBlockWidthMm, PlayerBlockHeightMm), panel, 12f);
+                    PlayerBoardSize, panel, 12f);
                 var seat = surface.rectTransform;
-                PlacePhysical(seat,physicalLayout.placements[p+1]);seats[p]=seat;
+                PlacePlayerBoard(seat, p, n);seats[p]=seat;
                 var gesture=seat.gameObject.AddComponent<TabletopBoardGesture>();gesture.Configure();gestures.Add(gesture);
                 var pulse=seat.gameObject.AddComponent<TabletopBoardPulse>();pulse.Configure(surface);seatPulses.Add(pulse);
             }
@@ -377,7 +377,7 @@ namespace WhiteCastle
         {
             bool firstFloor = room < 3;
             var corner = BoardArtworkPoint(CastleCardAnchorX[room], firstFloor ? 730 : 485);
-            var halfSize = BoardSizeMm(CardWidthMm, CardHeightMm) * .5f;
+            var halfSize = BoardCardSize * .5f;
             return corner + new Vector2(firstFloor ? halfSize.x : -halfSize.x, -halfSize.y);
         }
         void RenderCastleDecks(State state)
@@ -387,7 +387,7 @@ namespace WhiteCastle
         }
         void RenderCastleDeck(string deckName, string family, Vector2 center, int remaining)
         {
-            var size = BoardSizeMm(CardWidthMm, CardHeightMm);
+            var size = BoardCardSize;
             var back = Image(board, deckName, "Bga/cards/base/" + family + "/shared-back", center, size);
             back.raycastTarget = false;
             float bottom = -FitArtwork(size, back.sprite.rect.size).y * .5f;
@@ -421,7 +421,7 @@ namespace WhiteCastle
                 {
                     var die=dice[i];int position=Array.FindIndex(layout,d=>d.id==die.id);
                     var pos=BridgeDiePoint(c,position,layout.Length,s.SingleBridgeDieOnRight(c));
-                    var sprite=DieFace(board,"BridgeDie_"+die.id,die,pos,BoardSizeMm(DieSideMm,DieSideMm));
+                    var sprite=DieFace(board,"BridgeDie_"+die.id,die,pos,BoardDieSize);
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
                     var button=sprite.gameObject.AddComponent<Button>();button.transition=Selectable.Transition.None;button.interactable=enabled;
@@ -431,7 +431,7 @@ namespace WhiteCastle
                 for(int side=0;side<2;side++)
                 {
                     int garden=c*2+side;var pos=GardenCardPoint(garden);
-                    var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,BoardSizeMm(CardHeightMm,CardWidthMm));
+                    var card=Image(board,"Garden_"+garden,Catalog.GardenAsset(s.gardens[garden]),pos,LandscapeBoardCardSize);
                     HoldCard(card.rectTransform,Catalog.GardenAsset(s.gardens[garden]),"花园 "+(garden+1)+"："+Catalog.Describe(Catalog.Garden(s.gardens[garden])));
                     for(int p=0;p<s.players.Length;p++) if(s.players[p].gardeners.Contains(garden))
                         RenderBoardMember(p, 1, garden, 1);
@@ -440,7 +440,7 @@ namespace WhiteCastle
             for(int r=0;r<5;r++)
             {
                 var point=CastleCardPoint(r);
-                var size=BoardSizeMm(CardWidthMm,CardHeightMm);
+                var size = BoardCardSize;
                 int cardId=s.rooms[r];
                 if (cardId == 0) cardRects[r]=Rect(board,"EmptyRoom_"+r,point,size);
                 else
@@ -508,7 +508,7 @@ namespace WhiteCastle
             var actionCard=p.actionCard==0?null:Catalog.Cards[p.actionCard];
             if(actionCard!=null)
             {
-                var card=Image(seat,"ActionCard",actionCard.Asset,PlayerPoint(1535,475),PlayerSizeMm(CardWidthMm,CardHeightMm));cardRects[10+index]=card.rectTransform;
+                var card=Image(seat,"ActionCard",actionCard.Asset,PlayerPoint(1535,475),PlayerCardSize);cardRects[10+index]=card.rectTransform;
                 HoldCard(card.rectTransform,actionCard.Asset,"个人领地行动牌");
             }
             var lanternAssets=new List<string>();
@@ -520,7 +520,7 @@ namespace WhiteCastle
             var lanternRects=new List<RectTransform>();lanternCardRects[index]=lanternRects;
             for(int cardIndex=0;cardIndex<lanternAssets.Count;cardIndex++)
             {
-                var lanternCard=Image(seat,"LanternCard_"+cardIndex,lanternAssets[cardIndex],LanternCardPoint(cardIndex),PlayerSizeMm(CardWidthMm,CardHeightMm));
+                var lanternCard=Image(seat,"LanternCard_"+cardIndex,lanternAssets[cardIndex],LanternCardPoint(cardIndex),PlayerCardSize);
                 // BGA rotates the portrait card -90deg in CSS. Unity's y-up UI
                 // uses the opposite sign to produce the same screen orientation.
                 lanternCard.rectTransform.localRotation=Quaternion.Euler(0,0,90);
@@ -530,12 +530,12 @@ namespace WhiteCastle
             {
                 int target=8+index*3+c;var space=s.spaces[target];
                 var option=choices.FirstOrDefault(x=>x.target==target && x.id.StartsWith("place:"+selectedDie+":"));
-                var button=Button(seat,"",PlayerDomainPoint(c),PlayerSizeMm(20,20),()=>Choose(option.id),option!=null,Color.clear);
+                var button=Button(seat,"",PlayerDomainPoint(c),new Vector2(166.6667f, 166.6667f),()=>Choose(option.id),option!=null,Color.clear);
                 spaceRects[target]=(RectTransform)button.transform;Glow((RectTransform)button.transform,option!=null,true);
                 RenderPlacedDice((RectTransform)button.transform,space,true);
             }
             var controls=Rect(seat,"PlayerActions_"+index,PlayerControlsCenter,new Vector2(1050,65));
-            controls.localScale=Vector3.one*(PlayerControlsWidthMm*PlayerUnitsPerMm/1050);
+            controls.localScale=Vector3.one*(1750f/1050f);
             RaiseUiLayer(controls,s.active==index?11:10);
             if(s.active==index) actions=controls;
             if(!IsReplay)
@@ -548,7 +548,7 @@ namespace WhiteCastle
         }
         void PlayerIconCounter(RectTransform seat,string name,string icon,int value,Vector2 point)
         {
-            var image=Image(seat,name,"Bga/components/base/icons/"+icon,PlayerPoint(point.x,point.y),PlayerSizeMm(15,15));
+            var image=Image(seat,name,"Bga/components/base/icons/"+icon,PlayerPoint(point.x,point.y),new Vector2(125f, 125f));
             bool coin = icon == "coin";
             int maxSize = coin ? 66 : 52;
             var text = Label(image.rectTransform, value.ToString(), Vector2.zero, new Vector2(100,76), maxSize, Color.white);
@@ -593,7 +593,7 @@ namespace WhiteCastle
         {
             // Center the rotated card's ribbon on the printed ribbon at the left of the cutout.
             const float leftEdge = 775f, ribbonCenterY = 960f, overlapStep = 140f;
-            return PlayerPoint(leftEdge + CardHeightMm * PlayerUnitsPerMm * .5f + overlapStep * index, ribbonCenterY);
+            return PlayerPoint(leftEdge + PlayerCardSize.y * .5f + overlapStep * index, ribbonCenterY);
         }
         void Relay(RectTransform child,RectTransform owner)
         {

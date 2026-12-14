@@ -67,7 +67,7 @@ namespace WhiteCastle
 
         RectTransform CreateResourceBank(Resource resource)
         {
-            return Rect(board, "ResourceBank", BoardPoint(385 + 35 * ((int)resource - (int)Resource.Coin), 757), BoardSizeMm(12, 12));
+            return Rect(board, "ResourceBank", BoardPoint(385 + 35 * ((int)resource - (int)Resource.Coin), 757), new Vector2(20.7273f, 20.7273f));
         }
 
         static float ResourceFlightStagger(int count) => Mathf.Min(.08f, .44f / Mathf.Max(1, count - 1));

@@ -152,10 +152,10 @@ namespace WhiteCastle
                 case "domain": case "tile-color":
                     for(int row=0;row<3;row++)
                         if (Game.CanUseDomainBonus(row))
-                            BoardAction(choice,seats[player],PlayerDomainPoint(row),PlayerSizeMm(22,22));
+                            BoardAction(choice,seats[player],PlayerDomainPoint(row),new Vector2(183.3333f, 183.3333f));
                     break;
                 case "favor":
-                    BoardAction(choice,board,BoardPoint(765,226),BoardSizeMm(CardHeightMm,CardWidthMm));break;
+                    BoardAction(choice,board,BoardPoint(765,226),LandscapeBoardCardSize);break;
                 case "light":
                     var target=cardRects[10+player];BoardAction(choice,target,Vector2.zero,target.sizeDelta);break;
             }
@@ -177,15 +177,15 @@ namespace WhiteCastle
                         CardRowAction(choice,cardRects[cardKey],int.Parse(parts[1]),cardTask.amount);break;
                     case "garden": case "round-garden":
                         index=int.Parse(parts[1]);
-                        BoardAction(choice,board,GardenCardPoint(index),BoardSizeMm(CardHeightMm,CardWidthMm));break;
+                        BoardAction(choice,board,GardenCardPoint(index),LandscapeBoardCardSize);break;
                     case "yard":
                         TrainingYardAction(choice, int.Parse(parts[1]));
                         break;
                     case "audience":
-                        BoardAction(choice,board,BoardPoint(1015,715),BoardSizeMm(35,20));break;
+                        BoardAction(choice,board,BoardPoint(1015,715),new Vector2(60.4545f, 34.5455f));break;
                     case "domain":
                         index=int.Parse(parts[1]);
-                        BoardAction(choice,seats[player],PlayerDomainPoint(index),PlayerSizeMm(22,22));break;
+                        BoardAction(choice,seats[player],PlayerDomainPoint(index),new Vector2(183.3333f, 183.3333f));break;
                     case "favor":
                         DaimyoFavorAction(choice,int.Parse(parts[1]));break;
                     case "tile": case "effect-tile":
@@ -197,7 +197,7 @@ namespace WhiteCastle
                         int room=Array.IndexOf(s.rooms,cardId);var target=cardRects[room>=0?room:10+player];
                         CardRowAction(choice,target,int.Parse(parts[1]),cardId);break;
                     case "principal":
-                        BoardAction(choice,board,OutsideActionPoint(parts[1]),BoardSizeMm(22,22));break;
+                        BoardAction(choice,board,OutsideActionPoint(parts[1]),new Vector2(38f, 38f));break;
                     case "effect":
                         var effect=s.tasks[0].children[int.Parse(parts[1])];
                         if (IsBoardEffect(effect)) BoardEffectAction(choice, effect);
@@ -224,7 +224,7 @@ namespace WhiteCastle
                     }
                     else
                     {
-                        BoardAction(choice, board, CourtierPoint(room), BoardSizeMm(40, 55));
+                        BoardAction(choice, board, CourtierPoint(room), new Vector2(69.0909f, 95f));
                     }
                 }
             }

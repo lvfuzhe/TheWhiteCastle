@@ -151,9 +151,11 @@ namespace WhiteCastle
         {
             if(index==0 || personal) return Vector2.zero;
             // The bottom die rests on the printed center. Stagger later dice so both faces remain visible.
-            return BoardSizeMm(4.8f, 4.8f);
+            return new Vector2(8.2909f, 8.2909f);
         }
-        const float WellDieSideMm = 11.5f;
+        static readonly Vector2 BoardDieSize = new Vector2(27.6364f, 27.6364f);
+        static readonly Vector2 PlayerDieSize = new Vector2(133.3333f, 133.3333f);
+        static readonly Vector2 WellDieSize = new Vector2(19.8636f, 19.8636f);
         const int WellDicePerRow = 4;
 
         // Use the strip to the right of both reward tiles. Three rows can fit a full four-player round.
@@ -167,12 +169,13 @@ namespace WhiteCastle
             face.gameObject.AddComponent<TabletopPieceDepth>().IsDie=true;
             return face;
         }
+        static Vector2 PlacedDieSize(bool well, bool personal) => well ? WellDieSize : personal ? PlayerDieSize : BoardDieSize;
+
         void RenderPlacedDice(RectTransform slot,Space space,bool personal)
         {
             bool well = space.id == 7;
             var layout = well ? Rect(board, "WellDice", Vector2.zero, Vector2.zero) : slot;
-            float side = well ? WellDieSideMm : DieSideMm;
-            var size = personal ? PlayerSizeMm(side, side) : BoardSizeMm(side, side);
+            var size = PlacedDieSize(well, personal);
             for(int index=0;index<space.dice.Count;index++)
             {
                 var die = space.dice[index];
@@ -205,7 +208,7 @@ namespace WhiteCastle
                         throw new Exception("Smoke: die base is off-center or a stacked face is incorrect");
                     face.GetWorldCorners(corners);
                     float side=Vector3.Distance(root.InverseTransformPoint(corners[0]),root.InverseTransformPoint(corners[3]));
-                    if(Mathf.Abs(side-(well ? WellDieSideMm : DieSideMm)*PhysicalUnits((RectTransform)slot.parent))>.1f ||
+                    if(Mathf.Abs(side-PlacedDieSize(well, space.owner >= 0).x * slot.parent.localScale.x)>.1f ||
                         face.GetComponent<TabletopPieceDepth>()?.IsDie!=true ||
                         (!motion.IsBusy && !visual.gameObject.activeInHierarchy))
                         throw new Exception("Smoke: die scale, depth, shadow or landed visibility is incorrect");
