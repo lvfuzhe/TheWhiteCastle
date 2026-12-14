@@ -44,6 +44,14 @@ namespace WhiteCastle
                 Validate(state);
                 State = state.Copy();
             }
+            if (SimplifiesCourtierActions)
+            {
+                // Saved positions may already have queued the audience ahead of the refill.
+                for (int i = 0; i + 1 < State.tasks.Count; i++)
+                    if (State.tasks[i].kind == "courtier" && State.tasks[i].arg == ClimbCompleted &&
+                        State.tasks[i + 1].kind == "refill-room")
+                        (State.tasks[i], State.tasks[i + 1]) = (State.tasks[i + 1], State.tasks[i]);
+            }
             if (State.tasks.Count > 0 && (resume || combineCardRewards)) Pump();
         }
         // This rules instance belongs to one search or match worker.
@@ -871,10 +879,9 @@ namespace WhiteCastle
                     ContinueCourtierAction(task, AudienceCompleted, firstFloorOnly);
                     break;
                 case "climb":
-                    bool audienceBeforeRefill = PrefersCourtierClimb(task);
                     int piece=int.Parse(a[1]),room=int.Parse(a[2]);int levels=Floor(room)-Floor(p.courtiers[piece]);
                     PayResource(Resource.Pearl,levels==1?2:5);p.courtiers[piece]=room;
-                    if (!audienceBeforeRefill || room == 6) ContinueCourtierAction(task, ClimbCompleted);
+                    ContinueCourtierAction(task, ClimbCompleted);
                     if(room==6)
                     {
                         s.daimyoArrivals.Add(s.active * 5 + piece);
@@ -892,7 +899,6 @@ namespace WhiteCastle
                             Push(new Effect("refill-room",1,room-1));
                             lightCard=0;
                         }
-                        if (audienceBeforeRefill) ContinueCourtierAction(task, ClimbCompleted);
                         Push(new Effect("light",1,lightCard));
                     }
                     break;
