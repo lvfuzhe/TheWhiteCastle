@@ -13,9 +13,9 @@ sealed record SearchArchive(State State, int[] BridgeBeforePlacement, SetupReque
 
 sealed class SearchArchives(string directory, string presetSignature, ILogger<SearchArchives> logger)
 {
-    // Bump when rules or search changes invalidate old checkpoints.
-    const int CurrentVersion = 4;
-    const int PreviousVersion = 3;
+    // Bump when rules or search change the checkpoint format.
+    const int CurrentVersion = 5;
+    const int CourtierOrderVersion = 4;
     const int UncompressedVersion = 2;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -83,7 +83,7 @@ sealed class SearchArchives(string directory, string presetSignature, ILogger<Se
         try
         {
             var header = ReadHeader(path, id);
-            if (header.Version is not (CurrentVersion or PreviousVersion or UncompressedVersion) || header.Preset != presetSignature)
+            if (header.Version is < UncompressedVersion or > CurrentVersion || header.Preset != presetSignature)
                 throw new InvalidOperationException("搜索存档与当前规则或弱档参数版本不兼容。");
             using var file = File.OpenRead(Path.Combine(path, "tree.json.gz"));
             using var compressed = new GZipStream(file, CompressionMode.Decompress);
@@ -91,7 +91,7 @@ sealed class SearchArchives(string directory, string presetSignature, ILogger<Se
             if (archive?.State?.players?.Length != 2 || archive.Setup == null || archive.Settings == null ||
                 archive.Path == null || archive.Checkpoint == null)
                 throw new InvalidDataException("Invalid search archive contents.");
-            if (header.Version < CurrentVersion && archive.Checkpoint.SimplifyCourtierActions)
+            if (header.Version < CourtierOrderVersion && archive.Checkpoint.SimplifyCourtierActions)
                 throw new InvalidOperationException("这份搜索存档使用旧的家臣结算顺序，请重新搜索。");
             return archive;
         }

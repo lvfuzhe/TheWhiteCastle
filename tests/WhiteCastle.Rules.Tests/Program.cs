@@ -87,6 +87,37 @@ Rules CastleRows(int[] colors,int card=102,int seals=2)
     Array.Copy(colors,rules.State.roomColors,3);
     var die=rules.Ends().Last(d=>d.color==0);rules.Apply("place:"+die.id+":0");return rules;
 }
+{
+    var rules = new Rules(Ready().State, resume: false, simplifyActions: true, combineCardRewards: true);
+    var state = rules.State;
+    rules.Current.resources[(int)Resource.Seal] = 3;
+    state.rooms = new[] { 102, 109, 110, 202, 206 };
+    Array.Fill(state.roomColors, (int)DieColor.Red);
+    var choices = new List<Choice>();
+
+    state.tasks.Add(Catalog.Do("tile-red"));
+    rules.FillChoices(choices);
+    Check(choices.Any(choice => choice.id == "tile:1:1"), "manual tile selection offers equivalent paid rows");
+    rules.FillChoices(choices, collapseEquivalentCardChoices: true);
+    Check(choices.Any(choice => choice.id == "tile:0:0") &&
+          choices.All(choice => choice.id != "tile:1:1" && choice.id != "tile:2:1") &&
+          choices.Any(choice => choice.id == "tile:3:0"),
+        "red tiles retain one paid courtier row and the separate free courtier row");
+
+    state.tasks[0] = Catalog.Do("tile-light");
+    rules.FillChoices(choices, collapseEquivalentCardChoices: true);
+    Check(choices.Any(choice => choice.id == "tile:3:1") &&
+          choices.All(choice => choice.id != "tile:4:1" && choice.id != "tile:0:0") &&
+          choices.Any(choice => choice.id == "skip"),
+        "white scrolls retain one equivalent light row and preserve skip");
+
+    state.tasks[0] = new Effect("order", children: new[] { Catalog.Do("tile-red"), Catalog.Do("tile-red") });
+    rules.FillChoices(choices, collapseEquivalentCardChoices: true);
+    Check(choices.Any(choice => choice.id == "effect-tile:0:0:0") &&
+          choices.Any(choice => choice.id == "effect-tile:1:0:0") &&
+          choices.All(choice => choice.id != "effect-tile:0:1:1" && choice.id != "effect-tile:1:1:1"),
+        "each independent tile reward keeps its own representative");
+}
 foreach(bool reverse in new[]{false,true})
 {
     var rules=CastleRows(new[]{1,0,0});int player=rules.State.active;

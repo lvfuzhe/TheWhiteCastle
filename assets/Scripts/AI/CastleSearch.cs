@@ -639,6 +639,7 @@ namespace WhiteCastle
         readonly CastleHeuristics estimates;
         readonly CastleDeploymentChoices deploymentChoices;
         readonly CastleAnalysisGoals analysisGoals;
+        readonly bool collapseEquivalentCardChoices;
         readonly List<Choice> choices = new List<Choice>(128);
         CastleDuelPolicy placementPolicy;
         double placementPolicyMean;
@@ -651,19 +652,20 @@ namespace WhiteCastle
         internal bool SimplifiesActions => rules.SimplifyActions;
         internal void FillAnalysisChoices(List<Choice> destination, bool prioritizeParallelIncome = false)
         {
-            rules.FillChoices(destination);
+            rules.FillChoices(destination, collapseEquivalentCardChoices);
             if (prioritizeParallelIncome) estimates.PrioritizeParallelIncome(destination);
         }
         internal void NormalizePendingCardRewards() => rules.NormalizePendingCardRewards();
 
         internal CastleSimulation(int count, AiPreset preset, bool simplifyActions = false, bool useSeatPolicy = true,
             CastleAnalysisGoals analysisGoals = null, bool combineCardRewards = false,
-            bool simplifyCourtierActions = false)
+            bool simplifyCourtierActions = false, bool collapseEquivalentCardChoices = false)
         {
             rules = Rules.ForSimulation(count, simplifyActions, useSeatPolicy ? preset.SimplifyForSeat : null,
                 combineCardRewards, simplifyCourtierActions);
             this.preset = preset;
             this.analysisGoals = analysisGoals;
+            this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
             estimates = new CastleHeuristics(rules, preset, count);
             deploymentChoices = new CastleDeploymentChoices(rules);
         }
@@ -707,7 +709,7 @@ namespace WhiteCastle
         {
             estimates.ResetOpponentChoices();
             placementPolicyReady = false;
-            rules.FillChoices(choices);
+            rules.FillChoices(choices, collapseEquivalentCardChoices);
             bool incomeFirst = pruneRewards && estimates.PrioritizeParallelIncome(choices);
             if (!incomeFirst && !UsesCustomMoveGoal && (!preset.publicDuelSearch || rollout))
             {

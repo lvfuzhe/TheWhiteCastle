@@ -37,7 +37,8 @@ namespace WhiteCastle
             : this(state, preset, ownGoal, opponentGoal, (ulong)Random.Shared.NextInt64(),
                 (ulong)Random.Shared.NextInt64(), prepareRoot: prepareRoot,
                 actionLabel: PositionEditor.ActionLabel, chanceLabel: ChanceLabel,
-                prioritizeParallelIncome: prioritizeParallelIncome, simplifyCourtierActions: simplifyCourtierActions) { }
+                prioritizeParallelIncome: prioritizeParallelIncome, simplifyCourtierActions: simplifyCourtierActions,
+                collapseEquivalentCardChoices: true) { }
 
         static string ChanceLabel(State state, int room) => room < 0
             ? "新一轮骰点 · " + string.Join(" / ", state.bridge.GroupBy(die => die.color)

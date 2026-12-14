@@ -247,14 +247,14 @@ namespace WhiteCastle
             FillChoices(options);
             return options;
         }
-        internal void FillChoices(List<Choice> options)
+        internal void FillChoices(List<Choice> options, bool collapseEquivalentCardChoices = false)
         {
             options.Clear();
             var s=State;var p=Current;
             if(s.phase==Phase.Finished) return;
             if(SimplifyActions && s.tasks.Count>0 && IsFlexibleGain(s.tasks[0]))
                 FillResourceAllocations(options,s.tasks[0].amount);
-            else if(s.tasks.Count>0) FillTaskChoices(options,s.tasks[0]);
+            else if(s.tasks.Count>0) FillTaskChoices(options,s.tasks[0],collapseEquivalentCardChoices);
             else if(s.phase==Phase.Draft)
             {
                 if(s.placed) options.Add(new Choice("confirm","确定起始选择"));
@@ -492,7 +492,7 @@ namespace WhiteCastle
             return true;
         }
 
-        internal void FillTaskChoices(List<Choice> options,Effect task)
+        internal void FillTaskChoices(List<Choice> options,Effect task,bool collapseEquivalentCardChoices = false)
         {
             options.Clear();
             var p=Current;var s=State;
@@ -531,7 +531,7 @@ namespace WhiteCastle
                         var child=task.children[i];
                         if(CastleTileEffect(child)!=null)
                         {
-                            if(!AddTileChoices(options,child,"effect-tile:"+i))
+                            if(!AddTileChoices(options,child,"effect-tile:"+i,collapseEquivalentCardChoices))
                                 add("skip-effect:"+i,"放弃 "+Catalog.Describe(child),null,-1);
                         }
                         else if (child.kind == "pay")
@@ -564,7 +564,7 @@ namespace WhiteCastle
                     add("reveal-room","翻开补充房间牌",null,task.arg);
                     return;
                 case "pay":
-                    if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
+                    if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile",collapseEquivalentCardChoices);
                     else if(TryActionPayment(task,out var payment))
                         AddChoice(options,new Choice("pay",Catalog.Describe(task)),payment);
                     break;
@@ -647,7 +647,7 @@ namespace WhiteCastle
                     for(int i=0;i<3;i++) if(s.favorOwners[i]<0) add("favor:"+i,"大名恩惠 "+(i+1)+" · "+Catalog.Describe(favors[i]),Catalog.DaimyoAsset(s.daimyo),i);
                     return;
                 default:
-                    if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile");
+                    if(CastleTileEffect(task)!=null) AddTileChoices(options,task,"tile",collapseEquivalentCardChoices);
                     break;
             }
             options.Add(new Choice("skip","放弃这项行动"));
@@ -665,11 +665,13 @@ namespace WhiteCastle
             int firstTile = room < 3 ? room * 3 : 9 + (room - 3) * 2;
             return kind == "tile-" + Catalog.Colors[State.roomColors[firstTile + row]];
         }
-        bool AddTileChoices(List<Choice> options, Effect source, string command)
+        bool AddTileChoices(List<Choice> options, Effect source, string command, bool collapseEquivalentCardChoices)
         {
             if (source.kind == "pay" && !TryPayment((Resource)source.arg,source.amount,out _)) return false;
             int initialCount = options.Count;
             string kind = CastleTileEffect(source).kind;
+            // This list is local to one source reward, so separate rewards can still be taken in either order.
+            var effects = collapseEquivalentCardChoices ? new List<Effect>() : null;
             for (int room = 0; room < State.rooms.Length; room++)
             {
                 if (State.rooms[room] == 0) continue;
@@ -679,11 +681,31 @@ namespace WhiteCastle
                     var effect = card.rows[row];
                     if (!TileRowMatches(kind,room,row,card.darkRow)) continue;
                     if (!TryActionPayment(effect,out var exchange,source)) continue;
+                    if (!KeepCardEffect(effects,effect)) continue;
                     AddChoice(options,new Choice(command + ":" + room + ":" + row,
                         "房间 " + (room + 1) + " · " + Catalog.Describe(effect), card.Asset, room),exchange);
                 }
             }
             return options.Count > initialCount;
+        }
+
+        static bool KeepCardEffect(List<Effect> effects, Effect effect)
+        {
+            if (effects == null) return true;
+            foreach (var existing in effects)
+                if (SameEffect(existing,effect)) return false;
+            effects.Add(effect);
+            return true;
+        }
+
+        static bool SameEffect(Effect left, Effect right)
+        {
+            if (ReferenceEquals(left,right)) return true;
+            if (left.kind != right.kind || left.amount != right.amount || left.arg != right.arg ||
+                left.children.Count != right.children.Count) return false;
+            for (int i = 0; i < left.children.Count; i++)
+                if (!SameEffect(left.children[i],right.children[i])) return false;
+            return true;
         }
         public IReadOnlyList<(int player, Resource resource, int amount)> Apply(string id)
         {

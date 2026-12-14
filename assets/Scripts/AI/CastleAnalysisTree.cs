@@ -28,7 +28,7 @@ namespace WhiteCastle
     {
         readonly CastleSimulation rootState, simulation;
         readonly AiPreset preset;
-        readonly bool prioritizeParallelIncome, simplifyCourtierActions;
+        readonly bool prioritizeParallelIncome, simplifyCourtierActions, collapseEquivalentCardChoices;
         readonly Func<State, Choice, string> actionLabel;
         readonly Func<State, int, string> chanceLabel;
         readonly CastlePositionKeys positionKeys = new();
@@ -181,11 +181,13 @@ namespace WhiteCastle
         internal CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
             ulong seed, ulong salt, bool prepareRoot = true,
             Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null,
-            bool prioritizeParallelIncome = true, bool simplifyCourtierActions = false)
+            bool prioritizeParallelIncome = true, bool simplifyCourtierActions = false,
+            bool collapseEquivalentCardChoices = false)
         {
             this.preset = preset;
             this.prioritizeParallelIncome = prioritizeParallelIncome;
             this.simplifyCourtierActions = simplifyCourtierActions;
+            this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
             this.actionLabel = actionLabel;
             this.chanceLabel = chanceLabel;
             randomState = seed;
@@ -202,7 +204,8 @@ namespace WhiteCastle
             rootState.NormalizePendingCardRewards();
             goals?.Capture(rootState);
             simulation = new CastleSimulation(2, preset, simplifyActions: true, analysisGoals: goals,
-                combineCardRewards: true, useSeatPolicy: false, simplifyCourtierActions: simplifyCourtierActions);
+                combineCardRewards: true, useSeatPolicy: false, simplifyCourtierActions: simplifyCourtierActions,
+                collapseEquivalentCardChoices: collapseEquivalentCardChoices);
             simulation.CopyFrom(rootState);
             ownSeat = simulation.PlayerToMove;
             root = FindNode(0);
@@ -769,7 +772,7 @@ namespace WhiteCastle
             index = 0;
             gardenPlan.Clear();
             if (count < 2) return false;
-            gardenSettlement ??= new CastleRoundGardenSettlement(preset, simplifyCourtierActions);
+            gardenSettlement ??= new CastleRoundGardenSettlement(preset, simplifyCourtierActions, collapseEquivalentCardChoices);
             if (!gardenSettlement.Plan(simulation, legal, gardenPlan, cancellation, deadline, prioritizeParallelIncome))
                 return false;
             simulation.Apply(gardenPlan[index++]);
