@@ -231,7 +231,8 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         {
             RequireIdle(request.Revision);
             return GetTree(request.OwnStrategy, request.OpponentStrategy)
-                .SetBranchClosed(request.Path, request.Id, request.Closed, ValidateOptions(request.Options), request.CloseBelow);
+                .SetBranchClosed(request.Path, request.Id, request.Closed, ValidateOptions(request.Options),
+                    request.CloseBelow, request.Below);
         }
     }
 

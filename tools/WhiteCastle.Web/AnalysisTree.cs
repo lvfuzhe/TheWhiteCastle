@@ -5,7 +5,8 @@ namespace WhiteCastle.Web
     sealed record TreeRequest(int Revision, int[] Path, string OpponentStrategy = null, string OwnStrategy = null,
         bool Fold = false, TreeOptions Options = null);
     sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
-        string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null, bool CloseBelow = false);
+        string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null, bool CloseBelow = false,
+        string[] Below = null);
     sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
         TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false,
         bool LeadsToRoundRoll = false);
@@ -52,7 +53,8 @@ namespace WhiteCastle
             return Describe(node, trail, options);
         }
 
-        public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options, bool closeBelow = false)
+        public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options,
+            bool closeBelow = false, string[] below = null)
         {
             var trail = new List<Step>();
             var node = Replay(path, trail, stopAtRoundRoll: true);
@@ -65,11 +67,28 @@ namespace WhiteCastle
             {
                 if (!closed || edge.Closed)
                     throw new InvalidOperationException("请从开启的动作批量关闭下方分支。");
-                var below = node.Edges.OrderByDescending(candidate =>
-                        candidate.Target is { Estimate.Weight: > 0 } target ? target.Estimate.Margin : double.NegativeInfinity)
-                    .SkipWhile(candidate => candidate != edge).Skip(1).Where(candidate => !candidate.Closed).ToArray();
-                foreach (var candidate in below) SetClosed(node, candidate, true);
-                if (below.Length > 0) RefreshAncestors(new HashSet<Node> { node });
+                Edge[] targets;
+                if (below != null)
+                {
+                    var ids = below.ToHashSet(StringComparer.Ordinal);
+                    targets = node.Edges.Where(candidate => ids.Contains(candidate.Id)).ToArray();
+                    if (ids.Contains(id) || targets.Length != ids.Count)
+                        throw new InvalidOperationException("动作分支已更新，请重新选择要关闭的范围。");
+                }
+                else
+                {
+                    targets = node.Edges.OrderByDescending(candidate =>
+                            candidate.Target is { Estimate.Weight: > 0 } target ? target.Estimate.Margin : double.NegativeInfinity)
+                        .SkipWhile(candidate => candidate != edge).Skip(1).ToArray();
+                }
+                bool changed = false;
+                foreach (var candidate in targets)
+                {
+                    if (candidate.Closed) continue;
+                    SetClosed(node, candidate, true);
+                    changed = true;
+                }
+                if (changed) RefreshAncestors(new HashSet<Node> { node });
             }
             else if (edge.Closed != closed)
             {

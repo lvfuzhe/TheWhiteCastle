@@ -292,7 +292,8 @@ function updateControls() {
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
   byId('compare').disabled = locked || !canCompare || ![...actionRows.values()].some(row => row.selected?.checked);
   const openBranches = [...actionRows.values()].filter(row => !row.closed).length;
-  const sortedByMargin = byId('sort').value === 'margin';
+  const sort = byId('sort').value;
+  const canCloseBelow = sort === 'margin' || sort === 'reply-win-rate';
   let hasOpenBelow = false;
   for (const button of actions.querySelectorAll('.manual-action .execute')) button.disabled = locked;
   for (const card of Array.from(actions.children).reverse()) {
@@ -303,7 +304,7 @@ function updateControls() {
     row.reply.pathButton.disabled = row.dive.disabled;
     if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
     if (row.closeBelow) {
-      row.closeBelow.hidden = !sortedByMargin || row.closed || !hasOpenBelow;
+      row.closeBelow.hidden = !canCloseBelow || row.closed || !hasOpenBelow;
       row.closeBelow.disabled = locked;
     }
     if (row.selected) row.selected.disabled = locked || !canCompare || row.closed;
@@ -353,7 +354,13 @@ function renderActions(previousSelections = []) {
     if (closeBelow) {
       closeBelow.hidden = true;
       closeBelow.setAttribute('aria-label', '关闭「' + action.label + '」下方的所有分支');
-      closeBelow.addEventListener('click', () => toggleBranch(action.id, true, true));
+      closeBelow.addEventListener('click', () => {
+        const cards = Array.from(actions.children);
+        const below = cards.slice(cards.indexOf(actionRows.get(action.id).card) + 1)
+          .filter(card => card.dataset.closed === 'false')
+          .map(card => card.dataset.action);
+        toggleBranch(action.id, true, below);
+      });
     }
     const execute = root ? element('button', 'button execute', '执行') : null;
     execute?.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
@@ -384,7 +391,7 @@ function renderActions(previousSelections = []) {
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
     actionRows.set(action.id, { card, actionLabel, percent, count, exploration, meter, execute, dive, toggle, closeBelow, selected, terminalValues,
-      visits: 0, margin: null, closed, reply });
+      visits: 0, margin: null, replyWinRate: null, closed, reply });
     actions.append(card);
   }
   if (root && currentTree?.kind === 'decision') {
@@ -469,6 +476,7 @@ function showTree(next) {
     const result = action?.result;
     row.visits = chance ? action?.naturalVisits ?? 0 : visits;
     row.margin = result?.margin ?? null;
+    row.replyWinRate = action?.reply?.winRate ?? null;
     row.percent.textContent = row.closed ? '已关闭' : total ? (ratio * 100).toFixed(1) + '%' : '—';
     row.exploration.hidden = !action?.reducedExploration;
     row.count.textContent = formatter.format(visits) + ' 次访问 / ' + formatter.format(result?.samples ?? 0) + ' 样本';
@@ -555,12 +563,13 @@ function showReply(row, reply) {
   row.pathButton.title = moves.join(' › ');
 }
 
-function toggleBranch(id, closed, closeBelow = false) {
+function toggleBranch(id, closed, below) {
   if (dirty) return;
   return runWorkspaceRequest(async () => {
     branchError();
-    const next = await (await request('/api/tree/branch', analysisPayload({
-      path: currentTree?.path ?? [], id, closed, closeBelow, options: replyOptions()
+    const endpoint = below ? '/api/tree/branch/close-below' : '/api/tree/branch';
+    const next = await (await request(endpoint, analysisPayload({
+      path: currentTree?.path ?? [], id, closed, below, options: replyOptions()
     }))).json();
     showTree(next);
   }, error => branchError(error.status === 404
@@ -597,6 +606,8 @@ function orderRows() {
   if (sort === 'visits') rows.sort((a, b) => b.visits - a.visits);
   if (sort === 'margin') rows.sort((a, b) =>
     (b.margin ?? -Infinity) - (a.margin ?? -Infinity));
+  if (sort === 'reply-win-rate') rows.sort((a, b) =>
+    (b.replyWinRate ?? -Infinity) - (a.replyWinRate ?? -Infinity));
   rows.forEach((row, index) => {
     if (actions.children[index] !== row.card) actions.insertBefore(row.card, actions.children[index]);
   });

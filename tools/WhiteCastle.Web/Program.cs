@@ -61,6 +61,8 @@ app.MapPost("/api/tree", (TreeRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.Inspect(request)));
 app.MapPost("/api/tree/branch", (TreeBranchRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.SetBranchClosed(request)));
+app.MapPost("/api/tree/branch/close-below", (TreeBranchRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.SetBranchClosed(request with { Closed = true, CloseBelow = true, Below = request.Below ?? [] })));
 app.MapGet("/api/search/archives", (SearchArchives archives) => Edit(archives.List));
 app.MapPost("/api/search/archives", (SaveSearchRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.SaveSearch(request)));
