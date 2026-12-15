@@ -30,6 +30,7 @@ namespace WhiteCastle
         readonly AiPreset preset;
         readonly bool prioritizeParallelIncome, simplifyCourtierActions, collapseEquivalentCardChoices,
             collapseEquivalentCourtierChoices;
+        readonly bool preferBestOpponentRefill;
         readonly Func<State, Choice, string> actionLabel;
         readonly Func<State, int, string> chanceLabel;
         readonly CastlePositionKeys positionKeys = new();
@@ -48,6 +49,7 @@ namespace WhiteCastle
         sealed class Node
         {
             public readonly int Id, Depth, Seat, Hand;
+            public readonly int FinalRoundRefills;
             public readonly string Kind;
             public readonly bool FinalDraft, ResourceOrGarden, RoundRoll;
             public readonly List<Edge> Edges = new();
@@ -74,6 +76,8 @@ namespace WhiteCastle
                 }
                 Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
                 RoundRoll = Kind == "chance" && board.tasks.Count == 0;
+                if (Kind == "chance" && !RoundRoll && board.round == State.RoundCount)
+                    FinalRoundRefills = board.tasks[0].arg < 3 ? board.stewardDeck.Count : board.diplomatDeck.Count;
             }
         }
 
@@ -183,13 +187,15 @@ namespace WhiteCastle
             ulong seed, ulong salt, bool prepareRoot = true,
             Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null,
             bool prioritizeParallelIncome = true, bool simplifyCourtierActions = false,
-            bool collapseEquivalentCardChoices = false, bool collapseEquivalentCourtierChoices = true)
+            bool collapseEquivalentCardChoices = false, bool collapseEquivalentCourtierChoices = true,
+            bool preferBestOpponentRefill = false)
         {
             this.preset = preset;
             this.prioritizeParallelIncome = prioritizeParallelIncome;
             this.simplifyCourtierActions = simplifyCourtierActions;
             this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
             this.collapseEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
+            this.preferBestOpponentRefill = preferBestOpponentRefill;
             this.actionLabel = actionLabel;
             this.chanceLabel = chanceLabel;
             randomState = seed;
