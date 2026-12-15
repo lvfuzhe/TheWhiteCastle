@@ -39,7 +39,7 @@ internal sealed partial class CastleAnalysisTree
             prioritizeParallelIncome: checkpoint.PrioritizeParallelIncome,
             simplifyCourtierActions: checkpoint.SimplifyCourtierActions,
             collapseEquivalentCardChoices: checkpoint.CollapseEquivalentCardChoices,
-            collapseEquivalentCourtierChoices: checkpoint.CollapseEquivalentCourtierChoices, preferBestOpponentRefill: true);
+            collapseEquivalentCourtierChoices: checkpoint.CollapseEquivalentCourtierChoices, preferWorstFinalRoundRefill: true);
         var nodes = new Node[checkpoint.Nodes.Length];
         var links = new HashSet<int>();
         var buffers = new List<State>();

@@ -18,11 +18,11 @@ namespace WhiteCastle
             public readonly Edge Next;
             public readonly bool HasReply;
             public readonly double? UnexpandedRollWeight;
-            public readonly bool UsesBestOpponentRefill;
+            public readonly bool UsesWorstFinalRoundRefill;
 
             public ReplyEstimate(double? winRate, double? margin, long coverage, double samples,
                 Edge next = null, bool hasReply = false, double? unexpandedRollWeight = null,
-                bool usesBestOpponentRefill = false)
+                bool usesWorstFinalRoundRefill = false)
             {
                 WinRate = winRate;
                 Margin = margin;
@@ -31,20 +31,20 @@ namespace WhiteCastle
                 Next = next;
                 HasReply = hasReply;
                 UnexpandedRollWeight = unexpandedRollWeight;
-                UsesBestOpponentRefill = usesBestOpponentRefill;
+                UsesWorstFinalRoundRefill = usesWorstFinalRoundRefill;
             }
         }
 
         ReplyEstimate EstimateReply(Node node) => node.Kind switch
         {
             "terminal" => FromSamples(node, long.MaxValue),
-            "chance" when PrefersBestOpponentRefill(node) => ChooseOpponentRefill(node),
+            "chance" when PrefersWorstFinalRoundRefill(node) => ChooseWorstRefill(node),
             "chance" => AverageOutcomes(node),
             _ => ChooseReply(node)
         };
 
-        bool PrefersBestOpponentRefill(Node node) =>
-            preferBestOpponentRefill && node.FinalRoundRefills > 0 && node.Seat != ownSeat;
+        bool PrefersWorstFinalRoundRefill(Node node) =>
+            preferWorstFinalRoundRefill && node.FinalRoundRefills > 0;
 
         static ReplyEstimate FromSamples(Node node, long coverage) =>
             node.Estimate.Weight > 0
@@ -82,7 +82,7 @@ namespace WhiteCastle
 
             return new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
                 !maximize || best.HasReply || chosen.ForcedOpponent, best.UnexpandedRollWeight,
-                best.UsesBestOpponentRefill);
+                best.UsesWorstFinalRoundRefill);
         }
 
         static ReplyEstimate DecisionReply(Node node, Edge edge)
@@ -90,7 +90,7 @@ namespace WhiteCastle
             var target = edge.Target;
             var reply = target.Reply;
             // Keep the worst refill when backing up the line. The rollout mean includes other draws.
-            if (target.Kind == "terminal" || reply.UsesBestOpponentRefill || reply.Coverage == long.MaxValue ||
+            if (target.Kind == "terminal" || reply.UsesWorstFinalRoundRefill || reply.Coverage == long.MaxValue ||
                 reply.WinRate is not double rate || reply.Margin is not double margin)
                 return reply;
 
@@ -126,7 +126,7 @@ namespace WhiteCastle
             return maximize ? margin.CompareTo(otherMargin) : otherMargin.CompareTo(margin);
         }
 
-        static ReplyEstimate ChooseOpponentRefill(Node node)
+        static ReplyEstimate ChooseWorstRefill(Node node)
         {
             long coverage = long.MaxValue;
             int sampled = 0;
@@ -140,18 +140,18 @@ namespace WhiteCastle
                 var candidate = edge.Target.Reply;
                 if (chosen != null)
                 {
-                    int comparison = best.WinRate.Value.CompareTo(rate);
-                    if (comparison == 0) comparison = CompareReplyMargins(candidate, best, maximize: false);
+                    int comparison = CompareReplyMargins(candidate, best, maximize: false);
+                    if (comparison == 0) comparison = best.WinRate.Value.CompareTo(rate);
                     if (comparison < 0 || comparison == 0 && edge.Visits <= chosen.Visits) continue;
                 }
                 best = candidate;
                 chosen = edge;
             }
 
-            if (chosen == null) return new(null, null, 0, 0, usesBestOpponentRefill: true);
+            if (chosen == null) return new(null, null, 0, 0, usesWorstFinalRoundRefill: true);
             if (sampled < node.FinalRoundRefills) coverage = 0;
             return new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
-                hasReply: true, usesBestOpponentRefill: true);
+                hasReply: true, usesWorstFinalRoundRefill: true);
         }
 
         static ReplyEstimate AverageOutcomes(Node node)
@@ -161,7 +161,7 @@ namespace WhiteCastle
             Edge representative = null;
             bool hasReply = false;
             bool includesRoundRoll = node.RoundRoll;
-            bool usesBestOpponentRefill = false;
+            bool usesWorstFinalRoundRefill = false;
             foreach (var edge in node.Edges)
             {
                 if (edge.NaturalVisits == 0) continue;
@@ -189,7 +189,7 @@ namespace WhiteCastle
                 squaredWeights += edge.NaturalVisits * (double)edge.NaturalVisits /
                     Math.Min(edge.NaturalVisits, outcome.Samples);
                 coverage = Math.Min(coverage, outcome.Coverage);
-                usesBestOpponentRefill |= outcome.UsesBestOpponentRefill;
+                usesWorstFinalRoundRefill |= outcome.UsesWorstFinalRoundRefill;
                 bool outcomeHasReply = outcome.HasReply || edge.ForcedOpponent;
                 if (representative == null || (outcomeHasReply && !hasReply) ||
                     (outcomeHasReply == hasReply && edge.NaturalVisits > representative.NaturalVisits))
@@ -202,7 +202,7 @@ namespace WhiteCastle
             return draws == 0 ? FromSamples(node, 0) :
                 new(wins / draws, margin / draws, Math.Min(coverage, draws),
                     draws * (double)draws / squaredWeights, representative, hasReply,
-                    includesRoundRoll ? unexpandedRolls / draws : null, usesBestOpponentRefill);
+                    includesRoundRoll ? unexpandedRolls / draws : null, usesWorstFinalRoundRefill);
         }
 
         double ReplyUtility(Node node, Edge edge)

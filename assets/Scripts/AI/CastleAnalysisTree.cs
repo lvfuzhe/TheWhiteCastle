@@ -30,7 +30,7 @@ namespace WhiteCastle
         readonly AiPreset preset;
         readonly bool prioritizeParallelIncome, simplifyCourtierActions, collapseEquivalentCardChoices,
             collapseEquivalentCourtierChoices;
-        readonly bool preferBestOpponentRefill;
+        readonly bool preferWorstFinalRoundRefill;
         readonly Func<State, Choice, string> actionLabel;
         readonly Func<State, int, string> chanceLabel;
         readonly CastlePositionKeys positionKeys = new();
@@ -188,14 +188,14 @@ namespace WhiteCastle
             Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null,
             bool prioritizeParallelIncome = true, bool simplifyCourtierActions = false,
             bool collapseEquivalentCardChoices = false, bool collapseEquivalentCourtierChoices = true,
-            bool preferBestOpponentRefill = false)
+            bool preferWorstFinalRoundRefill = false)
         {
             this.preset = preset;
             this.prioritizeParallelIncome = prioritizeParallelIncome;
             this.simplifyCourtierActions = simplifyCourtierActions;
             this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
             this.collapseEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
-            this.preferBestOpponentRefill = preferBestOpponentRefill;
+            this.preferWorstFinalRoundRefill = preferWorstFinalRoundRefill;
             this.actionLabel = actionLabel;
             this.chanceLabel = chanceLabel;
             randomState = seed;
