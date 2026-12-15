@@ -244,7 +244,6 @@ namespace WhiteCastle
             Recording=new Match {openingSeed=openingSeed};
             History.Append(Recording,Game.State,"开局");
             replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();SaveProgress();
-            sounds.Play(TableSound.Deal);
         }
         void Resume(Match saved)
         {
@@ -747,22 +746,20 @@ namespace WhiteCastle
         void AnimateCards(State old,RectTransform draftAnchor=null,string draftAsset=null)
         {
             int player=old.active;var current=Game.State.players[player];
-            if (current.startingResource != old.players[player].startingResource ||
-                current.actionCard != old.players[player].actionCard ||
-                !old.rooms.SequenceEqual(Game.State.rooms))
-                sounds.Play(TableSound.Card);
             if(draftAnchor!=null && HasStartingLantern(current.startingResource) && old.players[player].startingResource==0 &&
                 lanternCardRects.TryGetValue(player,out var draftLanterns) && draftLanterns.Count>0)
             {
                 var draftTarget=draftLanterns[0];var targetImage=draftTarget.GetComponent<Image>();targetImage.enabled=false;
                 motion.Fly(Sprite(StartingResourceLanternAsset(current.startingResource)),draftAnchor,draftTarget,draftTarget.sizeDelta,
-                    flip:true,back:Sprite(draftAsset),landed:()=>{if(targetImage!=null)targetImage.enabled=true;});
+                    flip:true,back:Sprite(draftAsset),landed:()=>{if(targetImage!=null)targetImage.enabled=true;},
+                    landingSound:()=>sounds.Play(TableSound.Card));
                 var decreeAsset=StartingDecreeAsset(current.startingResource);
                 if(decreeAsset!=null && draftLanterns.Count>1)
                 {
                     var decreeTarget=draftLanterns[1];var decreeImage=decreeTarget.GetComponent<Image>();decreeImage.enabled=false;
                     motion.Fly(Sprite(decreeAsset),draftAnchor,decreeTarget,decreeTarget.sizeDelta,delay:.12f,
-                        landed:()=>{if(decreeImage!=null)decreeImage.enabled=true;});
+                        landed:()=>{if(decreeImage!=null)decreeImage.enabled=true;},
+                        landingSound:()=>sounds.Play(TableSound.Card));
                 }
             }
             if(current.actionCard!=0 && current.actionCard!=old.players[player].actionCard &&
@@ -786,7 +783,8 @@ namespace WhiteCastle
                     }
                     var taken=target.GetComponent<Image>();
                     taken.enabled=false;
-                    motion.Fly(taken.sprite,source,target,target.sizeDelta,landed:()=>{if(taken!=null)taken.enabled=true;});
+                    motion.Fly(taken.sprite,source,target,target.sizeDelta,landed:()=>{if(taken!=null)taken.enabled=true;},
+                        landingSound:()=>sounds.Play(TableSound.Card));
                 }
             }
             for(int room=0;room<old.rooms.Length;room++)
@@ -799,6 +797,7 @@ namespace WhiteCastle
                 var deck=(RectTransform)board.Find(room<3?"StewardDeck":"DiplomatDeck");
                 motion.Fly(replacement.sprite,deck,destination,destination.sizeDelta,flip:true,
                     back:deck.GetComponent<Image>().sprite,
+                    departed:()=>sounds.Play(TableSound.Deal),
                     landed:()=>{if(replacement!=null) replacement.enabled=true;});
             }
         }
