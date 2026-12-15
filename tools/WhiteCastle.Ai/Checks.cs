@@ -510,12 +510,22 @@ static class Checks
 
         var gateState = promotionState.Copy();
         gateState.players[gateState.active].courtiers = new[] { 0, 0, 1, 3, 4 };
+        var ordinaryGate = new Rules(gateState);
+        Require(ordinaryGate.Choices().Any(choice => choice.id == "climb:1:1"),
+            "Ordinary rules must still offer the second gate courtier for promotion.");
         var compactGate = new Rules(gateState, resume:false, simplifyActions:true, combineCardRewards:true,
-            simplifyCourtierActions:true, collapseEquivalentCourtierChoices:true).Choices().Select(choice => choice.id)
-            .ToHashSet();
-        Require(compactGate.Contains("climb:0:1") && compactGate.Contains("climb:1:1") &&
-            compactGate.Contains("climb:0:3") && compactGate.Contains("climb:1:3"),
-            "Courtier paths from the gate must stay individually selectable.");
+            simplifyCourtierActions:true, collapseEquivalentCourtierChoices:true).Choices();
+        var gatePromotions = compactGate.Where(choice => choice.id.StartsWith("climb:0:")).ToArray();
+        Require(gatePromotions.Select(choice => choice.id).SequenceEqual(new[] {
+                "climb:0:1", "climb:0:2", "climb:0:3", "climb:0:4", "climb:0:5" }) &&
+            gatePromotions.All(choice => choice.label.StartsWith("城门家臣 →")) &&
+            compactGate.All(choice => !choice.id.StartsWith("climb:1:")) &&
+            compactGate.Any(choice => choice.id == "climb:2:4"),
+            "Analysis must keep one gate courtier per destination and keep first-floor promotions separate.");
+        aiSimulation.State.CopyFrom(gateState);
+        aiSimulation.FillAnalysisChoices(aiPromotions);
+        Require(aiPromotions.Select(choice => choice.id).SequenceEqual(compactGate.Select(choice => choice.id)),
+            "The AI action list must also collapse equivalent gate courtier promotions.");
 
         var compactReplay = new Rules(promotionState, resume:false, simplifyActions:true, combineCardRewards:true,
             simplifyCourtierActions:true, collapseEquivalentCourtierChoices:true);

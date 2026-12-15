@@ -611,7 +611,7 @@ namespace WhiteCastle
                         if(p.courtiers[piece]<0 || p.courtiers[piece]==6) continue;
                         if(firstFloorOnly && p.courtiers[piece]!=0) continue;
                         int floor=Floor(p.courtiers[piece]);
-                        bool collapseFloor = CollapsesEquivalentCourtierChoices && floor is 1 or 2;
+                        bool collapseFloor = CollapsesEquivalentCourtierChoices;
                         if (collapseFloor)
                         {
                             // Use the first eligible piece so its move ID also works in the live game.
@@ -628,7 +628,7 @@ namespace WhiteCastle
                                 if (room != 6 && s.rooms[room-1] == 0) continue;
                                 string id = "climb:"+piece+":"+room;
                                 string courtier = collapseFloor
-                                    ? (floor == 1 ? "一层家臣" : "二层家臣")
+                                    ? floor switch { 0 => "城门家臣", 1 => "一层家臣", _ => "二层家臣" }
                                     : "家臣 "+(piece+1);
                                 string label = courtier+" → "+RoomName(room)+" · 支付 "+cost+" 珍珠";
                                 if (room != 6 || s.favorOwners.All(owner => owner >= 0))
