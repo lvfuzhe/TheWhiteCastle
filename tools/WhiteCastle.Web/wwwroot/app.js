@@ -445,15 +445,13 @@ function showTree(next) {
     + (next.pathClosed ? ' · 路径经过已关闭分支' : '');
   showGardenSettlement(next);
   const rollWeighted = next.roundRoll || isRollWeighted(next.reply);
-  const exact = next.reply?.usesWorstFinalRoundRefill ? null : next.exact;
+  const exact = next.exact;
   byId('tree-reply').hidden = !next.reply;
   byId('tree-reply-label').textContent = rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
   byId('tree-reply-seat').textContent = seatNames[next.ownSeat] ?? '';
   byId('tree-reply-value').textContent = formatReplyWinRate(exact?.winRate ?? next.reply?.winRate);
   byId('tree-reply-status').textContent = exact ? '精确求解' : next.reply?.pending ? '待验证' : '';
-  const naturalExact = !exact && next.exact ? '自然补牌下的精确胜率 ' + formatReplyWinRate(next.exact.winRate) : '';
-  byId('tree-reply-coverage').textContent = exact ? exact.action ?? ''
-    : [formatReplyCoverage(next.reply), naturalExact].filter(Boolean).join(' · ');
+  byId('tree-reply-coverage').textContent = exact ? exact.action ?? '' : formatReplyCoverage(next.reply);
   byId('tree-reply-margin-label').textContent = rollWeighted ? '掷骰前加权终局分差 '
     : exact ? '模拟应手终局分差 ' : '预计终局分差 ';
   byId('tree-reply-margin').textContent = formatReplyMargin(next.reply);
@@ -532,7 +530,6 @@ function showGardenSettlement(tree) {
 function formatReplyCoverage(reply) {
   const details = [];
   if (reply?.refillMarginMin != null) details.push('分差范围按已采样的补牌估计');
-  if (reply?.usesWorstFinalRoundRefill) details.push('胜率取第三轮最差分差对应的补牌');
   if (reply?.effectiveSamples != null)
     details.push(formatter.format(Math.round(reply.effectiveSamples)) + ' 个应手有效样本');
   const coverage = reply?.coverage;
@@ -565,9 +562,9 @@ function showReply(row, reply) {
   row.path = rollIndex < 0 ? reply.path : reply.path.slice(0, rollIndex);
   row.pathButton.hidden = currentTree.roundRoll || row.path.length === 0;
   const stopsAtRoundRoll = reply.stopsAtRoundRoll || rollIndex >= 0;
-  const label = stopsAtRoundRoll ? '查看轮末骰点' : reply.worstRefill ? '第三轮最差补牌' : reply.sampledOutcome ? '随机结果示例'
+  const label = stopsAtRoundRoll ? '查看轮末骰点' : reply.sampledOutcome ? '随机结果示例'
     : reply.winRate == null ? '待验证路径' : reply.opponentMove ? '应手路径' : '终局路径';
-  const move = stopsAtRoundRoll ? moves.at(-1) : reply.worstRefill || reply.opponentMove || moves.at(-1);
+  const move = stopsAtRoundRoll ? moves.at(-1) : reply.opponentMove || moves.at(-1);
   row.pathButton.textContent = move ? label + ' · ' + move : '';
   row.pathButton.title = moves.join(' › ');
 }
