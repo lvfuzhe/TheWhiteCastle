@@ -20,7 +20,7 @@ namespace WhiteCastle.Web
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
-        int? RoundRollOutcomes, GardenSettlement Settlement);
+        int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position);
 }
 
 namespace WhiteCastle
@@ -47,20 +47,21 @@ namespace WhiteCastle
                 .Select(group => string.Join(",", group.Select(die => die.value))))
             : "补牌 · 房间 " + (room + 1) + " · #" + state.rooms[room];
 
-        public TreeView View(int[] path, bool fold = false, TreeOptions options = null)
+        public TreeView View(int[] path, bool fold = false, TreeOptions options = null,
+            int? revision = null, int[] rootBridgeBeforePlacement = null)
         {
             var trail = new List<Step>();
-            var node = Replay(path, trail, stopAtRoundRoll: true);
+            var node = Replay(path, trail);
             // Uncompressed archives can still contain single-action decision nodes.
             if (fold) node = FollowForced(node, trail, onlyLegal: true);
-            return Describe(node, trail, options);
+            return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
         }
 
         public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options,
-            bool closeBelow = false, string[] below = null)
+            bool closeBelow = false, string[] below = null, int? revision = null, int[] rootBridgeBeforePlacement = null)
         {
             var trail = new List<Step>();
-            var node = Replay(path, trail, stopAtRoundRoll: true);
+            var node = Replay(path, trail);
             if (node.Kind != "decision")
                 throw new InvalidOperationException("只有决策节点可以关闭动作分支。");
             var edge = node.Edges.Find(candidate => candidate.Id == id);
@@ -100,10 +101,36 @@ namespace WhiteCastle
                 SetClosed(node, edge, closed);
                 RefreshAncestors(new HashSet<Node> { node });
             }
-            return Describe(node, trail, options);
+            return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
         }
 
-        TreeView Describe(Node node, List<Step> trail, TreeOptions options)
+        internal (State State, int[] BridgeBeforePlacement) CopyPosition(int[] path, int[] rootBridgeBeforePlacement)
+        {
+            var trail = new List<Step>();
+            Replay(path, trail);
+            return (simulation.State.Copy(), BridgeBeforePlacement(trail, rootBridgeBeforePlacement));
+        }
+
+        int[] BridgeBeforePlacement(List<Step> trail, int[] rootBridgeBeforePlacement)
+        {
+            var board = simulation.State;
+            if (board.phase != Phase.Playing || !board.placed) return null;
+            // During settlement keep the unplayed dice in the same bridge slots as before the placement.
+            for (int step = trail.Count - 1; step >= 0; step--)
+            {
+                var edge = trail[step].Edge;
+                if (edge.ForcedMoves != null)
+                    for (int i = edge.ForcedMoves.Length - 1; i >= 0; i--)
+                        if (edge.ForcedMoves[i].Is("place")) return WithPlacedDie(edge.ForcedMoves[i].First);
+                if (edge.Move.Is("place")) return WithPlacedDie(edge.Move.First);
+            }
+            return rootBridgeBeforePlacement;
+
+            int[] WithPlacedDie(int id) => board.bridge.Select(die => die.id).Append(id).ToArray();
+        }
+
+        TreeView Describe(Node node, List<Step> trail, TreeOptions options, int? revision = null,
+            int[] rootBridgeBeforePlacement = null)
         {
             var path = trail.Select(step => step.Edge.Link).ToArray();
             int parentLength = Math.Max(0, path.Length - 1);
@@ -116,10 +143,11 @@ namespace WhiteCastle
             var solved = GetSolvedEndgame(node);
             var exact = solved == null ? null : new ExactEndgame(solved.WinRate, solved.Moves.Length == 0 ? null :
                 node.Edges.Find(edge => edge.Move.Equals(solved.Moves[0]))?.Label);
-            var visibleEdges = node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0);
+            var visibleEdges = node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0 || edge.RoundDice != null);
             int? roundRollOutcomes = node.RoundRoll ? visibleEdges.Count() : null;
             if (roundRollOutcomes > RoundRollPreviewLimit)
-                visibleEdges = visibleEdges.OrderByDescending(edge => edge.NaturalVisits).Take(RoundRollPreviewLimit);
+                visibleEdges = visibleEdges.OrderByDescending(edge => edge.RoundDice != null)
+                    .ThenByDescending(edge => edge.NaturalVisits).Take(RoundRollPreviewLimit);
             return new TreeView(path, path[..parentLength],
                 trail.Select(step => step.Edge.LineLabel).ToArray(), node.Seat, node.Kind, node.Hand,
                 root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
@@ -132,7 +160,8 @@ namespace WhiteCastle
                         edge.Target?.RoundRoll == true)).ToArray(),
                 ViewStats(node.Estimate, "node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
                 options == null ? null : DescribeReply(node, options), exact, node.RoundRoll, roundRollOutcomes,
-                DescribeGardenSettlement(node, trail));
+                DescribeGardenSettlement(node, trail), revision.HasValue ? PositionEditor.View(simulation.State,
+                    revision.Value, BridgeBeforePlacement(trail, rootBridgeBeforePlacement)) : null);
         }
 
         GardenSettlement DescribeGardenSettlement(Node node, List<Step> trail)
@@ -166,7 +195,7 @@ namespace WhiteCastle
             // Compacted edges can include both the last turn's confirmation and the first garden activation.
             foreach (var step in trail)
             {
-                if (step.Node.Kind == "chance") settlementReplay.ResolveChance(new Random(step.Edge.ChanceSeed));
+                if (step.Node.Kind == "chance") ReplayChance(settlementReplay, step.Edge);
                 else settlementReplay.Apply(step.Edge.Move);
                 if (AtStart()) return settlementReplay;
                 if (step.Edge.ForcedMoves == null) continue;

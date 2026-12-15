@@ -6,7 +6,7 @@ sealed record BoardEdit(int First, int[] Rooms, int[] RoomColors, int[] Gardens,
     int[] DraftActions, int[] Favors);
 sealed record PlayerEdit(int[] Resources, int ActionCard, int StartingResource, int[] LanternCards,
     int[] Courtiers, int[] Gardeners, int[] Warriors);
-sealed record PositionEdits(int Revision, BoardEdit Board, PlayerEdit[] Players, int HeronLeader);
+sealed record PositionEdits(int Revision, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, int[] Path = null);
 sealed record ActionView(string Id, string Label, string Asset);
 sealed record TableView(int[] BridgeBeforePlacement, int[] WellDice, int[] DaimyoCourtiers, int Stewards, int Diplomats);
 sealed record PositionView(int Revision, string Phase, int Round, int Hand, int Active, bool Editable, bool FirstEditable,
@@ -34,14 +34,18 @@ static class PositionEditor
     }
 
     internal static Rules Open(State state, bool simplifyCourtierActions = true,
-        bool collapseEquivalentCourtierChoices = true) =>
+        bool collapseEquivalentCourtierChoices = true, bool stopAtChance = false) =>
         new Rules(state, resume:false, simplifyActions:true, combineCardRewards:true,
             simplifyCourtierActions:simplifyCourtierActions,
-            collapseEquivalentCourtierChoices:collapseEquivalentCourtierChoices);
+            collapseEquivalentCourtierChoices:collapseEquivalentCourtierChoices, stopAtChance:stopAtChance);
 
-    public static PositionView View(Rules rules, int revision, int[] bridgeBeforePlacement)
+    public static PositionView View(Rules rules, int revision, int[] bridgeBeforePlacement) =>
+        View(rules.State, revision, bridgeBeforePlacement, rules.PendingChance ? null : rules.Choices());
+
+    internal static PositionView View(State state, int revision, int[] bridgeBeforePlacement,
+        IEnumerable<Choice> choices = null)
     {
-        var s = rules.State.Copy();
+        var s = state.Copy();
         var dice = s.bridge.Select(die => new DieEdit(die.id, die.color, die.value, -1))
             .Concat(s.spaces.SelectMany(space => space.dice.Select(die => new DieEdit(die.id, die.color, die.value, space.id))))
             .OrderBy(die => die.Id).ToArray();
@@ -53,7 +57,7 @@ static class PositionEditor
             s.DaimyoCourtiers().ToArray(), s.stewardDeck.Count, s.diplomatDeck.Count);
         return new PositionView(revision, s.phase.ToString(), s.round, Hand(s), s.active, Editable(s), FirstEditable(s),
             s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1, table,
-            rules.Choices().Select(choice => new ActionView(choice.id, ActionLabel(s, choice), choice.asset)).ToArray(),
+            choices?.Select(choice => new ActionView(choice.id, ActionLabel(s, choice), choice.asset)).ToArray() ?? [],
             PendingGardeners(s), s.players.Select((player, seat) =>
                 string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray());
     }
@@ -173,7 +177,7 @@ static class PositionEditor
         KeepDeckOrder(state.stewardDeck, stewardOrder);
         KeepDeckOrder(state.diplomatDeck, diplomatOrder);
         state.last = "";
-        return Open(state, rules.SimplifiesCourtierActions, rules.CollapsesEquivalentCourtierChoices);
+        return Open(state, rules.SimplifiesCourtierActions, rules.CollapsesEquivalentCourtierChoices, stopAtChance: true);
     }
 
     static void ApplyDice(State state, BoardEdit board)

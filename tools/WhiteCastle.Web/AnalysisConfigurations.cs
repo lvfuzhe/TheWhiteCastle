@@ -2,11 +2,12 @@ using System.Text.Json;
 
 namespace WhiteCastle.Web;
 
-sealed record SaveConfigurationRequest(int Revision, string Name, SetupRequest Setup, PositionEdits Edits = null);
+sealed record SaveConfigurationRequest(int Revision, string Name, SetupRequest Setup, PositionEdits Edits = null, int[] Path = null);
 sealed record LoadConfigurationRequest(int Revision, Guid Id);
 sealed record ConfigurationInfo(Guid Id, string Name, DateTimeOffset SavedAt, int Hand);
 sealed record LoadedConfiguration(PositionView Position, SetupRequest Setup);
-sealed record SavedConfiguration(int Version, ConfigurationInfo Info, State State, int[] BridgeBeforePlacement, SetupRequest Setup);
+sealed record SavedConfiguration(int Version, ConfigurationInfo Info, State State, int[] BridgeBeforePlacement, SetupRequest Setup,
+    bool SimplifyCourtierActions = true, bool CollapseEquivalentCourtierChoices = true);
 
 sealed class AnalysisConfigurations(string directory, ILogger<AnalysisConfigurations> logger)
 {
@@ -41,7 +42,8 @@ sealed class AnalysisConfigurations(string directory, ILogger<AnalysisConfigurat
         }
     }
 
-    public ConfigurationInfo Save(string name, State state, int[] bridgeBeforePlacement, SetupRequest setup)
+    public ConfigurationInfo Save(string name, State state, int[] bridgeBeforePlacement, SetupRequest setup,
+        bool simplifyCourtierActions, bool collapseEquivalentCourtierChoices)
     {
         name = name?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 64)
@@ -53,7 +55,8 @@ sealed class AnalysisConfigurations(string directory, ILogger<AnalysisConfigurat
         {
             Directory.CreateDirectory(directory);
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                JsonSerializer.Serialize(file, new SavedConfiguration(CurrentVersion, info, state, bridgeBeforePlacement, setup), Json);
+                JsonSerializer.Serialize(file, new SavedConfiguration(CurrentVersion, info, state, bridgeBeforePlacement, setup,
+                    simplifyCourtierActions, collapseEquivalentCourtierChoices), Json);
             File.Move(temporary, path);
             return info;
         }

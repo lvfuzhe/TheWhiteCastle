@@ -28,7 +28,7 @@ namespace WhiteCastle
         public Rules(State state, bool resume = false) : this(state, resume, simplifyActions:false) { }
 
         internal Rules(State state, bool resume, bool simplifyActions, bool combineCardRewards = false,
-            bool simplifyCourtierActions = false, bool collapseEquivalentCourtierChoices = false)
+            bool simplifyCourtierActions = false, bool collapseEquivalentCourtierChoices = false, bool stopAtChance = false)
         {
             SimplifyAllActions = simplifyActions;
             this.combineCardRewards = combineCardRewards;
@@ -54,7 +54,7 @@ namespace WhiteCastle
                         State.tasks[i + 1].kind == "refill-room")
                         (State.tasks[i], State.tasks[i + 1]) = (State.tasks[i + 1], State.tasks[i]);
             }
-            if (State.tasks.Count > 0 && (resume || combineCardRewards)) Pump();
+            if (State.tasks.Count > 0 && (resume || combineCardRewards)) Pump(stopAtChance);
         }
         // This rules instance belongs to one search or match worker.
         internal static Rules ForSimulation(int count, bool simplifyActions = false, Func<int,bool> simplifyForSeat = null,
@@ -778,6 +778,23 @@ namespace WhiteCastle
                 // IDs so all permutations of each bridge share one public state.
                 State.upcomingDice.Sort(first,perColor,Comparer<int>.Default);
             }
+            NextGardener();
+            Pump(true);
+        }
+
+        internal void RollPublicRound(ReadOnlySpan<int> dice)
+        {
+            if (!PendingChance || State.tasks.Count != 0)
+                throw new InvalidOperationException("No pending public roll.");
+            int perColor = State.players.Length + 1;
+            if (dice.Length != 3 * perColor) throw new ArgumentException("Invalid public dice count.", nameof(dice));
+            foreach (int face in dice)
+                if (face is < 1 or > 6) throw new ArgumentException("Invalid public die face.", nameof(dice));
+
+            State.upcomingDice.Clear();
+            foreach (int face in dice) State.upcomingDice.Add(face);
+            for (int color = 0; color < 3; color++)
+                State.upcomingDice.Sort(color * perColor, perColor, Comparer<int>.Default);
             NextGardener();
             Pump(true);
         }

@@ -185,7 +185,8 @@ function renderBoard() {
   return [
     section('行动顺序', element('div', 'fields', labelled(firstLabel, first), labelled('白鹭同格时领先', lead))),
     ...(position.phase === 'Draft' ? [section('起始组合', element('div', 'card-grid', ...draft))] : []),
-    element('section', 'editor-section', element('div', 'dice-header', element('h3', '', '桥骰与落点'), placementCount), ...dice),
+    element('section', 'editor-section', element('div', 'dice-header', element('h3', '', '桥骰与落点'), placementCount),
+      ...(currentTree?.roundRoll ? [element('p', 'dice-note', '这里是上一轮的骰子。若要指定下一轮骰点，请使用「重置骰子」。')] : []), ...dice),
     section('城堡房间', element('div', 'card-grid', ...rooms)),
     details('花园与训练场', element('div', 'card-grid', ...gardens), element('h3', '', '训练场'), element('div', 'card-grid', ...yards)),
     details('水井与大名房间', element('div', 'fields', ...well), element('h3', '', '大名牌'),
@@ -278,13 +279,14 @@ function updateControls() {
   searchArchiveList.disabled = held || !searchArchives.length;
   byId('load-search').disabled = held || !position || !searchArchiveList.value;
   const locked = held || dirty || !position;
+  byId('roll-dice-fields').disabled = locked;
   const depth = currentTree?.path.length ?? 0;
   const canCompare = currentTree ? currentTree.kind === 'decision' && !currentTree.pathClosed : Boolean(position?.actions.length);
   const canSearch = currentTree ? currentTree.kind !== 'terminal' && !currentTree.pathClosed : Boolean(position?.actions.length);
   byId('start').disabled = locked || !canSearch;
   byId('start').textContent = depth ? '集中搜索当前节点' : (rootSamples ? '继续根节点搜索' : '开始搜索');
   byId('stop').disabled = !connected || stopping;
-  ownStrategy.disabled = opponentStrategy.disabled = held || !position;
+  ownStrategy.disabled = opponentStrategy.disabled = locked;
   byId('tree-root').disabled = locked || !depth;
   byId('tree-up').hidden = !depth;
   byId('tree-up').disabled = locked;
@@ -295,12 +297,10 @@ function updateControls() {
   const sort = byId('sort').value;
   const canCloseBelow = sort === 'margin' || sort === 'reply-win-rate';
   let hasOpenBelow = false;
-  for (const button of actions.querySelectorAll('.manual-action .execute')) button.disabled = locked;
   for (const card of Array.from(actions.children).reverse()) {
     const row = actionRows.get(card.dataset.action);
     if (!row) continue;
-    if (row.execute) row.execute.disabled = locked;
-    row.dive.disabled = locked || Boolean(currentTree?.roundRoll);
+    row.dive.disabled = locked;
     row.reply.pathButton.disabled = row.dive.disabled;
     if (row.toggle) row.toggle.disabled = locked || (!row.closed && openBranches <= 1);
     if (row.closeBelow) {
@@ -313,14 +313,13 @@ function updateControls() {
 }
 
 function renderActions(previousSelections = []) {
-  const root = !currentTree?.path.length;
   const chance = currentTree?.kind === 'chance';
   const entries = currentTree ? currentTree.actions : position.actions;
   actionRows = new Map();
   actions.replaceChildren();
   for (const action of entries) {
     let asset = action.asset;
-    if (root && action.id.startsWith('draft:')) {
+    if (position.phase === 'Draft' && action.id.startsWith('draft:')) {
       const slot = Number(action.id.split(':')[1]);
       asset = position.board.draftResources[slot] ? catalog.starting.find(item => item.id === position.board.draftResources[slot])?.asset : null;
     }
@@ -362,8 +361,6 @@ function renderActions(previousSelections = []) {
         toggleBranch(action.id, true, below);
       });
     }
-    const execute = root ? element('button', 'button execute', '执行') : null;
-    execute?.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
     const terminalValues = terminalLabels.map((_, i) => element('strong', i === 2 ? 'margin' : '', '—'));
     const terminal = element('p', 'action-terminal',
       ...terminalLabels.map((label, i) => element('span', '', label + ' ', terminalValues[i])));
@@ -385,24 +382,14 @@ function renderActions(previousSelections = []) {
     pathButton.addEventListener('click', () => {
       if (!currentTree.roundRoll && reply.path?.length) inspectTree(null, [...currentTree.path, ...reply.path]);
     });
-    const buttons = element('div', 'branch-buttons', ...(closeBelow ? [closeBelow, toggle] : []), dive, ...(execute ? [execute] : []));
+    const buttons = element('div', 'branch-buttons', ...(closeBelow ? [closeBelow, toggle] : []), dive);
     const card = element('div', 'action', text, buttons,
       element('div', 'action-number', element('span', '', percent, exploration), count), meter, terminal, panel);
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
-    actionRows.set(action.id, { card, actionLabel, percent, count, exploration, meter, execute, dive, toggle, closeBelow, selected, terminalValues,
+    actionRows.set(action.id, { card, actionLabel, percent, count, exploration, meter, dive, toggle, closeBelow, selected, terminalValues,
       visits: 0, margin: null, replyWinRate: null, closed, reply });
     actions.append(card);
-  }
-  if (root && currentTree?.kind === 'decision') {
-    for (const action of position.actions) {
-      if (actionRows.has(action.id)) continue;
-      const execute = element('button', 'button execute', '执行');
-      execute.addEventListener('click', () => changePosition('/api/choice', { id: action.id, revision: position.revision }));
-      actions.append(element('div', 'action manual-action',
-        element('div', 'action-description', ...(action.asset ? [picture(action.asset)] : []), action.label),
-        element('div', 'branch-buttons', execute)));
-    }
   }
   if (!actions.children.length) {
     const message = chance ? '尚未观察到随机结果。可集中搜索这个节点。'
@@ -427,6 +414,8 @@ function showTree(next) {
     === next.actions.map(item => item.id + ':' + Boolean(item.closed)).join();
   const checked = samePath ? [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id) : [];
   currentTree = next;
+  if (next.position && (!samePath || position?.revision !== next.position.revision)) showPosition(next.position, false);
+  showRollEditor(next, samePath);
   rootSamples = next.rootSamples;
   byId('iterations').textContent = formatter.format(rootSamples);
   byId('action-count').textContent = formatter.format(next.roundRollOutcomes ?? next.actions.length);
@@ -492,6 +481,27 @@ function showTree(next) {
   }
   orderRows();
   updateControls();
+}
+
+function showRollEditor(tree, samePath) {
+  const panel = byId('roll-editor');
+  panel.hidden = !tree.roundRoll;
+  if (!tree.roundRoll || samePath) return;
+  panel.open = true;
+
+  const example = tree.actions.find(action => action.label.startsWith(roundRollLabel));
+  const faces = example?.label.slice(roundRollLabel.length).split(' → ')[0].split(/[\s,/]+/).map(Number);
+  const values = faces?.length === 9 && faces.every(value => value >= 1 && value <= 6) ? faces : [1, 2, 3, 1, 2, 3, 1, 2, 3];
+  byId('roll-dice').replaceChildren(...catalog.colors.map((color, index) => {
+    const dice = values.slice(index * 3, index * 3 + 3).map((value, die) => {
+      const name = color + '骰 ' + (die + 1);
+      const input = element('select');
+      for (const [face, label] of range(1, 6)) input.append(new Option(label, face));
+      input.value = value;
+      return labelled(name, input);
+    });
+    return element('div', 'dice-group', element('strong', '', color + '桥'), element('div', 'dice-grid', ...dice));
+  }));
 }
 
 function formatReplyWinRate(winRate) {
@@ -588,13 +598,15 @@ function branchError(message = '') {
   status.hidden = !message;
 }
 
+async function requestTree(path = [], fold = false) {
+  return (await request('/api/tree', analysisPayload({ path, fold, options: replyOptions() }))).json();
+}
+
 function inspectTree(actionId, path) {
-  if (dirty || (actionId != null && currentTree?.roundRoll)) return;
+  if (dirty) return;
   return runWorkspaceRequest(async () => {
-    const inspect = async (path, fold = false) =>
-      (await request('/api/tree', analysisPayload({ path, fold, options: replyOptions() }))).json();
     if (actionId != null) {
-      const node = currentTree ?? await inspect([]);
+      const node = currentTree ?? await requestTree();
       const link = node.actions.find(action => action.id === actionId)?.link;
       if (link == null) {
         showTree(node);
@@ -602,7 +614,7 @@ function inspectTree(actionId, path) {
       }
       path = [...node.path, link];
     }
-    showTree(await inspect(path, actionId != null));
+    showTree(await requestTree(path, actionId != null));
   });
 }
 
@@ -631,6 +643,7 @@ function setStatus(state) {
 function resetAnalysis() {
   currentTree = undefined;
   rootSamples = 0;
+  byId('roll-editor').hidden = true;
   branchError();
   renderActions();
   byId('iterations').textContent = '0';
@@ -665,7 +678,7 @@ async function request(path, payload) {
   return response;
 }
 
-function showPosition(next) {
+function showPosition(next, resetTree = true) {
   position = next;
   for (const [seat, name] of (next.seatNames ?? ['玩家 1', '玩家 2']).entries()) {
     seatNames[seat] = name;
@@ -678,8 +691,13 @@ function showPosition(next) {
   byId('position-caption').textContent = stamp + phaseLabels[next.phase] + actor;
   byId('hand').value = next.hand;
   showTable();
+  if (resetTree) resetAnalysis();
   renderEditor();
-  resetAnalysis();
+}
+
+async function showNewPosition(next) {
+  showPosition(next);
+  showTree(await requestTree());
 }
 
 async function runWorkspaceRequest(action, showError = error => notice(error.message)) {
@@ -700,7 +718,7 @@ async function runWorkspaceRequest(action, showError = error => notice(error.mes
 function changePosition(path, payload) {
   return runWorkspaceRequest(async () => {
     const response = await request(path, payload);
-    showPosition(await response.json());
+    await showNewPosition(await response.json());
   });
 }
 
@@ -786,11 +804,13 @@ byId('load-search-form').addEventListener('submit', event => {
 configurationList.addEventListener('change', updateControls);
 byId('save-configuration').addEventListener('submit', event => {
   event.preventDefault();
-  if (!byId('setup').reportValidity() || dirty && !byId('editor-form').reportValidity()) return;
+  if (!byId('seed').reportValidity() || dirty && !byId('editor-form').reportValidity()) return;
   const name = byId('configuration-name').value;
-  const setup = { seed: byId('seed').valueAsNumber, hand: Number(byId('hand').value) };
+  const setup = { seed: byId('seed').valueAsNumber, hand: position.hand };
   runWorkspaceRequest(async () => {
-    const response = await request('/api/configurations', { revision: position.revision, name, setup, edits: dirty ? edits : null });
+    const response = await request('/api/configurations', {
+      revision: position.revision, name, setup, edits: dirty ? edits : null, path: currentTree?.path ?? []
+    });
     const saved = await response.json();
     configurations.unshift(saved);
     showConfigurations(saved.id);
@@ -806,8 +826,7 @@ byId('load-configuration').addEventListener('submit', event => {
     const response = await request('/api/configurations/load', { id: selected.id, revision: position.revision });
     const saved = await response.json();
     byId('seed').value = saved.setup.seed;
-    showPosition(saved.position);
-    byId('hand').value = saved.setup.hand;
+    await showNewPosition(saved.position);
     notice('已载入「' + selected.name + '」。', 'success');
   });
 });
@@ -831,13 +850,22 @@ byId('bga-import').addEventListener('submit', event => {
     byId('seed').value = imported.seed;
     const hand = imported.position.hand;
     byId('configuration-name').value = 'BGA ' + imported.table + (hand ? ' · 第 ' + hand + ' 手' : ' · 开局选牌');
-    showPosition(imported.position);
+    await showNewPosition(imported.position);
     notice('已导入 BGA 对局 ' + imported.table + '。', 'success');
   });
 });
 byId('editor-form').addEventListener('submit', event => event.preventDefault());
+byId('roll-dice-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (dirty || !currentTree?.roundRoll) return;
+  const dice = Array.from(byId('roll-dice').querySelectorAll('select'), input => Number(input.value));
+  runWorkspaceRequest(async () => {
+    const response = await request('/api/tree/roll', analysisPayload({ path: currentTree.path, dice, options: replyOptions() }));
+    showTree(await response.json());
+  });
+});
 byId('apply').addEventListener('click', () => {
-  if (byId('editor-form').reportValidity()) changePosition('/api/position', edits);
+  if (byId('editor-form').reportValidity()) changePosition('/api/position', { ...edits, path: currentTree?.path ?? [] });
 });
 byId('tabs').addEventListener('click', event => {
   if (event.target.dataset.tab === undefined) return;
@@ -849,10 +877,9 @@ byId('sort').addEventListener('change', () => {
   updateControls();
 });
 for (const selector of [ownStrategy, opponentStrategy]) {
-  selector.addEventListener('change', () => {
-    notice();
-    resetAnalysis();
-    if (!dirty) inspectTree(null, []);
+  selector.addEventListener('change', async () => {
+    await inspectTree(null, []);
+    if (!rootSamples) setStatus('idle');
   });
 }
 byId('tree-root').addEventListener('click', () => inspectTree(null, []));
@@ -984,7 +1011,7 @@ try {
   const [catalogResponse, positionResponse] = await Promise.all([request('/api/catalog'), request('/api/position')]);
   catalog = await catalogResponse.json();
   showPosition(await positionResponse.json());
-  showTree(await (await request('/api/tree', analysisPayload({ path: [], options: replyOptions() }))).json());
+  showTree(await requestTree());
   configurations = await (await request('/api/configurations')).json();
   showConfigurations();
   const archivesResponse = await fetch('/api/search/archives');

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <title>双人局面分析 · 姬路城</title>
-  <link rel="stylesheet" href="/style.css?v=5">
-  <script src="/app.js?v=10" type="module"></script>
+  <link rel="stylesheet" href="/style.css?v=6">
+  <script src="/app.js?v=11" type="module"></script>
 </head>
 <body>
   <header class="site-header">
@@ -64,6 +64,16 @@
             <p>点选骰子、棋子或卡牌可定位到编辑项</p>
             <div id="tabletop"></div>
           </div>
+        </details>
+        <details class="position-editor" id="roll-editor" hidden>
+          <summary>重置骰子</summary>
+          <form id="roll-dice-form" class="editor-section">
+            <p>指定新一轮的桥骰点数，保留搜索树和已有样本。</p>
+            <fieldset id="roll-dice-fields" disabled>
+              <div id="roll-dice"></div>
+              <button class="button secondary">应用骰点并深入</button>
+            </fieldset>
+          </form>
         </details>
         <details class="position-editor" id="position-editor">
           <summary>编辑局面<span id="edit-status" hidden>有待应用的修改</span></summary>

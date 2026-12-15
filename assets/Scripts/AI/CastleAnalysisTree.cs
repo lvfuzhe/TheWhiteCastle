@@ -90,6 +90,7 @@ namespace WhiteCastle
             public string ForcedOpponentMove;
             public Node Target;
             public int ChanceSeed;
+            public int[] RoundDice;
             public long Visits, NaturalVisits;
             public double Priority;
             public double? SettlementPriority;
@@ -253,7 +254,7 @@ namespace WhiteCastle
 
         Node Follow(Node node, Edge edge)
         {
-            if (node.Kind == "chance") simulation.ResolveChance(new Random(edge.ChanceSeed));
+            if (node.Kind == "chance") ReplayChance(simulation, edge);
             else simulation.Apply(edge.Move);
             if (edge.Target == null)
                 Connect(node, edge);
@@ -308,13 +309,12 @@ namespace WhiteCastle
             return length;
         }
 
-        Node Replay(int[] path, List<Step> trail, bool stopAtRoundRoll = false)
+        Node Replay(int[] path, List<Step> trail)
         {
             simulation.CopyFrom(rootState);
             Node node = root;
             foreach (int link in path ?? Array.Empty<int>())
             {
-                if (stopAtRoundRoll && node.RoundRoll) break;
                 Prepare(node);
                 var edge = node.Edges.Find(item => item.Link == link)
                     ?? throw new InvalidOperationException("搜索路径已失效，请返回根节点。");
@@ -659,6 +659,11 @@ namespace WhiteCastle
         {
             int room = simulation.State.tasks.Count == 0 ? -1 : simulation.State.tasks[0].arg;
             simulation.ResolveChance(new Random(seed));
+            return ConnectChance(node, room, seed);
+        }
+
+        Edge ConnectChance(Node node, int room, int seed, int[] roundDice = null)
+        {
             var outcome = positionKeys.ReadPublic(simulation.State);
             node.Outcomes ??= new Dictionary<CastlePosition, Edge>();
             if (node.Outcomes.TryGetValue(outcome, out var edge))
@@ -667,19 +672,25 @@ namespace WhiteCastle
                 return edge;
             }
             int link = ++nextLink;
-            edge = DescribeChance(link, "chance:" + link, room, seed);
+            edge = DescribeChance(link, "chance:" + link, room, seed, roundDice);
             Connect(node, edge, outcome);
             node.Edges.Add(edge);
             node.Outcomes.Add(outcome, edge);
             return edge;
         }
 
-        Edge DescribeChance(int link, string id, int room, int seed)
+        static void ReplayChance(CastleSimulation target, Edge edge)
+        {
+            if (edge.RoundDice == null) target.ResolveChance(new Random(edge.ChanceSeed));
+            else target.ResolveRoundRoll(edge.RoundDice);
+        }
+
+        Edge DescribeChance(int link, string id, int room, int seed, int[] roundDice = null)
         {
             string label = chanceLabel?.Invoke(simulation.State, room);
             string asset = chanceLabel != null && room >= 0 &&
                 Catalog.Cards.TryGetValue(simulation.State.rooms[room], out var card) ? card.Asset : null;
-            return new Edge(link, id, label, asset) { ChanceSeed = seed };
+            return new Edge(link, id, label, asset) { ChanceSeed = seed, RoundDice = roundDice };
         }
 
         int ReadRolloutMoves(int depth, bool settleGardens)

@@ -14,7 +14,8 @@ internal sealed partial class CastleAnalysisTree
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
     internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
         double Priority, int ChanceSeed, bool Closed = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FoldedMoves = 0);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FoldedMoves = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[] RoundDice = null);
 
     internal Checkpoint CaptureCheckpoint()
     {
@@ -23,7 +24,7 @@ internal sealed partial class CastleAnalysisTree
             nodes[node.Id - 1] = new NodeCheckpoint(node.Prepared, node.Samples, node.Direct,
                 node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
                     edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed,
-                    edge.ForcedMoves?.Length ?? 0)).ToArray());
+                    edge.ForcedMoves?.Length ?? 0, edge.RoundDice)).ToArray());
         return new Checkpoint(randomState, trialSalt, nodes, prioritizeParallelIncome, simplifyCourtierActions,
             collapseEquivalentCardChoices, collapseEquivalentCourtierChoices);
     }
@@ -102,6 +103,8 @@ internal sealed partial class CastleAnalysisTree
                 entry.NaturalVisits < 0 || entry.NaturalVisits > entry.Visits || !double.IsFinite(entry.Priority) ||
                 (chance ? entry.Target == 0 || entry.Closed ||
                     entry.Id?.StartsWith("chance:", StringComparison.Ordinal) != true : entry.NaturalVisits != 0) ||
+                (entry.RoundDice != null && (!node.RoundRoll || entry.RoundDice.Length != State.DicePerRound(2) ||
+                    entry.RoundDice.Any(face => face is < 1 or > 6))) ||
                 entry.FoldedMoves < 0 || (entry.Target == 0 && (entry.Visits != 0 || entry.FoldedMoves != 0)))
                 throw new InvalidDataException("Invalid checkpoint link.");
             remaining -= entry.Visits;
@@ -113,9 +116,10 @@ internal sealed partial class CastleAnalysisTree
             if (chance)
             {
                 int room = simulation.State.tasks.Count == 0 ? -1 : simulation.State.tasks[0].arg;
-                simulation.ResolveChance(new Random(entry.ChanceSeed));
+                if (entry.RoundDice == null) simulation.ResolveChance(new Random(entry.ChanceSeed));
+                else simulation.ResolveRoundRoll(entry.RoundDice);
                 outcome = positionKeys.ReadPublic(simulation.State);
-                edge = DescribeChance(entry.Link, entry.Id, room, entry.ChanceSeed);
+                edge = DescribeChance(entry.Link, entry.Id, room, entry.ChanceSeed, entry.RoundDice);
                 node.Edges.Add(edge);
             }
             else

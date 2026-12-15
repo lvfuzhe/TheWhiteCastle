@@ -139,6 +139,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .dice-color label { display: flex; align-items: center; gap: 5px; }
 .dice-color select { width: auto; height: 29px; font-size: .8rem; }
 .dice-grid { display: grid; gap: 7px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#roll-dice-form p, .dice-note { margin-bottom: 10px; color: var(--muted); }
+#roll-dice-form button { margin-top: 12px; }
 .die { display: grid; align-items: center; grid-template-columns: 26px 43px minmax(0, 1fr); gap: 4px; padding: 5px; background: #f3efe4; border-radius: 5px; }
 .die img { width: 25px; height: 25px; }
 .die select { padding: 2px; height: 28px; font-size: .8rem; }

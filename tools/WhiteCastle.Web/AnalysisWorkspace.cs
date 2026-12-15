@@ -3,7 +3,6 @@ using System.Threading.Channels;
 namespace WhiteCastle.Web;
 
 sealed record SetupRequest(int Seed, int Hand);
-sealed record ChoiceRequest(int Revision, string Id);
 sealed record SearchRequest(int Revision, Guid Id, string OpponentStrategy = null, string OwnStrategy = null, int[] Path = null, TreeOptions Options = null);
 sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Samples,
     string OpponentStrategy = null, string OwnStrategy = null, int[] Path = null, TreeOptions Options = null);
@@ -46,7 +45,8 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         lock (gate)
         {
             RequireIdle(edits.Revision);
-            rules = PositionEditor.Apply(rules, edits);
+            var (source, _) = PositionAt(edits.Path);
+            rules = PositionEditor.Apply(source, edits);
             bridgeBeforePlacement = null;
             tree = null;
             return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
@@ -73,35 +73,35 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         }
     }
 
-    public PositionView Choose(ChoiceRequest request)
+    (Rules Rules, int[] BridgeBeforePlacement) PositionAt(int[] path)
     {
-        lock (gate)
-        {
-            RequireIdle(request.Revision);
-            var previousBridge = rules.State.phase == Phase.Playing && !rules.State.placed
-                ? rules.State.bridge.Select(die => die.id).ToArray() : null;
-            rules.Apply(request.Id);
-            tree = null;
-            if (rules.State.phase != Phase.Playing || !rules.State.placed) bridgeBeforePlacement = null;
-            else if (previousBridge != null) bridgeBeforePlacement = previousBridge;
-            return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
-        }
+        if (path is not { Length: > 0 }) return (rules, bridgeBeforePlacement);
+        if (tree == null || treeRevision != revision)
+            throw new InvalidOperationException("搜索路径已失效，请返回根节点。");
+        var (snapshot, bridgeLayout) = tree.CopyPosition(path, bridgeBeforePlacement);
+        // Public search omits hidden rolls. A saved position needs the remaining dice schedule to load.
+        snapshot.upcomingDice = rules.State.upcomingDice.Skip(
+            (snapshot.round - rules.State.round) * State.DicePerRound(2)).ToList();
+        return (PositionEditor.Open(snapshot, rules.SimplifiesCourtierActions,
+            rules.CollapsesEquivalentCourtierChoices, stopAtChance: true), bridgeLayout);
     }
 
     public ConfigurationInfo SaveConfiguration(SaveConfigurationRequest request)
     {
         if (request.Setup == null || request.Setup.Hand is < 0 or > 18)
             throw new ArgumentException("无效的局面手数。");
-        State state;
+        Rules saved;
         int[] bridgeLayout;
         lock (gate)
         {
             RequireIdle(request.Revision);
-            var source = request.Edits == null ? rules : PositionEditor.Apply(rules, request.Edits);
-            state = source.State.Copy();
-            bridgeLayout = request.Edits == null ? bridgeBeforePlacement : null;
+            var (source, layout) = PositionAt(request.Path);
+            saved = request.Edits == null ? source : PositionEditor.Apply(source, request.Edits);
+            bridgeLayout = request.Edits == null ? layout : null;
         }
-        return configurations.Save(request.Name, state, bridgeLayout, request.Setup);
+        return configurations.Save(request.Name, saved.State.Copy(), bridgeLayout,
+            request.Setup with { Hand = PositionEditor.Hand(saved.State) },
+            saved.SimplifiesCourtierActions, saved.CollapsesEquivalentCourtierChoices);
     }
 
     public LoadedConfiguration LoadConfiguration(LoadConfigurationRequest request)
@@ -113,7 +113,8 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             RequirePairedDraft(saved.State);
             try
             {
-                var restored = PositionEditor.Open(saved.State);
+                var restored = PositionEditor.Open(saved.State, saved.SimplifyCourtierActions,
+                    saved.CollapseEquivalentCourtierChoices, stopAtChance: true);
                 var view = PositionEditor.View(restored, revision + 1, saved.BridgeBeforePlacement);
                 rules = restored;
                 bridgeBeforePlacement = saved.BridgeBeforePlacement;
@@ -164,17 +165,17 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 var ownGoal = ParseGoal(settings.OwnStrategy);
                 var opponentGoal = ParseGoal(settings.OpponentStrategy);
                 var restored = PositionEditor.Open(saved.State, saved.Checkpoint.SimplifyCourtierActions,
-                    saved.Checkpoint.CollapseEquivalentCourtierChoices);
+                    saved.Checkpoint.CollapseEquivalentCourtierChoices, stopAtChance: true);
                 var restoredTree = CastleAnalysisTree.Restore(restored.State, preset, ownGoal, opponentGoal, saved.Checkpoint);
-                var view = restoredTree.View(saved.Path, options: settings.Options);
-                var position = PositionEditor.View(restored, revision + 1, saved.BridgeBeforePlacement);
+                var view = restoredTree.View(saved.Path, options: settings.Options, revision: revision + 1,
+                    rootBridgeBeforePlacement: saved.BridgeBeforePlacement);
                 rules = restored;
                 bridgeBeforePlacement = saved.BridgeBeforePlacement;
                 treeRevision = ++revision;
                 tree = restoredTree;
                 treeOwn = ownGoal;
                 treeOpponent = opponentGoal;
-                return new LoadedSearch(position, saved.Setup, settings, view);
+                return new LoadedSearch(view.Position, saved.Setup, settings, view);
             }
             catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException or
                 NullReferenceException or KeyNotFoundException or IndexOutOfRangeException)
@@ -223,7 +224,17 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         {
             RequireIdle(request.Revision);
             return GetTree(request.OwnStrategy, request.OpponentStrategy).View(request.Path, request.Fold,
-                ValidateOptions(request.Options));
+                ValidateOptions(request.Options), revision, bridgeBeforePlacement);
+        }
+    }
+
+    public TreeView SetRoundRoll(RoundRollRequest request)
+    {
+        lock (gate)
+        {
+            RequireIdle(request.Revision);
+            return GetTree(request.OwnStrategy, request.OpponentStrategy).SetRoundRoll(request.Path,
+                request.Dice, revision, bridgeBeforePlacement, ValidateOptions(request.Options));
         }
     }
 
@@ -234,7 +245,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             RequireIdle(request.Revision);
             return GetTree(request.OwnStrategy, request.OpponentStrategy)
                 .SetBranchClosed(request.Path, request.Id, request.Closed, ValidateOptions(request.Options),
-                    request.CloseBelow, request.Below);
+                    request.CloseBelow, request.Below, revision, bridgeBeforePlacement);
         }
     }
 

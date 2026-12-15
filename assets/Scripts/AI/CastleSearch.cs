@@ -703,6 +703,12 @@ namespace WhiteCastle
             else rules.ResolvePublicRefill(random.Next(pool.Count));
             estimates.ResetOpponentChoices();
         }
+
+        internal void ResolveRoundRoll(ReadOnlySpan<int> dice)
+        {
+            rules.RollPublicRound(dice);
+            estimates.ResetOpponentChoices();
+        }
         public int WriteMoves(CastleMove[] destination)
             => WriteMoves(destination, pruneRewards:true);
 

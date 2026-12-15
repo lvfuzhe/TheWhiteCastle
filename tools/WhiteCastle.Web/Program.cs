@@ -50,8 +50,6 @@ app.MapPost("/api/bga/import", async (BgaImportRequest request, AnalysisWorkspac
         return Results.BadRequest(new { error = error.Message });
     }
 });
-app.MapPost("/api/choice", (ChoiceRequest request, AnalysisWorkspace workspace) =>
-    Edit(() => workspace.Choose(request)));
 app.MapGet("/api/configurations", (AnalysisConfigurations configurations) => Edit(configurations.List));
 app.MapPost("/api/configurations", (SaveConfigurationRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.SaveConfiguration(request)));
@@ -59,6 +57,8 @@ app.MapPost("/api/configurations/load", (LoadConfigurationRequest request, Analy
     Edit(() => workspace.LoadConfiguration(request)));
 app.MapPost("/api/tree", (TreeRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.Inspect(request)));
+app.MapPost("/api/tree/roll", (RoundRollRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.SetRoundRoll(request)));
 app.MapPost("/api/tree/branch", (TreeBranchRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.SetBranchClosed(request)));
 app.MapPost("/api/tree/branch/close-below", (TreeBranchRequest request, AnalysisWorkspace workspace) =>
