@@ -13,7 +13,8 @@ namespace WhiteCastle.Web
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
         ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false, double? UnexpandedRollWeight = null,
-        double? EffectiveSamples = null, bool UsesWorstFinalRoundRefill = false, string WorstRefill = null);
+        double? EffectiveSamples = null, bool UsesWorstFinalRoundRefill = false, string WorstRefill = null,
+        double? RefillMarginMin = null, double? RefillMarginMax = null);
     sealed record ExactEndgame(double WinRate, string Action);
     sealed record GardenSettlement(int Round, bool Complete, bool FromRoot, int BeforeMargin, int Own, int Opponent,
         int OwnCourtiers, int OpponentCourtiers);
@@ -40,7 +41,8 @@ namespace WhiteCastle
                 actionLabel: PositionEditor.ActionLabel, chanceLabel: ChanceLabel,
                 prioritizeParallelIncome: prioritizeParallelIncome, simplifyCourtierActions: simplifyCourtierActions,
                 collapseEquivalentCardChoices: true,
-                collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices, preferWorstFinalRoundRefill: true) { }
+                collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices,
+                preferWorstFinalRoundRefill: true, trackRefillMarginRange: true) { }
 
         static string ChanceLabel(State state, int room) => room < 0
             ? "新一轮骰点 · " + string.Join(" / ", state.bridge.GroupBy(die => die.color)
@@ -300,15 +302,16 @@ namespace WhiteCastle
             }
 
             bool showEstimate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal" ||
-                estimate.UnexpandedRollWeight.HasValue ||
-                parent != null && (parent.RoundRoll || PrefersWorstFinalRoundRefill(parent));
+                estimate.UnexpandedRollWeight.HasValue || estimate.RefillMarginRange.HasValue ||
+                parent != null && (parent.RoundRoll || parent.RefillCount > 0);
             double? winRate = showEstimate ? estimate.WinRate : null;
             bool pending = winRate == null || !exactTerminal &&
                 (samples < Math.Max(options.MinimumSamples, MinimumReliableReplySamples) ||
                     !rollWeighted && coverage < options.MinimumSamples);
             return new(winRate, showEstimate ? estimate.Margin : null, pending, path.ToArray(), moves.ToArray(),
                 opponentMove, sampledOutcome, coverageAtReply, stopsAtRoundRoll, estimate.UnexpandedRollWeight,
-                showEstimate && !exactTerminal ? samples : null, estimate.UsesWorstFinalRoundRefill, worstRefill);
+                showEstimate && !exactTerminal ? samples : null, estimate.UsesWorstFinalRoundRefill, worstRefill,
+                estimate.RefillMarginRange?.Min, estimate.RefillMarginRange?.Max);
         }
 
         static TerminalResult ViewStats(Stats stats, string id, long samples)

@@ -456,7 +456,7 @@ function showTree(next) {
     : [formatReplyCoverage(next.reply), naturalExact].filter(Boolean).join(' · ');
   byId('tree-reply-margin-label').textContent = rollWeighted ? '掷骰前加权终局分差 '
     : exact ? '模拟应手终局分差 ' : '预计终局分差 ';
-  byId('tree-reply-margin').textContent = formatMargin(next.reply?.margin);
+  byId('tree-reply-margin').textContent = formatReplyMargin(next.reply);
   byId('visit-label').textContent = next.roundRollOutcomes > next.actions.length
     ? '显示抽样最多的 ' + formatter.format(next.actions.length) + ' 种骰点，共 ' + formatter.format(next.roundRollOutcomes) + ' 种'
     : chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
@@ -504,6 +504,11 @@ function formatMargin(margin) {
   return margin == null ? '—' : (margin >= 0 ? '+' : '') + margin.toFixed(1);
 }
 
+function formatReplyMargin(reply) {
+  if (reply?.refillMarginMin == null || reply.refillMarginMax == null) return formatMargin(reply?.margin);
+  return formatMargin(reply.refillMarginMin) + ' ~ ' + formatMargin(reply.refillMarginMax);
+}
+
 function showGardenSettlement(tree) {
   const details = byId('tree-settlement');
   const settled = tree.settlement;
@@ -526,7 +531,8 @@ function showGardenSettlement(tree) {
 
 function formatReplyCoverage(reply) {
   const details = [];
-  if (reply?.usesWorstFinalRoundRefill) details.push('按第三轮已采样的最差补牌估计');
+  if (reply?.refillMarginMin != null) details.push('分差范围按已采样的补牌估计');
+  if (reply?.usesWorstFinalRoundRefill) details.push('胜率取第三轮最差分差对应的补牌');
   if (reply?.effectiveSamples != null)
     details.push(formatter.format(Math.round(reply.effectiveSamples)) + ' 个应手有效样本');
   const coverage = reply?.coverage;
@@ -551,7 +557,7 @@ function showReply(row, reply) {
   row.scope.textContent = scope + '（' + seatNames[currentTree.ownSeat] + '） ';
   row.marginLabel.textContent = rollWeighted ? '掷骰前加权终局分差 ' : '预计终局分差 ';
   row.value.textContent = formatReplyWinRate(reply.winRate);
-  row.margin.textContent = formatMargin(reply.margin);
+  row.margin.textContent = formatReplyMargin(reply);
   row.status.textContent = reply.pending ? '待验证' : '';
   row.coverage.textContent = formatReplyCoverage(reply);
   const rollIndex = reply.stopsAtRoundRoll === undefined ? reply.moves.findIndex(move => move.startsWith(roundRollLabel)) : -1;

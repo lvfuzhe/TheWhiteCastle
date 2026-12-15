@@ -30,7 +30,7 @@ namespace WhiteCastle
         readonly AiPreset preset;
         readonly bool prioritizeParallelIncome, simplifyCourtierActions, collapseEquivalentCardChoices,
             collapseEquivalentCourtierChoices;
-        readonly bool preferWorstFinalRoundRefill;
+        readonly bool preferWorstFinalRoundRefill, trackRefillMarginRange;
         readonly Func<State, Choice, string> actionLabel;
         readonly Func<State, int, string> chanceLabel;
         readonly CastlePositionKeys positionKeys = new();
@@ -49,9 +49,9 @@ namespace WhiteCastle
         sealed class Node
         {
             public readonly int Id, Depth, Seat, Hand;
-            public readonly int FinalRoundRefills;
+            public readonly int RefillCount;
             public readonly string Kind;
-            public readonly bool FinalDraft, ResourceOrGarden, RoundRoll;
+            public readonly bool FinalDraft, ResourceOrGarden, RoundRoll, IsFinalRoundRefill;
             public readonly List<Edge> Edges = new();
             public readonly HashSet<Node> Parents = new();
             public Dictionary<CastlePosition, Edge> Outcomes;
@@ -76,8 +76,11 @@ namespace WhiteCastle
                 }
                 Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
                 RoundRoll = Kind == "chance" && board.tasks.Count == 0;
-                if (Kind == "chance" && !RoundRoll && board.round == State.RoundCount)
-                    FinalRoundRefills = board.tasks[0].arg < 3 ? board.stewardDeck.Count : board.diplomatDeck.Count;
+                if (Kind == "chance" && !RoundRoll)
+                {
+                    RefillCount = board.tasks[0].arg < 3 ? board.stewardDeck.Count : board.diplomatDeck.Count;
+                    IsFinalRoundRefill = board.round == State.RoundCount;
+                }
             }
         }
 
@@ -188,7 +191,7 @@ namespace WhiteCastle
             Func<State, Choice, string> actionLabel = null, Func<State, int, string> chanceLabel = null,
             bool prioritizeParallelIncome = true, bool simplifyCourtierActions = false,
             bool collapseEquivalentCardChoices = false, bool collapseEquivalentCourtierChoices = true,
-            bool preferWorstFinalRoundRefill = false)
+            bool preferWorstFinalRoundRefill = false, bool trackRefillMarginRange = false)
         {
             this.preset = preset;
             this.prioritizeParallelIncome = prioritizeParallelIncome;
@@ -196,6 +199,7 @@ namespace WhiteCastle
             this.collapseEquivalentCardChoices = collapseEquivalentCardChoices;
             this.collapseEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
             this.preferWorstFinalRoundRefill = preferWorstFinalRoundRefill;
+            this.trackRefillMarginRange = trackRefillMarginRange;
             this.actionLabel = actionLabel;
             this.chanceLabel = chanceLabel;
             randomState = seed;
