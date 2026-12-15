@@ -18,7 +18,7 @@ public sealed class TabletopMotion : MonoBehaviour
         public bool flip;
         public bool slide;
         public Sprite face, back;
-        public Action departed, landed;
+        public Action departed, landed, landingSound;
         public bool hasDeparted;
         public Action<float> move;
     }
@@ -34,7 +34,8 @@ public sealed class TabletopMotion : MonoBehaviour
     public void Configure(Material uiMaterial) { layer = (RectTransform)transform; material = uiMaterial; }
 
     public void Fly(Sprite sprite, RectTransform source, RectTransform target, Vector2 size,
-        float delay = 0f, float duration = FlightDuration, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false, bool pieceDepth=false)
+        float delay = 0f, float duration = FlightDuration, Vector2 offset = default(Vector2), bool flip = false, Action landed = null, Sprite back = null, Action departed = null,bool slide=false, bool pieceDepth=false,
+        Action landingSound = null)
     {
         bool isCard = TabletopCardImage.IsCardAsset(sprite.name);
         var go = new GameObject("FlyingPiece", typeof(RectTransform), isCard ? typeof(TabletopCardImage) : typeof(Image));
@@ -56,7 +57,7 @@ public sealed class TabletopMotion : MonoBehaviour
         var flight = new Flight { image = image, target = target, start = start,
             startSize = new Vector2(Vector3.Distance(a, b), Vector3.Distance(a, c)),
             endSize = size, startAngle = Mathf.Atan2(b.y - a.y, b.x - a.x) * Mathf.Rad2Deg,
-            delay = delay, duration = duration, offset = offset, flip = flip, slide=slide, departed = departed, landed = landed, face = sprite, back = back };
+            delay = delay, duration = duration, offset = offset, flip = flip, slide=slide, departed = departed, landed = landed, landingSound = landingSound, face = sprite, back = back };
         flights.Add(flight);
         if (delay <= 0f) Depart(flight);
         Render(flight, 0f);
@@ -75,7 +76,7 @@ public sealed class TabletopMotion : MonoBehaviour
         if (delay <= 0f) Move(0f);
     }
 
-    public void RollDie(Image die, IReadOnlyList<Sprite> faces, int initialFace, Sprite result, float delay, Action landed)
+    public void RollDie(Image die, IReadOnlyList<Sprite> faces, int initialFace, Sprite result, float delay, Action landed, Action rollSound = null)
     {
         var rect = die.rectTransform;
         var rest = rect.anchoredPosition;
@@ -83,6 +84,8 @@ public sealed class TabletopMotion : MonoBehaviour
         void Roll(float progress)
         {
             if (die == null) return;
+            rollSound?.Invoke();
+            rollSound = null;
             float bounce = Mathf.Abs(Mathf.Sin(progress * Mathf.PI * 2f)) * (1f - progress);
             rect.anchoredPosition = rest + Vector2.up * (rect.rect.height * .45f * bounce);
             rect.localRotation = Quaternion.Euler(0f, 0f, 360f * progress);
@@ -124,6 +127,8 @@ public sealed class TabletopMotion : MonoBehaviour
                 Destroy(flight.image.gameObject);
             }
             flight.landed?.Invoke();
+            // Fast-forward and discarded flights must stay silent.
+            flight.landingSound?.Invoke();
         }
         FinishIfReady();
     }

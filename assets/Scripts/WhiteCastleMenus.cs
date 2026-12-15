@@ -116,18 +116,20 @@ namespace WhiteCastle
         void ShowSettings()
         {
             if(!table.gameObject.activeSelf) return;
-            var box=Modal(IsReplay?"回放设置":"游戏设置",new Vector2(660,570));
-            Button(box,"返回游戏",new Vector2(0,125),new Vector2(460,62),CloseOverlay);
+            var box=Modal(IsReplay?"回放设置":"游戏设置",new Vector2(660,650));
+            Button(box,"返回游戏",new Vector2(0,165),new Vector2(460,62),CloseOverlay);
+            var soundRow = Box(box, "SettingsSound", new Vector2(0,85), new Vector2(460,62), new Color(.16f,.26f,.27f));
+            sounds.AddToggle(soundRow, Label(soundRow, "音效", Vector2.zero, soundRow.sizeDelta));
             Button undo = null;
-            undo = Button(box,"撤销整个回合",new Vector2(0,45),new Vector2(460,62),()=>
+            undo = Button(box,"撤销整个回合",new Vector2(0,5),new Vector2(460,62),()=>
             {
                 UndoTurn();
                 // Keep input suspended between consecutive resets, including on AI turns.
                 undo.interactable = CanUndoTurn;
             },CanUndoTurn);
-            Button(box,"恢复桌面布局",new Vector2(0,-35),new Vector2(460,62),()=>{ResetTableLayout();CloseOverlay();});
-            Button(box,"返回主页",new Vector2(0,-115),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
-            Button(box,"保存并退出",new Vector2(0,-195),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
+            Button(box,"恢复桌面布局",new Vector2(0,-75),new Vector2(460,62),()=>{ResetTableLayout();CloseOverlay();});
+            Button(box,"返回主页",new Vector2(0,-155),new Vector2(460,62),()=>{SaveProgress();ShowHome();});
+            Button(box,"保存并退出",new Vector2(0,-235),new Vector2(460,62),()=>{SaveProgress();Application.Quit();});
         }
         void ShowScores()
         {
@@ -2053,6 +2055,36 @@ namespace WhiteCastle
             Debug.Log("WHITE_CASTLE_CARD_AND_CONTROL_AA_OK: 4K, 2.5 degrees, blended pixels per element: " + result);
         }
 
+        private static void CheckSoundSettings(TabletopAudio audio, Toggle toggle)
+        {
+            var sources = audio.GetComponents<AudioSource>();
+            foreach (TableSound cue in Enum.GetValues(typeof(TableSound)))
+                if (!sources.Any(s => s.clip != null && s.clip.name == cue.ToString() && !s.playOnAwake && !s.loop))
+                    throw new Exception("Missing tabletop sound: " + cue);
+            const string key = "Tabletop.SoundEnabled";
+            bool saved = PlayerPrefs.HasKey(key);
+            bool original = PlayerPrefs.GetInt(key, 1) != 0;
+            if (toggle == null || toggle.isOn != original || !toggle.targetGraphic.raycastTarget)
+                throw new Exception("Sound toggle does not match saved settings");
+            try
+            {
+                toggle.isOn = true;
+                audio.Click();
+                toggle.isOn = false;
+                foreach (TableSound cue in Enum.GetValues(typeof(TableSound))) audio.Play(cue);
+                if (sources.Any(s => s.isPlaying) || PlayerPrefs.GetInt(key, 1) != 0)
+                    throw new Exception("Muted sounds or preference failed");
+                toggle.isOn = true;
+                if (PlayerPrefs.GetInt(key, 0) != 1) throw new Exception("Sound did not turn back on");
+            }
+            finally
+            {
+                toggle.isOn = original;
+                if (!saved) PlayerPrefs.DeleteKey(key);
+                PlayerPrefs.Save();
+            }
+        }
+
         IEnumerator Smoke()
         {
             string output=ValidationPath();Directory.CreateDirectory(output);
@@ -2088,6 +2120,11 @@ namespace WhiteCastle
             }
             Debug.Log("WHITE_CASTLE_RENDER_SIZE: "+validationTarget.width+"x"+validationTarget.height+"; native render texture, no screenshot upscaling");
             while (!UnityEngine.Rendering.SplashScreen.isFinished) yield return null;
+            StartGame(2, 728);
+            ShowSettings();
+            CheckSoundSettings(sounds, overlay.GetComponentInChildren<Toggle>());
+            CloseOverlay();
+            ShowHome();
             yield return SmokeCardAndControlEdges();
             yield return new WaitForSeconds(.8f);CaptureValidation(Path.Combine(output,"home.png"));
             yield return new WaitForSeconds(.3f);

@@ -116,7 +116,7 @@ namespace WhiteCastle
                         if (staged != null) staged.gameObject.SetActive(false);
                         ShowBridgeDie(target);
                         if (--remaining == 0 && collection != null) Destroy(collection.gameObject);
-                    });
+                    }, rollSound: color == 0 && index == 0 ? () => sounds.Play(TableSound.Roll) : null);
                 }
             }
         }

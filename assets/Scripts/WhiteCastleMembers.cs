@@ -153,7 +153,8 @@ namespace WhiteCastle
                     : Rect(seats[active], "CourtierFlightSource", ReservePiecePoint(active, 0, reserve++), new Vector2(91.6667f, 108.3333f));
                 var image = target.GetComponent<Image>();
                 image.enabled = false;
-                motion.Fly(image.sprite, source, target, piece.size, landed: () => { if (image != null) image.enabled = true; });
+                motion.Fly(image.sprite, source, target, piece.size, landed: () => { if (image != null) image.enabled = true; },
+                    landingSound: () => sounds.Play(TableSound.Worker));
                 Destroy(source.gameObject);
             }
         }
@@ -232,7 +233,8 @@ namespace WhiteCastle
                         ? Rect(seats[player], "MemberFlightSource", ReservePiecePoint(player, family, reserveSlot++), new Vector2(91.6667f, 108.3333f))
                         : Rect(board, "MemberFlightSource", BoardMemberPoint(player, family, previous), target.sizeDelta);
                     motion.Fly(destination.sprite, source, target, target.sizeDelta,
-                        landed: () => { if (destination != null) SetBoardMemberCount(destination, landedCount); });
+                        landed: () => { if (destination != null) SetBoardMemberCount(destination, landedCount); },
+                        landingSound: () => sounds.Play(TableSound.Worker));
                     Destroy(source.gameObject);
                 }
             }

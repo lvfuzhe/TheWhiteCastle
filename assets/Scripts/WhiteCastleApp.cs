@@ -65,8 +65,11 @@ namespace WhiteCastle
         {
             if(FindObjectOfType<WhiteCastleApp>()==null) new GameObject("WhiteCastleApp").AddComponent<WhiteCastleApp>();
         }
+        private TabletopAudio sounds;
+
         void Awake()
         {
+            sounds = gameObject.AddComponent<TabletopAudio>();
             if(Environment.GetCommandLineArgs().Contains("-whiteCastleSmoke"))
             {
                 History.OverrideDirectory=System.IO.Path.Combine(ValidationPath(),"History");
@@ -197,7 +200,13 @@ namespace WhiteCastle
             button.colors=colors;
             Label(rect,text,Vector2.zero,size-new Vector2(12,6),Mathf.Min(20,Mathf.FloorToInt((size.y-6)*.63f)),
                 personal && !enabled ? new Color(.66f, .66f, .66f) : paper);
-            button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy) action();});return button;
+            button.onClick.AddListener(() =>
+            {
+                if (!button.interactable || motion.IsBusy) return;
+                action();
+                sounds.Click();
+            });
+            return button;
         }
         void Clear(Transform transform)
         {
@@ -205,6 +214,7 @@ namespace WhiteCastle
         }
         void ShowHome()
         {
+            sounds.StopAll();
             CancelAi();
             motion.DiscardImmediately();replayPlaying=false;replay=null;Clear(table);Clear(overlay);Clear(inspectLayer);Clear(home);ClearDraftPopup();
             gestures.Clear();seatPulses.Clear();home.gameObject.SetActive(true);table.gameObject.SetActive(false);
@@ -234,6 +244,7 @@ namespace WhiteCastle
             Recording=new Match {openingSeed=openingSeed};
             History.Append(Recording,Game.State,"开局");
             replay=null;finishedSaved=false;selectedDie=selectedCourtier=-1;BuildTable();Refresh();SaveProgress();
+            sounds.Play(TableSound.Deal);
         }
         void Resume(Match saved)
         {
@@ -435,7 +446,7 @@ namespace WhiteCastle
                     sprite.raycastTarget=true;dieRects[die.id]=sprite.rectTransform;
                     bool enabled=choices.Any(x=>x.id.StartsWith("place:"+die.id+":"));
                     var button=sprite.gameObject.AddComponent<Button>();button.transition=Selectable.Transition.None;button.interactable=enabled;
-                    button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy){selectedDie=selectedDie==die.id?-1:die.id;Refresh();}});
+                    button.onClick.AddListener(()=>{if(button.interactable && !motion.IsBusy){sounds.Click();selectedDie=selectedDie==die.id?-1:die.id;Refresh();}});
                     Glow(sprite.rectTransform,enabled,true,selectedDie==die.id);Relay(sprite.rectTransform,board);
                 }
                 for(int side=0;side<2;side++)
@@ -702,7 +713,8 @@ namespace WhiteCastle
                     {
                         var visual=destination.parent.gameObject;visual.SetActive(false);
                         motion.Fly(destination.GetComponent<Image>().sprite,anchor,destination,destination.sizeDelta,
-                            landed:()=>{if(visual!=null)visual.SetActive(true);});
+                            landed:()=>{if(visual!=null)visual.SetActive(true);},
+                            landingSound:()=>sounds.Play(TableSound.DiePlace));
                     }
                 }
                 AnimateCards(old,draftAnchor,draftCardAsset);
@@ -735,6 +747,10 @@ namespace WhiteCastle
         void AnimateCards(State old,RectTransform draftAnchor=null,string draftAsset=null)
         {
             int player=old.active;var current=Game.State.players[player];
+            if (current.startingResource != old.players[player].startingResource ||
+                current.actionCard != old.players[player].actionCard ||
+                !old.rooms.SequenceEqual(Game.State.rooms))
+                sounds.Play(TableSound.Card);
             if(draftAnchor!=null && HasStartingLantern(current.startingResource) && old.players[player].startingResource==0 &&
                 lanternCardRects.TryGetValue(player,out var draftLanterns) && draftLanterns.Count>0)
             {
@@ -802,6 +818,7 @@ namespace WhiteCastle
         {
             if(target<0 || target>=Recording.frames.Count-1) return;
             CancelAi();
+            sounds.StopAll();
             bool wasComplete=Recording.complete;
             motion.DiscardImmediately();Recording.frames.RemoveRange(target+1,Recording.frames.Count-target-1);
             Game=new Rules(Recording.frames.Last().state);Recording.complete=false;selectedDie=selectedCourtier=-1;
