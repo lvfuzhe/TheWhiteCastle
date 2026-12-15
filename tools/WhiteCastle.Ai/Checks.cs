@@ -507,6 +507,11 @@ static class Checks
         Require(aiPromotions.Where(choice => choice.id.StartsWith("climb:")).Select(choice => choice.id)
                 .ToHashSet().SetEquals(compactPromotions),
             "The AI action list must use the same compact courtier promotion paths as web analysis.");
+        var top = new CastleMove("climb:2:6:0");
+        Require(CastleDuelTurn.RetainAlternative(promotionState, top, new CastleMove("climb:2:6:1")) &&
+            CastleDuelTurn.RetainAlternative(promotionState, top, new CastleMove("climb:0:6:0")) &&
+            !CastleDuelTurn.RetainAlternative(promotionState, top, new CastleMove("climb:3:6:0")),
+            "Settlement must consider another favor or starting floor while ignoring equivalent pieces.");
 
         var gateState = promotionState.Copy();
         gateState.players[gateState.active].courtiers = new[] { 0, 0, 1, 3, 4 };

@@ -200,8 +200,10 @@ namespace WhiteCastle
                 return false;
             }
             if (best.Is("confirm") && move.Is("trade")) return Threshold(state,player,move.First);
+            if (best.Is("climb") && move.Is("climb"))
+                return best.Second != move.Second || best.Third != move.Third ||
+                    Rules.Floor(player.courtiers[best.First]) != Rules.Floor(player.courtiers[move.First]);
             return best.Is("garden") && move.Is("garden") && best.First%2!=move.First%2 ||
-                best.Is("climb") && move.Is("climb") && best.Second!=move.Second ||
                 best.Is("yard") && move.Is("yard") && best.First!=move.First;
         }
 

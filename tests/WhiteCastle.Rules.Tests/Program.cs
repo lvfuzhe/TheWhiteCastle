@@ -133,6 +133,54 @@ foreach(bool reverse in new[]{false,true})
     try {rules.Apply("card-row:1");throw new Exception("completed row executed twice");}
     catch(InvalidOperationException) {Check(true,"completed card row cannot execute again");}
 }
+foreach (bool analysis in new[] { false, true })
+{
+    var initial = Ready(4).State;
+    var rules = analysis ? new Rules(initial, resume:false, simplifyActions:true, combineCardRewards:true,
+        simplifyCourtierActions:true, collapseEquivalentCourtierChoices:true) : new Rules(initial);
+    var state = rules.State;
+    var player = rules.Current;
+    int seat = state.active;
+    var die = rules.Ends().First(die => !rules.IsLow(die));
+    state.spaces[0].value = die.value;
+    state.rooms[0] = 108; // Coin plus well, and the gardener action.
+    state.roomColors[0] = state.roomColors[1] = die.color;
+    state.roomColors[2] = (die.color + 1) % 3;
+    state.well = new[] { 0, 2 }; // One coin and one food, plus the well's seal.
+    state.gardens[0] = 4; // Pay three coins to take a warrior action.
+    state.yards[2] = 0; // Courtier action.
+    state.yards[3] = 13; // Five coins.
+    state.daimyo = 1; // Favor slot 2 awards two seals.
+    player.resources = new[] { 4, 5, 2, 3, 1, 0, 0 };
+    player.courtiers[0] = 4;
+    player.lantern = new List<Effect> { Catalog.Gain(Resource.Coin) };
+
+    rules.Apply($"place:{die.id}:0");
+    Check(rules.Choices().Where(choice => choice.id.StartsWith("card-row:")).Select(choice => choice.id)
+        .SequenceEqual(new[] { "card-row:0", "card-row:1" }), "one die offers both matching rows before either settles");
+    rules.Apply("card-row:1");
+    rules.Apply("garden:0");
+    rules.Apply("pay");
+    rules.Apply("yard:2");
+    Check(player.gardeners[0] == 0 && player.warriors[0] == 2 &&
+        player.resources.Take(5).SequenceEqual(new[] { 0, 0, 2, 0, 0 }) &&
+        rules.Choices().All(choice => choice.id is not ("card-row:0" or "yard:3" or "confirm")),
+        "the gardener and five-iron warrior settle once before the courtier action, with both outer rewards pending");
+
+    rules.Apply("climb:0:6:2");
+    Check(player.courtiers[0] == 6 && player.Get(Resource.Pearl) == 0 && player.Get(Resource.Coin) == 1 &&
+        player.Get(Resource.Seal) == 2 && state.DaimyoFavorCourtiers()[2] == seat * 5,
+        "the climb grants exactly one lantern reward and assigns the selected favor to the promoted courtier");
+    rules.Apply("skip");
+    rules.Apply("yard:3");
+    Check(rules.Choices().Where(choice => !choice.id.StartsWith("trade:")).Single().id == "card-row:0",
+        "the second matched row remains after the five-iron rewards settle");
+    rules.Apply("card-row:0");
+    Check(state.active == seat && rules.Choices().Any(choice => choice.id == "confirm") &&
+        player.resources.Take(5).SequenceEqual(new[] { 1, 0, 0, 8, 3 }) &&
+        player.warriors.Count(yard => yard >= 0) == 1,
+        "the well and second yard reward settle once before the turn can be confirmed");
+}
 {
     var rules=CastleRows(new[]{1,2,0});
     Check(rules.Current.Get(Resource.Iron)==0,"single card-row reward does not execute automatically");
