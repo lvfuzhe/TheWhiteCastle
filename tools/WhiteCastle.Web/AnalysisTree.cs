@@ -19,11 +19,14 @@ namespace WhiteCastle.Web
     sealed record ExactEndgame(double WinRate, string Action);
     sealed record GardenSettlement(int Round, bool Complete, bool FromRoot, int BeforeMargin, int Own, int Opponent,
         int OwnCourtiers, int OpponentCourtiers);
+    sealed record TreeColumnBranch(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
+        bool Closed, bool FilteredOut);
+    sealed record TreeColumnView(int[] Path, int Seat, string Kind, int Hand, bool RoundRoll, TreeColumnBranch[] Actions);
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
         int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position, string[] PlacementFilter,
-        bool PathFiltered, bool CanFilterPlacements);
+        bool PathFiltered, bool CanFilterPlacements, TreeColumnView[] Ancestors);
 }
 
 namespace WhiteCastle
@@ -176,7 +179,7 @@ namespace WhiteCastle
             var solved = GetSolvedEndgame(node);
             var exact = solved == null ? null : new ExactEndgame(solved.WinRate, solved.Moves.Length == 0 ? null :
                 node.Edges.Find(edge => edge.Move.Equals(solved.Moves[0]))?.Label);
-            var visibleEdges = node.Edges.Where(edge => node.Kind != "chance" || edge.NaturalVisits > 0 || edge.RoundDice != null);
+            var visibleEdges = VisibleEdges(node);
             int? roundRollOutcomes = node.RoundRoll ? visibleEdges.Count() : null;
             if (roundRollOutcomes > RoundRollPreviewLimit)
                 visibleEdges = visibleEdges.OrderByDescending(edge => edge.RoundDice != null)
@@ -196,7 +199,31 @@ namespace WhiteCastle
                 DescribeGardenSettlement(node, trail), revision.HasValue ? PositionEditor.View(simulation.State,
                     revision.Value, BridgeBeforePlacement(trail, rootBridgeBeforePlacement)) : null,
                 node.PlacementFilter == null ? null : node.Edges.Where(node.MatchesFilter).Select(edge => edge.Id).ToArray(),
-                trail.Any(step => !step.Edge.Closed && !step.Node.Allows(step.Edge)), node.Placement);
+                trail.Any(step => !step.Edge.Closed && !step.Node.Allows(step.Edge)), node.Placement,
+                revision.HasValue ? DescribeAncestors(path, trail) : null);
+        }
+
+        static IEnumerable<Edge> VisibleEdges(Node node) => node.Edges.Where(edge =>
+            node.Kind != "chance" || edge.NaturalVisits > 0 || edge.RoundDice != null);
+
+        static TreeColumnView[] DescribeAncestors(int[] path, List<Step> trail)
+        {
+            var columns = new List<TreeColumnView>(trail.Count);
+            for (int depth = 0; depth < trail.Count; depth++)
+            {
+                var step = trail[depth];
+                var node = step.Node;
+                if (depth > 0 && node.Kind == "decision" && node.Edges.Count == 1) continue;
+                var edges = VisibleEdges(node);
+                if (node.RoundRoll)
+                    edges = edges.OrderByDescending(edge => edge == step.Edge)
+                        .ThenByDescending(edge => edge.RoundDice != null).ThenByDescending(edge => edge.NaturalVisits)
+                        .Take(RoundRollPreviewLimit);
+                columns.Add(new TreeColumnView(path[..depth], node.Seat, node.Kind, node.Hand, node.RoundRoll,
+                    edges.Select(edge => new TreeColumnBranch(edge.Link, edge.Id, edge.LineLabel, edge.Asset,
+                        edge.Visits, edge.NaturalVisits, edge.Closed, !edge.Closed && !node.Allows(edge))).ToArray()));
+            }
+            return columns.ToArray();
         }
 
         GardenSettlement DescribeGardenSettlement(Node node, List<Step> trail)

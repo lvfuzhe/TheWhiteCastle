@@ -2,9 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>双人局面分析 · 姬路城</title>
-  <link rel="stylesheet" href="/style.css?v=6">
-  <script src="/app.js?v=11" type="module"></script>
+  <link rel="stylesheet" href="/style.css?v=7">
+  <script src="/app.js?v=12" type="module"></script>
 </head>
 <body>
   <header class="site-header">
@@ -28,9 +29,33 @@
 
     <p class="notice" id="notice" role="status" hidden></p>
     <div class="workspace">
-      <section class="editor">
-        <details class="configurations" open>
-          <summary>保存与载入局面</summary>
+      <section class="editor" aria-label="局面">
+        <div class="workspace-tabs" id="workspace-tabs" role="tablist" aria-label="局面视图">
+          <button type="button" class="tab" id="board-tab" role="tab" aria-controls="board-panel" aria-selected="true">盘面</button>
+          <button type="button" class="tab" id="editor-tab" role="tab" aria-controls="position-editor" aria-selected="false" tabindex="-1">编辑局面</button>
+          <button type="button" class="tab" id="positions-tab" role="tab" aria-controls="position-configurations" aria-selected="false" tabindex="-1">局面存档</button>
+          <button type="button" class="tab" id="bga-tab" role="tab" aria-controls="bga-panel" aria-selected="false" tabindex="-1">BGA 导入</button>
+          <button type="button" class="tab" id="roll-tab" role="tab" aria-controls="roll-editor" aria-selected="false" tabindex="-1" hidden>重置骰子</button>
+        </div>
+        <div class="tabletop" id="board-panel" role="tabpanel" aria-labelledby="board-tab">
+          <p>点选骰子、棋子或卡牌可定位到编辑项</p>
+          <div id="tabletop"></div>
+        </div>
+        <div class="position-editor" id="position-editor" role="tabpanel" aria-labelledby="editor-tab" hidden>
+          <div class="editor-toolbar">
+            <nav id="tabs" aria-label="局面编辑">
+              <button type="button" class="tab" data-tab="board" aria-pressed="true">公共版图</button>
+              <button type="button" class="tab" data-tab="0" aria-pressed="false">玩家 1</button>
+              <button type="button" class="tab" data-tab="1" aria-pressed="false">玩家 2</button>
+            </nav>
+            <button type="button" class="button secondary" id="apply" disabled>应用修改</button>
+            <span id="edit-status" hidden>有待应用的修改</span>
+          </div>
+          <form id="editor-form">
+            <fieldset id="editor-fields" disabled><div id="editor-content"></div></fieldset>
+          </form>
+        </div>
+        <div id="position-configurations" role="tabpanel" aria-labelledby="positions-tab" hidden>
           <div class="configuration-controls">
             <form id="save-configuration">
               <label for="configuration-name">配置名称</label>
@@ -43,9 +68,8 @@
               <button class="button secondary" id="load-config" disabled>载入局面</button>
             </form>
           </div>
-        </details>
-        <details class="configurations">
-          <summary>从 BGA 导入盘面</summary>
+        </div>
+        <div id="bga-panel" role="tabpanel" aria-labelledby="bga-tab" hidden>
           <form id="bga-import" class="bga-import" aria-describedby="bga-import-help">
             <p id="bga-import-help">支持进行中的双人基础版，可在开局选牌、放骰前、回合确认或轮末园丁结算时导入。</p>
             <fieldset id="bga-import-fields" disabled>
@@ -62,16 +86,8 @@
               </div>
             </fieldset>
           </form>
-        </details>
-        <details class="board-panel">
-          <summary>主版图与个人版图</summary>
-          <div class="tabletop">
-            <p>点选骰子、棋子或卡牌可定位到编辑项</p>
-            <div id="tabletop"></div>
-          </div>
-        </details>
-        <details class="position-editor" id="roll-editor" hidden>
-          <summary>重置骰子</summary>
+        </div>
+        <div id="roll-editor" role="tabpanel" aria-labelledby="roll-tab" hidden>
           <form id="roll-dice-form" class="editor-section">
             <p>指定新一轮的桥骰点数，保留搜索树和已有样本。</p>
             <fieldset id="roll-dice-fields" disabled>
@@ -79,21 +95,7 @@
               <button class="button secondary">应用骰点并深入</button>
             </fieldset>
           </form>
-        </details>
-        <details class="position-editor" id="position-editor">
-          <summary>编辑局面<span id="edit-status" hidden>有待应用的修改</span></summary>
-          <div class="editor-toolbar">
-            <nav id="tabs" aria-label="局面编辑">
-              <button type="button" class="tab" data-tab="board" aria-pressed="true">公共版图</button>
-              <button type="button" class="tab" data-tab="0" aria-pressed="false">玩家 1</button>
-              <button type="button" class="tab" data-tab="1" aria-pressed="false">玩家 2</button>
-            </nav>
-            <button type="button" class="button secondary" id="apply" disabled>应用修改</button>
-          </div>
-          <form id="editor-form">
-            <fieldset id="editor-fields" disabled><div id="editor-content"></div></fieldset>
-          </form>
-        </details>
+        </div>
       </section>
 
       <aside class="analysis" aria-label="弱 AI 分析">
@@ -174,22 +176,27 @@
             <span class="reply-margin"><span id="tree-reply-margin-label">预计终局分差 </span><strong id="tree-reply-margin">—</strong></span>
           </p>
         </nav>
-        <div class="actions-head">
-          <p id="visit-label">访问占比按本节点开启的分支计算</p>
-          <label class="sort-label">排序<select id="sort">
-            <option value="rules">规则顺序</option>
-            <option value="visits">访问占比</option>
-            <option value="margin" selected>平均分差</option>
-            <option value="reply-win-rate">最佳应手胜率</option>
-          </select></label>
+        <div class="tree-columns" id="tree-columns" aria-label="展开的搜索树" tabindex="0">
+          <section class="tree-column current-tree-column" id="current-tree-column" aria-labelledby="current-tree-heading">
+            <h3 class="tree-column-heading" id="current-tree-heading">根节点</h3>
+            <div class="actions-head">
+              <p id="visit-label">访问占比按本节点开启的分支计算</p>
+              <label class="sort-label">排序<select id="sort">
+                <option value="rules">规则顺序</option>
+                <option value="visits">访问占比</option>
+                <option value="margin" selected>平均分差</option>
+                <option value="reply-win-rate">最佳应手胜率</option>
+              </select></label>
+            </div>
+            <div class="placement-filter" id="placement-filter" hidden>
+              <span id="placement-filter-status" role="status"></span>
+              <button class="button execute" id="apply-placement-filter" type="button">仅搜索勾选主行动</button>
+              <button class="button execute" id="clear-placement-filter" type="button" hidden>清除筛选</button>
+            </div>
+            <p id="branch-error" class="branch-error" role="status" hidden></p>
+            <div id="actions" class="actions" aria-label="当前节点的分支"></div>
+          </section>
         </div>
-        <div class="placement-filter" id="placement-filter" hidden>
-          <span id="placement-filter-status" role="status"></span>
-          <button class="button execute" id="apply-placement-filter" type="button">仅搜索勾选主行动</button>
-          <button class="button execute" id="clear-placement-filter" type="button" hidden>清除筛选</button>
-        </div>
-        <p id="branch-error" class="branch-error" role="status" hidden></p>
-        <div id="actions" class="actions" aria-label="当前节点的分支"></div>
       </aside>
     </div>
   </main>

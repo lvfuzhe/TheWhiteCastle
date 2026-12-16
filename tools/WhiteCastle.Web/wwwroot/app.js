@@ -1,10 +1,14 @@
 import { artUrl, diceAsset, element, picture, seatNames } from './ui.js';
+import { renderTreeColumns, treeNodeLabel } from './tree-columns.js';
+import { setWorkspacePanelAvailable, showWorkspacePanel } from './workspace-tabs.js';
 import { renderTable } from './table.js';
 
 const byId = id => document.getElementById(id);
 const fields = byId('editor-fields');
 const editor = byId('editor-content');
 const actions = byId('actions');
+const treeColumns = byId('tree-columns');
+const currentColumn = byId('current-tree-column');
 const ownStrategy = byId('own-strategy');
 const opponentStrategy = byId('opponent-strategy');
 const configurationList = byId('configuration-list');
@@ -101,7 +105,7 @@ function focusEditor(targetTab, label) {
     tab = targetTab;
     renderEditor();
   }
-  byId('position-editor').open = true;
+  showWorkspacePanel('position-editor');
   const input = [...editor.querySelectorAll('select, input')].find(node => node.getAttribute('aria-label') === label);
   if (input) {
     const group = input.closest('details');
@@ -279,6 +283,7 @@ function updateControls() {
   searchArchiveList.disabled = held || !searchArchives.length;
   byId('load-search').disabled = held || !position || !searchArchiveList.value;
   const locked = held || dirty || !position;
+  for (const button of treeColumns.querySelectorAll('.ancestor-tree-column button')) button.disabled = locked;
   byId('roll-dice-fields').disabled = locked;
   const depth = currentTree?.path.length ?? 0;
   const pathEnabled = !currentTree?.pathClosed && !currentTree?.pathFiltered;
@@ -434,6 +439,15 @@ function showTree(next) {
     : next.placementFilter ?? [];
   currentTree = next;
   if (next.position && (!samePath || position?.revision !== next.position.revision)) showPosition(next.position, false);
+  if (next.ancestors) renderTreeColumns(treeColumns, currentColumn, next.ancestors, next, navigateTree, formatter.format);
+  const heading = byId('current-tree-heading');
+  heading.textContent = treeNodeLabel(next);
+  if (!samePath) {
+    const left = currentColumn.offsetLeft;
+    const right = left + currentColumn.offsetWidth;
+    if (left < treeColumns.scrollLeft) treeColumns.scrollLeft = left;
+    else if (right > treeColumns.scrollLeft + treeColumns.clientWidth) treeColumns.scrollLeft = right - treeColumns.clientWidth;
+  }
   showRollEditor(next, samePath);
   rootSamples = next.rootSamples;
   byId('iterations').textContent = formatter.format(rootSamples);
@@ -504,10 +518,8 @@ function showTree(next) {
 }
 
 function showRollEditor(tree, samePath) {
-  const panel = byId('roll-editor');
-  panel.hidden = !tree.roundRoll;
+  setWorkspacePanelAvailable('roll-editor', Boolean(tree.roundRoll));
   if (!tree.roundRoll || samePath) return;
-  panel.open = true;
 
   const example = tree.actions.find(action => action.label.startsWith(roundRollLabel));
   const faces = example?.label.slice(roundRollLabel.length).split(' → ')[0].split(/[\s,/]+/).map(Number);
@@ -635,19 +647,18 @@ async function requestTree(path = [], fold = false) {
   return (await request('/api/tree', analysisPayload({ path, fold, options: replyOptions() }))).json();
 }
 
+function navigateTree(path, fold = false) {
+  if (dirty) return;
+  return runWorkspaceRequest(async () => showTree(await requestTree(path, fold)));
+}
+
 function inspectTree(actionId, path) {
+  if (actionId == null) return navigateTree(path);
   if (dirty) return;
   return runWorkspaceRequest(async () => {
-    if (actionId != null) {
-      const node = currentTree ?? await requestTree();
-      const link = node.actions.find(action => action.id === actionId)?.link;
-      if (link == null) {
-        showTree(node);
-        return;
-      }
-      path = [...node.path, link];
-    }
-    showTree(await requestTree(path, actionId != null));
+    const node = currentTree ?? await requestTree();
+    const link = node.actions.find(action => action.id === actionId)?.link;
+    showTree(link == null ? node : await requestTree([...node.path, link], true));
   });
 }
 
@@ -676,7 +687,9 @@ function setStatus(state) {
 function resetAnalysis() {
   currentTree = undefined;
   rootSamples = 0;
-  byId('roll-editor').hidden = true;
+  setWorkspacePanelAvailable('roll-editor', false);
+  for (const column of treeColumns.querySelectorAll('.ancestor-tree-column')) column.remove();
+  byId('current-tree-heading').textContent = '根节点';
   branchError();
   renderActions();
   byId('iterations').textContent = '0';
@@ -1050,6 +1063,7 @@ async function runAnalysis(mode, settings) {
       }
     }
     if (!final) throw new Error('分析连接已断开。');
+    if (currentTree?.path.length) showTree(await requestTree(currentTree.path));
   } catch (error) {
     setStatus('error');
     notice(error.message);
