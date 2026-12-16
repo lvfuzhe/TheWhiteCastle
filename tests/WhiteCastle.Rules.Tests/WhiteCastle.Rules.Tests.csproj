@@ -8,6 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../assets/Scripts/Rules/*.cs" />
+    <Compile Include="../../tools/WhiteCastle.Web/PositionEditor.cs" />
+    <Compile Include="../../tools/WhiteCastle.Web/PositionStages.cs" />
+    <Compile Include="PositionStageChecks.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
 </Project>

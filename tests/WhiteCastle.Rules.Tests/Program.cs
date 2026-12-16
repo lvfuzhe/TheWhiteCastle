@@ -771,6 +771,8 @@ foreach (int face in new[] { 3, 4, 5, 6 })
     Check(score.total==11+5+20+12+15+Catalog.GardenPoints[s.gardens[0]-1],"score sum");
 }
 
+PositionStageChecks.Run(Check);
+
 // Exercise chained optional choices and end-round transitions across complete seeded games.
 int games=0, commands=0;
 foreach(int count in new[]{2,3,4}) for(int seed=1;seed<=80;seed++)

@@ -4,7 +4,7 @@ namespace WhiteCastle.Web;
 
 sealed record SaveConfigurationRequest(int Revision, string Name, SetupRequest Setup, PositionEdits Edits = null, int[] Path = null);
 sealed record LoadConfigurationRequest(int Revision, Guid Id);
-sealed record ConfigurationInfo(Guid Id, string Name, DateTimeOffset SavedAt, int Hand);
+sealed record ConfigurationInfo(Guid Id, string Name, DateTimeOffset SavedAt, int Hand, bool RoundEnd = false);
 sealed record LoadedConfiguration(PositionView Position, SetupRequest Setup);
 sealed record SavedConfiguration(int Version, ConfigurationInfo Info, State State, int[] BridgeBeforePlacement, SetupRequest Setup,
     bool SimplifyCourtierActions = true, bool CollapseEquivalentCourtierChoices = true);
@@ -28,7 +28,11 @@ sealed class AnalysisConfigurations(string directory, ILogger<AnalysisConfigurat
             foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
             {
                 if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out var id)) continue;
-                try { profiles.Add(ReadFile(id).Info); }
+                try
+                {
+                    var saved = ReadFile(id);
+                    profiles.Add(saved.Info with { RoundEnd = saved.State.phase == Phase.RoundEnd });
+                }
                 catch (Exception error) when (error is JsonException or InvalidDataException or IOException)
                 {
                     logger.LogWarning(error, "Could not read analysis configuration {Id}.", id);
@@ -48,7 +52,8 @@ sealed class AnalysisConfigurations(string directory, ILogger<AnalysisConfigurat
         name = name?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 64)
             throw new ArgumentException("请输入 1–64 个字符的配置名称。");
-        var info = new ConfigurationInfo(Guid.NewGuid(), name, DateTimeOffset.UtcNow, PositionEditor.Hand(state));
+        var info = new ConfigurationInfo(Guid.NewGuid(), name, DateTimeOffset.UtcNow, PositionEditor.Hand(state),
+            state.phase == Phase.RoundEnd);
         var path = PathFor(info.Id);
         var temporary = path + ".part";
         try

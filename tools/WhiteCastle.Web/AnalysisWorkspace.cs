@@ -40,6 +40,18 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         }
     }
 
+    public PositionView PreviewStage(StagePreviewRequest request)
+    {
+        if (request.Edits == null || request.Stage == null) throw new ArgumentException("请选择局面阶段。");
+        lock (gate)
+        {
+            RequireIdle(request.Edits.Revision);
+            var (source, _) = PositionAt(request.Edits.Path);
+            var preview = PositionEditor.Apply(source, request.Edits, request.Stage);
+            return PositionEditor.View(preview, revision, null);
+        }
+    }
+
     public PositionView ApplyEdits(PositionEdits edits)
     {
         lock (gate)

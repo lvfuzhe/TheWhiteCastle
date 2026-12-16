@@ -6,6 +6,7 @@ import { renderTable } from './table.js';
 const byId = id => document.getElementById(id);
 const fields = byId('editor-fields');
 const editor = byId('editor-content');
+const stageSelect = byId('edit-stage');
 const actions = byId('actions');
 const treeColumns = byId('tree-columns');
 const currentColumn = byId('current-tree-column');
@@ -13,11 +14,11 @@ const ownStrategy = byId('own-strategy');
 const opponentStrategy = byId('opponent-strategy');
 const configurationList = byId('configuration-list');
 const searchArchiveList = byId('search-archive-list');
-const phaseLabels = { Draft: '开局选牌', Playing: '放骰 / 行动', RoundEnd: '轮末结算', Finished: '终局' };
+const phaseLabels = { Draft: '起始选牌', Playing: '放骰 / 行动', RoundEnd: '园丁结算', Finished: '终局' };
 const formatter = new Intl.NumberFormat('zh-CN');
 const configurationTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 
-let catalog, position, edits;
+let catalog, position, editPosition, edits;
 let tab = 'board', dirty = false, busy = false, searchId, connected = false, stopping = false;
 let actionRows = new Map();
 let configurations = [];
@@ -85,10 +86,39 @@ function cardByIds(ids) {
   return catalog.cards.filter(item => ids.includes(item.id));
 }
 
+function stageLabel(hand, roundEnd) {
+  if (roundEnd) return '第 ' + hand / 6 + ' 轮 · 园丁结算';
+  return hand ? '第 ' + hand + ' 手' : '起始选牌';
+}
+
+function setEditPosition(next, stage = null) {
+  editPosition = next;
+  edits = structuredClone({ revision: next.revision, board: next.board, players: next.players, heronLeader: next.heronLeader, stage });
+  const current = !stage && (next.phase === 'RoundEnd' || next.phase === 'Draft' && !next.firstEditable);
+  stageSelect.querySelector('[value="current"]')?.remove();
+  if (current) {
+    const label = next.phase === 'Draft' ? '起始选牌 · 第二位选牌'
+      : stageLabel(next.hand, true) + (next.waitingForRoll ? ' · 等待掷骰' : ' · 当前进度');
+    const item = new Option(label, 'current');
+    item.disabled = true;
+    stageSelect.prepend(item);
+  }
+  stageSelect.value = current ? 'current' : stage?.roundEnd ? 'garden-' + stage.hand : next.hand;
+  stageSelect.dataset.selected = stageSelect.value;
+}
+
+function editorNote() {
+  if (!position.editable) return '结算完成后可编辑局面，也可以生成指定手数的局面。';
+  if (edits.stage?.hand === 0) return '回到起始选牌会重置双方的个人版图与资源。请核对三组起始牌。';
+  if (edits.stage?.roundEnd) return '按下轮先手顺序重新结算。只有桥上仍有骰子的花园能领取收益，无人可领取时进入掷骰。已领取的收益会保留。';
+  if (edits.stage && position.phase === 'Draft') return '已按顺序补选剩余起始组合，按手数调整骰子。可在玩家页修改卡牌和资源。';
+  if (edits.stage) return '已按手数调整落点，新增的已放骰暂放水井。可继续修改落点和玩家状态。';
+  if (position.pendingGardeners?.length) return '待结算的园丁保留在原花园。可在领取收益前应用卡牌和资源修改。';
+  return '';
+}
+
 function renderEditor() {
-  const message = position.phase === 'RoundEnd' && position.pendingGardeners?.length
-    ? '待结算的园丁保留在原花园。可在领取收益前应用卡牌和资源修改。'
-    : position.editable ? '' : '结算完成后可编辑局面，也可以生成指定手数的局面。';
+  const message = editorNote();
   const warning = message ? [element('p', 'editor-warning', message)] : [];
   editor.replaceChildren(...warning, ...(tab === 'board' ? renderBoard() : renderPlayer(Number(tab))));
   for (const button of byId('tabs').querySelectorAll('button')) {
@@ -97,7 +127,21 @@ function renderEditor() {
 }
 
 function showTable() {
-  renderTable(byId('tabletop'), catalog, position, edits, focusEditor);
+  let active = editPosition.active;
+  let waitingForRoll = editPosition.waitingForRoll;
+  const first = edits.board.first;
+  if (editPosition.editable && editPosition.phase === 'Playing') active = editPosition.hand % 2 ? first : 1 - first;
+  if (editPosition.editable && editPosition.phase === 'Draft') active = editPosition.firstEditable ? 1 - first : first;
+  if (edits.stage?.roundEnd) {
+    active = [first, 1 - first].find(seat => edits.players[seat].gardeners.some(garden =>
+      garden >= 0 && edits.board.dice.some(die => die.space === -1 && die.color === (garden >> 1))));
+    waitingForRoll = active === undefined;
+  }
+  const { phase, round, hand } = editPosition;
+  const stamp = phase === 'Draft' ? '' : '第 ' + round + ' 轮 · ' + (phase === 'RoundEnd' ? '' : '第 ' + hand + ' 手 · ');
+  const actor = phase === 'Finished' ? '' : waitingForRoll ? ' · 等待掷骰' : ' · ' + seatNames[active] + '行动';
+  byId('position-caption').textContent = (edits.stage ? '预览 · ' : '') + stamp + phaseLabels[phase] + actor;
+  renderTable(byId('tabletop'), catalog, { ...editPosition, active }, edits, focusEditor);
 }
 
 function focusEditor(targetTab, label) {
@@ -117,9 +161,9 @@ function focusEditor(targetTab, label) {
 
 function renderBoard() {
   const b = edits.board;
-  const firstLabel = position.phase === 'RoundEnd' ? '下轮先手' : '本轮先手';
+  const firstLabel = editPosition.phase === 'RoundEnd' ? '下轮先手' : '本轮先手';
   const first = select(firstLabel, seatNames.map((name, i) => option(i, name)), b.first, value => { b.first = value; });
-  first.disabled = !position.firstEditable;
+  first.disabled = !editPosition.firstEditable;
   const lead = select('白鹭同格时领先', seatNames.map((name, i) => option(i, name)), edits.heronLeader,
     value => { edits.heronLeader = value; });
   const rooms = b.rooms.map((value, i) => {
@@ -136,7 +180,8 @@ function renderBoard() {
 
   const placementCount = element('span');
   function updateDiceCount() {
-    placementCount.textContent = '已放置 ' + b.dice.filter(die => die.space >= 0).length + ' / 9';
+    const target = editPosition.phase === 'RoundEnd' ? 6 : editPosition.hand ? (editPosition.hand - 1) % 6 : 0;
+    placementCount.textContent = '已放置 ' + b.dice.filter(die => die.space >= 0).length + (editPosition.editable ? ' · 应放 ' + target : ' / 9');
   }
   const dice = catalog.colors.map((color, i) => {
     const side = select(color + '桥单骰位置', [option(0, '左端'), option(1, '右端')], (b.rightBridgeMask >> i) & 1,
@@ -188,9 +233,9 @@ function renderBoard() {
 
   return [
     section('行动顺序', element('div', 'fields', labelled(firstLabel, first), labelled('白鹭同格时领先', lead))),
-    ...(position.phase === 'Draft' ? [section('起始组合', element('div', 'card-grid', ...draft))] : []),
+    ...(editPosition.phase === 'Draft' ? [section('起始组合', element('div', 'card-grid', ...draft))] : []),
     element('section', 'editor-section', element('div', 'dice-header', element('h3', '', '桥骰与落点'), placementCount),
-      ...(currentTree?.roundRoll ? [element('p', 'dice-note', '这里是上一轮的骰子。若要指定下一轮骰点，请使用「重置骰子」。')] : []), ...dice),
+      ...(currentTree?.roundRoll && !edits.stage ? [element('p', 'dice-note', '这里是上一轮的骰子。若要指定下一轮骰点，请使用「重置骰子」。')] : []), ...dice),
     section('城堡房间', element('div', 'card-grid', ...rooms)),
     details('花园与训练场', element('div', 'card-grid', ...gardens), element('h3', '', '训练场'), element('div', 'card-grid', ...yards)),
     details('水井与大名房间', element('div', 'fields', ...well), element('h3', '', '大名牌'),
@@ -216,7 +261,7 @@ function renderPlayer(seat) {
           edits.board.favors = edits.board.favors.map(favor => favor === seat * 5 + i ? -1 : favor);
         }
       });
-      const pending = name === '园丁' && position.pendingGardeners?.includes(seat * 5 + i);
+      const pending = !edits.stage && name === '园丁' && position.pendingGardeners?.includes(seat * 5 + i);
       input.disabled = Boolean(pending);
       return labelled(pending ? label + '（待结算）' : label, input);
     }))
@@ -228,7 +273,7 @@ function renderPlayer(seat) {
     ...members('武士', p.warriors, [option(-1, '个人版图'), ...range(0, 2, i => '训练场 ' + (i + 1))]));
 
   const cards = [];
-  if (position.phase !== 'Draft' && p.actionCard) {
+  if (editPosition.phase !== 'Draft' && p.actionCard) {
     cards.push(section('个人卡牌', element('div', 'card-grid',
       card('行动牌', catalog.cards, p.actionCard, id => { p.actionCard = id; }),
       card('起始资源牌', catalog.starting, p.startingResource, id => { p.startingResource = id; }))));
@@ -269,6 +314,8 @@ function updateControls() {
   const held = busy || Boolean(searchId);
   fields.disabled = held || !position?.editable;
   byId('apply').disabled = held || !position?.editable || !dirty;
+  byId('discard-edits').hidden = !dirty;
+  byId('discard-edits').disabled = held;
   byId('edit-status').hidden = !dirty;
   byId('generate').disabled = held;
   byId('hand').disabled = held;
@@ -730,11 +777,8 @@ function showPosition(next, resetTree = true) {
     seatNames[seat] = name;
     document.querySelector('#tabs [data-tab="' + seat + '"]').textContent = name;
   }
-  edits = structuredClone({ revision: next.revision, board: next.board, players: next.players, heronLeader: next.heronLeader });
+  setEditPosition(next);
   dirty = false;
-  const stamp = next.phase === 'Draft' ? '' : '第 ' + next.round + ' 轮 · 第 ' + next.hand + ' 手 · ';
-  const actor = next.phase === 'Finished' ? '' : ' · ' + seatNames[next.active] + '行动';
-  byId('position-caption').textContent = stamp + phaseLabels[next.phase] + actor;
   byId('hand').value = next.hand;
   showTable();
   if (resetTree) resetAnalysis();
@@ -769,8 +813,8 @@ function changePosition(path, payload) {
 }
 
 function showConfigurations(selectedId = configurations[0]?.id) {
-  configurationList.replaceChildren(...configurations.map(({ id, name, hand, savedAt }) => {
-    const phase = hand ? '第 ' + hand + ' 手' : '开局选牌';
+  configurationList.replaceChildren(...configurations.map(({ id, name, hand, roundEnd, savedAt }) => {
+    const phase = stageLabel(hand, roundEnd);
     return new Option(name + ' · ' + phase + ' · ' + configurationTime.format(new Date(savedAt)), id);
   }));
   if (!configurations.length) configurationList.add(new Option('暂无配置', ''));
@@ -778,8 +822,8 @@ function showConfigurations(selectedId = configurations[0]?.id) {
 }
 
 function showSearchArchives(selectedId = searchArchives[0]?.id) {
-  searchArchiveList.replaceChildren(...searchArchives.map(({ id, name, hand, samples, savedAt }) => {
-    const phase = hand ? '第 ' + hand + ' 手' : '开局选牌';
+  searchArchiveList.replaceChildren(...searchArchives.map(({ id, name, hand, roundEnd, samples, savedAt }) => {
+    const phase = stageLabel(hand, roundEnd);
     return new Option(name + ' · ' + phase + ' · ' + formatter.format(samples) + ' 样本 · '
       + configurationTime.format(new Date(savedAt)), id);
   }));
@@ -852,7 +896,7 @@ byId('save-configuration').addEventListener('submit', event => {
   event.preventDefault();
   if (!byId('seed').reportValidity() || dirty && !byId('editor-form').reportValidity()) return;
   const name = byId('configuration-name').value;
-  const setup = { seed: byId('seed').valueAsNumber, hand: position.hand };
+  const setup = { seed: byId('seed').valueAsNumber, hand: editPosition.hand };
   runWorkspaceRequest(async () => {
     const response = await request('/api/configurations', {
       revision: position.revision, name, setup, edits: dirty ? edits : null, path: currentTree?.path ?? []
@@ -951,6 +995,29 @@ byId('roll-dice-form').addEventListener('submit', event => {
     const response = await request('/api/tree/roll', analysisPayload({ path: currentTree.path, dice, options: replyOptions() }));
     showTree(await response.json());
   });
+});
+stageSelect.addEventListener('change', () => {
+  const value = stageSelect.value;
+  const stage = { hand: Number(value.replace('garden-', '')), roundEnd: value.startsWith('garden-') };
+  const previous = stageSelect.dataset.selected;
+  if (!byId('editor-form').reportValidity()) {
+    stageSelect.value = previous;
+    return;
+  }
+  runWorkspaceRequest(async () => {
+    const response = await request('/api/position/stage', { edits: { ...edits, path: currentTree?.path ?? [] }, stage });
+    setEditPosition(await response.json(), stage);
+    renderEditor();
+    markDirty();
+  }, error => {
+    stageSelect.value = previous;
+    notice(error.message);
+  });
+});
+byId('discard-edits').addEventListener('click', () => {
+  notice();
+  showPosition(position, false);
+  updateControls();
 });
 byId('apply').addEventListener('click', () => {
   if (byId('editor-form').reportValidity()) changePosition('/api/position', { ...edits, path: currentTree?.path ?? [] });
@@ -1093,6 +1160,9 @@ byId('stop').addEventListener('click', async () => {
 
 for (const [id, name] of [option(0, '开局选牌'), ...range(1, 18, i => '第 ' + i + ' 手')]) {
   byId('hand').append(new Option(name, id));
+  const round = Math.ceil(id / 6);
+  stageSelect.append(new Option((id ? '第 ' + round + ' 轮 · ' : '') + stageLabel(id), id));
+  if (id === 6 || id === 12) stageSelect.append(new Option(stageLabel(id, true), 'garden-' + id));
 }
 busy = true;
 updateControls();

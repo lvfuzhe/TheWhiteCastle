@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>双人局面分析 · 姬路城</title>
   <link rel="stylesheet" href="/style.css?v=7">
-  <script src="/app.js?v=12" type="module"></script>
+  <script src="/app.js?v=13" type="module"></script>
 </head>
 <body>
   <header class="site-header">
@@ -48,11 +48,17 @@
               <button type="button" class="tab" data-tab="0" aria-pressed="false">玩家 1</button>
               <button type="button" class="tab" data-tab="1" aria-pressed="false">玩家 2</button>
             </nav>
+            <button type="button" class="tab" id="discard-edits" hidden>撤销修改</button>
             <button type="button" class="button secondary" id="apply" disabled>应用修改</button>
             <span id="edit-status" hidden>有待应用的修改</span>
           </div>
           <form id="editor-form">
-            <fieldset id="editor-fields" disabled><div id="editor-content"></div></fieldset>
+            <fieldset id="editor-fields" disabled>
+              <div class="editor-section">
+                <label><span>局面阶段</span><select id="edit-stage" aria-label="局面阶段"></select></label>
+              </div>
+              <div id="editor-content"></div>
+            </fieldset>
           </form>
         </div>
         <div id="position-configurations" role="tabpanel" aria-labelledby="positions-tab" hidden>

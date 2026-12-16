@@ -6,14 +6,15 @@ sealed record BoardEdit(int First, int[] Rooms, int[] RoomColors, int[] Gardens,
     int[] DraftActions, int[] Favors);
 sealed record PlayerEdit(int[] Resources, int ActionCard, int StartingResource, int[] LanternCards,
     int[] Courtiers, int[] Gardeners, int[] Warriors);
-sealed record PositionEdits(int Revision, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, int[] Path = null);
+sealed record PositionEdits(int Revision, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, int[] Path = null,
+    PositionStage Stage = null);
 sealed record ActionView(string Id, string Label, string Asset);
 sealed record TableView(int[] BridgeBeforePlacement, int[] WellDice, int[] DaimyoCourtiers, int Stewards, int Diplomats);
 sealed record PositionView(int Revision, string Phase, int Round, int Hand, int Active, bool Editable, bool FirstEditable,
     string Last, BoardEdit Board, PlayerEdit[] Players, int HeronLeader, TableView Table, ActionView[] Actions,
-    int[] PendingGardeners, string[] SeatNames);
+    int[] PendingGardeners, string[] SeatNames, bool WaitingForRoll);
 
-static class PositionEditor
+static partial class PositionEditor
 {
     static readonly State Initial = Rules.NewGame(2, 1).State;
     static readonly int[] Stewards = Initial.stewardDeck.Concat(Initial.rooms.Take(3)).Order().ToArray();
@@ -59,7 +60,8 @@ static class PositionEditor
             s.last, board, players, s.players[0].influenceStamp > s.players[1].influenceStamp ? 0 : 1, table,
             choices?.Select(choice => new ActionView(choice.id, ActionLabel(s, choice), choice.asset)).ToArray() ?? [],
             PendingGardeners(s), s.players.Select((player, seat) =>
-                string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray());
+                string.IsNullOrWhiteSpace(player.name) ? $"玩家 {seat + 1}" : player.name).ToArray(),
+            s.phase == Phase.RoundEnd && !s.placed && s.tasks.Count == 0 && s.roundGardeners.Count == 0);
     }
 
     internal static string ActionLabel(State state, Choice choice)
@@ -98,10 +100,11 @@ static class PositionEditor
         starting = Enumerable.Range(1, 9).Select(id => new { id, asset = $"Bga/cards/base/starting-resources/{id:00}-front", label = Catalog.Describe(Catalog.Starting(id)) })
     };
 
-    public static Rules Apply(Rules rules, PositionEdits edits)
+    public static Rules Apply(Rules rules, PositionEdits edits, PositionStage preview = null)
     {
         var state = rules.State.Copy();
         Check(Editable(state), "请先完成当前行动链，再编辑局面。");
+        if (edits.Stage != null) SetStage(state, edits.Stage);
         var board = edits.Board;
         Check(board != null && edits.Players?.Length == 2 && edits.HeronLeader is 0 or 1, "局面数据不完整。");
         Check(board.First is 0 or 1 && (FirstEditable(state) || board.First == state.order[0]), "无效的先手席位。");
@@ -116,7 +119,7 @@ static class PositionEditor
 
         state.order = [board.First, 1 - board.First];
         // The next round's first player may change while the current gardener is settling.
-        if (state.phase != Phase.RoundEnd)
+        if (state.phase != Phase.RoundEnd || edits.Stage != null)
             state.active = state.phase == Phase.Draft ? state.order[1 - state.draftIndex] : state.order[state.turn % 2];
         state.rooms = board.Rooms;
         state.roomColors = board.RoomColors;
@@ -124,13 +127,14 @@ static class PositionEditor
         state.yards = board.Yards;
         state.well = board.Well;
         state.daimyo = board.Daimyo;
-        ApplyDice(state, board);
-        if (state.phase == Phase.Draft)
+        ApplyDice(state, board, preview != null);
+        if (state.phase == Phase.Draft || edits.Stage != null)
         {
             Check(Range(board.DraftResources, 3, 0, 9) &&
                 board.DraftActions?.Length == 3 && board.DraftActions.Select((card, slot) =>
                     card is >= 301 and <= 303 || (card == 0 && board.DraftResources[slot] == 0)).All(valid => valid) &&
-                state.draftResources.Select((card, slot) => (card == 0) == (board.DraftResources[slot] == 0)).All(same => same),
+                (state.phase != Phase.Draft || state.draftResources.Select((card, slot) =>
+                    (card == 0) == (board.DraftResources[slot] == 0)).All(same => same)),
                 "无效的起始组合。");
             state.draftResources = board.DraftResources;
             state.draftActions = board.DraftActions;
@@ -171,23 +175,23 @@ static class PositionEditor
         Check(setupCards.Distinct().Count() == setupCards.Length, "起始资源牌不可重复。");
         ApplyFavors(state, board.Favors);
 
-        var stewardOrder = state.stewardDeck.ToArray();
-        var diplomatOrder = state.diplomatDeck.ToArray();
-        Rules.ReconstructPublicCardPools(state);
-        KeepDeckOrder(state.stewardDeck, stewardOrder);
-        KeepDeckOrder(state.diplomatDeck, diplomatOrder);
+        RebuildDecks(state);
         state.last = "";
-        return Open(state, rules.SimplifiesCourtierActions, rules.CollapsesEquivalentCourtierChoices, stopAtChance: true);
+        var result = Open(state, rules.SimplifiesCourtierActions, rules.CollapsesEquivalentCourtierChoices, stopAtChance: true);
+        if (preview != null) PreviewStage(result, preview);
+        if ((preview ?? edits.Stage)?.RoundEnd == true) result.BeginGardenSettlement();
+        return result;
     }
 
-    static void ApplyDice(State state, BoardEdit board)
+    static void ApplyDice(State state, BoardEdit board, bool adjustingStage)
     {
         var existing = state.bridge.Concat(state.spaces.SelectMany(space => space.dice)).ToDictionary(die => die.id);
         Check(board.Dice?.Length == 9 &&
             board.Dice.All(die => die != null && existing.TryGetValue(die.Id, out var original) && die.Color == original.color &&
                 die.Value is >= 1 and <= 6 && die.Space is >= -1 and < 14) &&
-            board.Dice.Select(die => die.Id).Distinct().Count() == 9 &&
-            board.Dice.Count(die => die.Space >= 0) == state.turn, $"这一手开始前应有 {state.turn} 颗骰子已经放置。");
+            board.Dice.Select(die => die.Id).Distinct().Count() == 9, "无效的骰子配置。");
+        Check(adjustingStage || board.Dice.Count(die => die.Space >= 0) == state.turn,
+            $"当前阶段应有 {state.turn} 颗骰子已经放置。");
         Check((board.RightBridgeMask & ~7) == 0, "无效的桥骰端点。");
 
         state.bridge.Clear();
@@ -217,6 +221,15 @@ static class PositionEditor
         state.daimyoArrivals = courtiers.ToList();
         state.favorOwners = favors.Select(id => id < 0 ? -1 : id / 5).ToArray();
         state.favorPieces = favors.Select(id => id < 0 ? -1 : id % 5).ToArray();
+    }
+
+    static void RebuildDecks(State state)
+    {
+        var stewardOrder = state.stewardDeck.ToArray();
+        var diplomatOrder = state.diplomatDeck.ToArray();
+        Rules.ReconstructPublicCardPools(state);
+        KeepDeckOrder(state.stewardDeck, stewardOrder);
+        KeepDeckOrder(state.diplomatDeck, diplomatOrder);
     }
 
     static void KeepDeckOrder(List<int> deck, int[] previous)

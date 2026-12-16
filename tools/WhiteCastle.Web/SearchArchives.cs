@@ -6,7 +6,7 @@ namespace WhiteCastle.Web;
 sealed record SearchSettings(string OwnStrategy, string OpponentStrategy, TreeOptions Options, int Samples);
 sealed record SaveSearchRequest(int Revision, string Name, SetupRequest Setup, SearchSettings Settings, int[] Path);
 sealed record LoadSearchRequest(int Revision, Guid Id);
-sealed record SearchInfo(Guid Id, string Name, DateTimeOffset SavedAt, int Hand, long Samples);
+sealed record SearchInfo(Guid Id, string Name, DateTimeOffset SavedAt, int Hand, long Samples, bool RoundEnd = false);
 sealed record LoadedSearch(PositionView Position, SetupRequest Setup, SearchSettings Settings, TreeView Tree);
 sealed record SearchArchive(State State, int[] BridgeBeforePlacement, SetupRequest Setup, SearchSettings Settings,
     int[] Path, CastleAnalysisTree.Checkpoint Checkpoint);
@@ -53,7 +53,8 @@ sealed class SearchArchives(string directory, string presetSignature, ILogger<Se
         name = name?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 64)
             throw new ArgumentException("请输入 1–64 个字符的搜索名称。");
-        var info = new SearchInfo(Guid.NewGuid(), name, DateTimeOffset.UtcNow, PositionEditor.Hand(archive.State), samples);
+        var info = new SearchInfo(Guid.NewGuid(), name, DateTimeOffset.UtcNow, PositionEditor.Hand(archive.State), samples,
+            archive.State.phase == Phase.RoundEnd);
         var path = PathFor(info.Id);
         var temporary = path + ".part";
         try

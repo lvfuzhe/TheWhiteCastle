@@ -1259,14 +1259,23 @@ namespace WhiteCastle
             if (IsDuelFinalSettlement) ApplyExchange(FinalExchange(Current));
             var s=State;s.turn++;s.placed=false;s.domainBonusMask=0;
             if(s.turn<3*s.players.Length) { s.active=s.order[s.turn%s.players.Length];return; }
-            s.order=s.order.OrderByDescending(i=>s.players[i].Get(Resource.Influence)).ThenByDescending(i=>s.players[i].influenceStamp).ToArray();
+            s.order=InfluenceOrder(s);
             if(s.round==WhiteCastle.State.RoundCount) { s.phase=Phase.Finished;s.active=s.order[0];return; }
+            BeginGardenSettlement();
+        }
+        internal static int[] InfluenceOrder(State s) => s.order.OrderByDescending(i=>s.players[i].Get(Resource.Influence))
+            .ThenByDescending(i=>s.players[i].influenceStamp).ToArray();
+
+        internal void BeginGardenSettlement()
+        {
+            var s=State;
             s.phase=Phase.RoundEnd;
             foreach(int p in s.order) for(int i=0;i<5;i++)
             {
                 int garden=s.players[p].gardeners[i];
                 if(garden>=0 && s.bridge.Any(d=>d.color==garden/2)) s.roundGardeners.Add(p*5+i);
             }
+            if(s.roundGardeners.Count>0) NextGardener();
         }
         void NextGardener()
         {
