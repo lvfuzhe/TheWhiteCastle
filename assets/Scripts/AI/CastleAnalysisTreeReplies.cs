@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace WhiteCastle
 {
@@ -59,7 +60,7 @@ namespace WhiteCastle
             Edge chosen = null;
             foreach (var edge in node.Edges)
             {
-                if (edge.Closed) continue;
+                if (!node.Allows(edge)) continue;
                 coverage = Math.Min(coverage, Coverage(edge));
                 if (edge.Visits == 0) continue;
                 var candidate = DecisionReply(node, edge);
@@ -103,7 +104,7 @@ namespace WhiteCastle
             }
 
             double samples = Math.Min(edge.Visits, target.Estimate.EffectiveSamples);
-            if (samples < MinimumReliableReplySamples && node.Estimate.Weight > 0)
+            if (samples < MinimumReliableReplySamples && node.Estimate.Weight > 0 && node.Allows(edge))
             {
                 double weight = samples / MinimumReliableReplySamples;
                 double meanRate = node.Estimate.Wins / node.Estimate.Weight;
@@ -205,16 +206,16 @@ namespace WhiteCastle
         {
             int target = Math.Max(options.MinimumSamples, options.ReplyReviewSamples);
             foreach (var edge in node.Edges)
-                if (!edge.Closed && edge.Visits < target) return false;
+                if (node.Allows(edge) && edge.Visits < target) return false;
             return true;
         }
 
         static Edge ReviewReply(Node node, TreeOptions options, bool competitive)
         {
-            double upper = competitive ? BestReplyUpperBound(node.Edges, options.MinimumSamples) : 1;
+            double upper = competitive ? NodeReplyUpperBound(node, options.MinimumSamples) : 1;
             Edge least = null;
             foreach (var edge in node.Edges)
-                if (!edge.Closed && edge.Visits < options.ReplyReviewSamples &&
+                if (node.Allows(edge) && edge.Visits < options.ReplyReviewSamples &&
                     ReplyLowerBound(edge, options.MinimumSamples) <= upper && (least == null || LessVisited(edge, least)))
                     least = edge;
             return least;
@@ -229,7 +230,7 @@ namespace WhiteCastle
             double highestUpper = double.NegativeInfinity;
             foreach (var edge in node.Edges)
             {
-                if (edge.Closed || edge == leader || edge.Target?.Kind == "terminal" && edge.Visits > 0) continue;
+                if (!node.Allows(edge) || edge == leader || edge.Target?.Kind == "terminal" && edge.Visits > 0) continue;
                 double upper = ReplyBound(edge, options.MinimumSamples, upper: true);
                 if (upper < lower) continue;
                 if (challenger == null || upper > highestUpper || upper == highestUpper &&
@@ -268,11 +269,15 @@ namespace WhiteCastle
             return upper;
         }
 
+        static double NodeReplyUpperBound(Node node, int minimumSamples) =>
+            BestReplyUpperBound(node.Edges.Where(node.Allows), minimumSamples);
+
         static double ReplyLowerBound(Edge edge, int minimumSamples) => ReplyBound(edge, minimumSamples, upper: false);
 
         static double ReplyBound(Edge edge, int minimumSamples, bool upper)
         {
-            if (!edge.Closed && edge.Visits >= minimumSamples && edge.Target.Reply.WinRate is double rate)
+            if (!edge.Closed && edge.Visits >= minimumSamples && edge.Target.Estimate.Weight > 0 &&
+                edge.Target.Reply.WinRate is double rate)
             {
                 if (edge.Target.Kind == "terminal") return rate;
                 double samples = Math.Min(edge.Visits, edge.Target.Reply.Samples);

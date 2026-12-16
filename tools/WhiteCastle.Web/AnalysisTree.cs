@@ -7,9 +7,11 @@ namespace WhiteCastle.Web
     sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
         string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null, bool CloseBelow = false,
         string[] Below = null);
+    sealed record OpponentFilterRequest(int Revision, int[] Path, string[] Actions,
+        string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null);
     sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
         TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false,
-        bool LeadsToRoundRoll = false);
+        bool LeadsToRoundRoll = false, bool FilteredOut = false);
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
         ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false, double? UnexpandedRollWeight = null,
@@ -20,7 +22,8 @@ namespace WhiteCastle.Web
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
-        int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position);
+        int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position, string[] OpponentFilter,
+        bool PathFiltered);
 }
 
 namespace WhiteCastle
@@ -104,6 +107,29 @@ namespace WhiteCastle
             return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
         }
 
+        void ApplyOpponentFilter(Node node, HashSet<string> selected)
+        {
+            node.OpponentFilter = selected;
+            UpdateOpponentFilter(node);
+        }
+
+        public TreeView SetOpponentFilter(int[] path, string[] actions, TreeOptions options,
+            int revision, int[] rootBridgeBeforePlacement)
+        {
+            var trail = new List<Step>();
+            var node = Replay(path, trail);
+            if (node.Kind != "decision" || node.Seat == ownSeat)
+                throw new InvalidOperationException("请在对手决策节点设置应手筛选。");
+            if (actions == null || actions.Length > node.Edges.Count)
+                throw new InvalidOperationException("请选择当前节点的对手行动。");
+            var selected = actions.ToHashSet(StringComparer.Ordinal);
+            if (selected.Count != actions.Length || !selected.All(id => node.Edges.Exists(edge => !edge.Closed && edge.Id == id)))
+                throw new InvalidOperationException("请选择当前节点已开启的对手行动，每个动作只能选一次。");
+            ApplyOpponentFilter(node, selected.Count == 0 ? null : selected);
+            RefreshAncestors(new HashSet<Node> { node });
+            return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
+        }
+
         internal (State State, int[] BridgeBeforePlacement) CopyPosition(int[] path, int[] rootBridgeBeforePlacement)
         {
             var trail = new List<Step>();
@@ -139,7 +165,7 @@ namespace WhiteCastle
                 parentLength--;
             int minimum = options?.MinimumSamples ?? 0;
             double bestReplyUpper = options != null && PrunesReplies(node)
-                ? BestReplyUpperBound(node.Edges, minimum) : 1;
+                ? NodeReplyUpperBound(node, minimum) : 1;
             var solved = GetSolvedEndgame(node);
             var exact = solved == null ? null : new ExactEndgame(solved.WinRate, solved.Moves.Length == 0 ? null :
                 node.Edges.Find(edge => edge.Move.Equals(solved.Moves[0]))?.Label);
@@ -150,18 +176,19 @@ namespace WhiteCastle
                     .ThenByDescending(edge => edge.NaturalVisits).Take(RoundRollPreviewLimit);
             return new TreeView(path, path[..parentLength],
                 trail.Select(step => step.Edge.LineLabel).ToArray(), node.Seat, node.Kind, node.Hand,
-                root.Samples, node.Samples, node.Edges.Where(edge => !edge.Closed).Sum(edge => edge.Visits),
+                root.Samples, node.Samples, node.Edges.Where(node.Allows).Sum(edge => edge.Visits),
                 node.Edges.Sum(edge => edge.NaturalVisits),
                 visibleEdges
                     .Select(edge => new TreeAction(edge.Link, edge.Id, edge.LineLabel, edge.Asset, edge.Visits,
                         edge.NaturalVisits, Result(edge), edge.Closed,
                         options == null ? null : DescribeReply(edge.Target, options, edge, node),
-                        bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper,
-                        edge.Target?.RoundRoll == true)).ToArray(),
+                        node.Allows(edge) && bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper,
+                        edge.Target?.RoundRoll == true, !edge.Closed && !node.Allows(edge))).ToArray(),
                 ViewStats(node.Estimate, "node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
                 options == null ? null : DescribeReply(node, options), exact, node.RoundRoll, roundRollOutcomes,
                 DescribeGardenSettlement(node, trail), revision.HasValue ? PositionEditor.View(simulation.State,
-                    revision.Value, BridgeBeforePlacement(trail, rootBridgeBeforePlacement)) : null);
+                    revision.Value, BridgeBeforePlacement(trail, rootBridgeBeforePlacement)) : null,
+                node.OpponentFilter?.ToArray(), trail.Any(step => !step.Edge.Closed && !step.Node.Allows(step.Edge)));
         }
 
         GardenSettlement DescribeGardenSettlement(Node node, List<Step> trail)
@@ -305,7 +332,7 @@ namespace WhiteCastle
                     int total = 0, covered = 0;
                     foreach (var edge in node.Edges)
                     {
-                        if (edge.Closed) continue;
+                        if (!node.Allows(edge)) continue;
                         total++;
                         if (edge.Visits >= options.ReplyReviewSamples) covered++;
                     }

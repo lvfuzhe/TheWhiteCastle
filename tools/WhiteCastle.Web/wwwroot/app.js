@@ -281,8 +281,9 @@ function updateControls() {
   const locked = held || dirty || !position;
   byId('roll-dice-fields').disabled = locked;
   const depth = currentTree?.path.length ?? 0;
-  const canCompare = currentTree ? currentTree.kind === 'decision' && !currentTree.pathClosed : Boolean(position?.actions.length);
-  const canSearch = currentTree ? currentTree.kind !== 'terminal' && !currentTree.pathClosed : Boolean(position?.actions.length);
+  const pathEnabled = !currentTree?.pathClosed && !currentTree?.pathFiltered;
+  const canCompare = currentTree ? currentTree.kind === 'decision' && pathEnabled : Boolean(position?.actions.length);
+  const canSearch = currentTree ? currentTree.kind !== 'terminal' && pathEnabled : Boolean(position?.actions.length);
   byId('start').disabled = locked || !canSearch;
   byId('start').textContent = depth ? '集中搜索当前节点' : (rootSamples ? '继续根节点搜索' : '开始搜索');
   byId('stop').disabled = !connected || stopping;
@@ -292,7 +293,20 @@ function updateControls() {
   byId('tree-up').disabled = locked;
   for (const input of searchOptionInputs()) input.disabled = held;
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
-  byId('compare').disabled = locked || !canCompare || ![...actionRows.values()].some(row => row.selected?.checked);
+  byId('compare').disabled = locked || !canCompare || ![...actionRows.values()]
+    .some(row => row.selected?.checked && !row.closed && !row.filteredOut);
+  const opponentNode = currentTree?.kind === 'decision' && currentTree.seat !== currentTree.ownSeat;
+  byId('opponent-filter').hidden = !opponentNode;
+  byId('apply-opponent-filter').disabled = locked || ![...actionRows.values()].some(row => row.selected?.checked && !row.closed);
+  const filter = currentTree?.opponentFilter;
+  byId('clear-opponent-filter').hidden = !filter?.length;
+  byId('clear-opponent-filter').disabled = locked;
+  if (opponentNode) {
+    const matched = currentTree.actions.filter(action => !action.closed && filter?.includes(action.id)).length;
+    byId('opponent-filter-status').textContent = filter?.length
+      ? matched ? '已限定 ' + matched + ' 个应手' : '已选应手均已关闭，按原规则搜索'
+      : '勾选要搜索的对手行动';
+  }
   const openBranches = [...actionRows.values()].filter(row => !row.closed).length;
   const sort = byId('sort').value;
   const canCloseBelow = sort === 'margin' || sort === 'reply-win-rate';
@@ -329,7 +343,8 @@ function renderActions(previousSelections = []) {
     if (selected) {
       selected.type = 'checkbox';
       selected.checked = !closed && previousSelections.includes(action.id);
-      selected.setAttribute('aria-label', '补采样 ' + action.label);
+      const opponent = currentTree?.kind === 'decision' && currentTree.seat !== currentTree.ownSeat;
+      selected.setAttribute('aria-label', (opponent ? '选择应手 ' : '补采样 ') + action.label);
       selected.addEventListener('change', updateControls);
     }
     const text = element(chance ? 'div' : 'label', 'action-description',
@@ -388,6 +403,7 @@ function renderActions(previousSelections = []) {
     card.dataset.action = action.id;
     card.dataset.closed = String(closed);
     actionRows.set(action.id, { card, actionLabel, percent, count, exploration, meter, dive, toggle, closeBelow, selected, terminalValues,
+      filteredOut: Boolean(action.filteredOut),
       visits: 0, margin: null, replyWinRate: null, closed, reply });
     actions.append(card);
   }
@@ -412,14 +428,17 @@ function showTree(next) {
   const samePath = currentTree?.path.join() === next.path.join();
   const sameActions = samePath && currentTree.actions.map(item => item.id + ':' + Boolean(item.closed)).join()
     === next.actions.map(item => item.id + ':' + Boolean(item.closed)).join();
-  const checked = samePath ? [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id) : [];
+  const sameFilter = (currentTree?.opponentFilter ?? []).join() === (next.opponentFilter ?? []).join();
+  const checked = samePath && sameFilter
+    ? [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id)
+    : next.opponentFilter ?? [];
   currentTree = next;
   if (next.position && (!samePath || position?.revision !== next.position.revision)) showPosition(next.position, false);
   showRollEditor(next, samePath);
   rootSamples = next.rootSamples;
   byId('iterations').textContent = formatter.format(rootSamples);
   byId('action-count').textContent = formatter.format(next.roundRollOutcomes ?? next.actions.length);
-  if (!sameActions) renderActions(checked);
+  if (!sameActions || !sameFilter) renderActions(checked);
   if (!samePath) actions.scrollTop = 0;
 
   const trail = byId('tree-trail');
@@ -431,7 +450,7 @@ function showTree(next) {
     : next.path.length ? (next.hand ? '第 ' + next.hand + ' 手' : '开局选牌') + ' · ' + seatNames[next.seat] + '行动' : '当前局面';
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
     + (next.result.own === null ? '' : ' · 终局均分 ' + next.result.own.toFixed(1) + ' / ' + next.result.opponent.toFixed(1))
-    + (next.pathClosed ? ' · 路径经过已关闭分支' : '');
+    + (next.pathClosed ? ' · 路径经过已关闭分支' : next.pathFiltered ? ' · 路径经过筛选外的应手' : '');
   showGardenSettlement(next);
   const rollWeighted = next.roundRoll || isRollWeighted(next.reply);
   const exact = next.exact;
@@ -461,12 +480,13 @@ function showTree(next) {
       }
     }
     const visits = action?.visits ?? 0;
-    const ratio = total && !row.closed ? (chance ? action?.naturalVisits ?? 0 : visits) / total : 0;
+    row.filteredOut = Boolean(action?.filteredOut);
+    const ratio = total && !row.closed && !row.filteredOut ? (chance ? action?.naturalVisits ?? 0 : visits) / total : 0;
     const result = action?.result;
     row.visits = chance ? action?.naturalVisits ?? 0 : visits;
     row.margin = result?.margin ?? null;
     row.replyWinRate = action?.reply?.winRate ?? null;
-    row.percent.textContent = row.closed ? '已关闭' : total ? (ratio * 100).toFixed(1) + '%' : '—';
+    row.percent.textContent = row.closed ? '已关闭' : row.filteredOut ? '筛选外' : total ? (ratio * 100).toFixed(1) + '%' : '—';
     row.exploration.hidden = !action?.reducedExploration;
     row.count.textContent = formatter.format(visits) + ' 次访问 / ' + formatter.format(result?.samples ?? 0) + ' 样本';
     row.meter.value = ratio;
@@ -591,6 +611,19 @@ function toggleBranch(id, closed, below) {
   }, error => branchError(error.status === 404
     ? '当前网页服务版本过旧。请重启服务并刷新页面。' : error.message));
 }
+
+function setOpponentFilter(selected) {
+  return runWorkspaceRequest(async () => {
+    const response = await request('/api/tree/opponent-filter', analysisPayload({
+      path: currentTree.path, actions: selected, options: replyOptions()
+    }));
+    showTree(await response.json());
+  }, error => branchError(error.message));
+}
+
+byId('apply-opponent-filter').addEventListener('click', () => setOpponentFilter([...actionRows]
+  .filter(([, row]) => row.selected?.checked && !row.closed).map(([id]) => id)));
+byId('clear-opponent-filter').addEventListener('click', () => setOpponentFilter([]));
 
 function branchError(message = '') {
   const status = byId('branch-error');
@@ -944,7 +977,7 @@ async function compareActions(actions) {
   if (!byId('samples').reportValidity()) return;
   if (!currentTree) await inspectTree(null, []);
   if (currentTree?.kind !== 'decision') return;
-  const eligible = new Set(currentTree.actions.filter(action => !action.closed).map(action => action.id));
+  const eligible = new Set(currentTree.actions.filter(action => !action.closed && !action.filteredOut).map(action => action.id));
   const selected = actions.filter(id => eligible.has(id));
   if (!selected.length) {
     notice('所选动作已由 AI 简化，请从搜索候选中选择。');

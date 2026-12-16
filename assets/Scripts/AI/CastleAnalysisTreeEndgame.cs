@@ -26,7 +26,7 @@ namespace WhiteCastle
         }
 
         SolvedEndgame GetSolvedEndgame(Node node) =>
-            node != null && closedBranchesByDepth.Count == 0 && solvedEndgames != null &&
+            node != null && closedBranchesByDepth.Count == 0 && activeOpponentFiltersByDepth.Count == 0 && solvedEndgames != null &&
                 solvedEndgames.TryGetValue(node,out var result) ? result : null;
 
         // The shared simulation must already be at this node. Use the exact
@@ -34,7 +34,8 @@ namespace WhiteCastle
         SolvedEndgame ProveEndgame(Node node, long searchDeadline, CancellationToken cancellation)
         {
             if (ownGoal != DuelGoal.WinRate || opponentGoal != DuelGoal.WinRate ||
-                closedBranchesByDepth.Count > 0 || node.Hand < 17 || node.Kind == "terminal")
+                closedBranchesByDepth.Count > 0 || activeOpponentFiltersByDepth.Count > 0 ||
+                node.Hand < 17 || node.Kind == "terminal")
                 return null;
             var previous = GetSolvedEndgame(node);
             if (previous != null) return previous;

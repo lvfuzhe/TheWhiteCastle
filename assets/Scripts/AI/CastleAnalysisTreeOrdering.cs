@@ -40,7 +40,7 @@ namespace WhiteCastle
         }
 
         static bool HasSettlementCoverage(Node node, int minimumSamples) =>
-            node.Edges.All(edge => edge.Closed || edge.Visits >= minimumSamples);
+            node.Edges.All(edge => !node.Allows(edge) || edge.Visits >= minimumSamples);
 
         bool UsesSettlementOrder(Node node) => node.Hand >= 1 && node.Hand <= 16 &&
             !preset.Omniscient && ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate;
@@ -65,7 +65,7 @@ namespace WhiteCastle
             for (int i = 0; i < ordered.Length && attempted < PlacementCandidates; i++)
             {
                 var edge = ordered[i];
-                if (edge.Closed || !edge.Move.Is("place")) continue;
+                if (!node.Allows(edge) || !edge.Move.Is("place")) continue;
                 if (Stopwatch.GetTimestamp() >= stop) break;
                 attempted++;
                 if (TryRankPlacement(edge.Move, stop, cancellation, out double value))

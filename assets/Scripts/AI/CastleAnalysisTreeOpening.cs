@@ -13,7 +13,7 @@ namespace WhiteCastle
         {
             if (ownGoal != DuelGoal.WinRate || opponentGoal != DuelGoal.WinRate || node.Hand != 0 ||
                 node.Kind != "decision" || node.Edges.Count < 2) return Array.Empty<Edge>();
-            var open = node.Edges.Where(edge => !edge.Closed).ToArray();
+            var open = node.Edges.Where(node.Allows).ToArray();
             return open.Length > 1 && open.All(edge => edge.Move.Is("draft")) ? open : Array.Empty<Edge>();
         }
 

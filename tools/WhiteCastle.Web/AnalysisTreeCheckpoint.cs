@@ -11,7 +11,8 @@ internal sealed partial class CastleAnalysisTree
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SimplifyCourtierActions = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCardChoices = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCourtierChoices = false);
-    internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges);
+    internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[] OpponentFilter = null);
     internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
         double Priority, int ChanceSeed, bool Closed = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FoldedMoves = 0,
@@ -24,7 +25,7 @@ internal sealed partial class CastleAnalysisTree
             nodes[node.Id - 1] = new NodeCheckpoint(node.Prepared, node.Samples, node.Direct,
                 node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
                     edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed,
-                    edge.ForcedMoves?.Length ?? 0, edge.RoundDice)).ToArray());
+                    edge.ForcedMoves?.Length ?? 0, edge.RoundDice)).ToArray(), node.OpponentFilter?.ToArray());
         return new Checkpoint(randomState, trialSalt, nodes, prioritizeParallelIncome, simplifyCourtierActions,
             collapseEquivalentCardChoices, collapseEquivalentCourtierChoices);
     }
@@ -145,6 +146,14 @@ internal sealed partial class CastleAnalysisTree
             throw new InvalidDataException("Inconsistent checkpoint samples.");
         if (node.Kind == "decision" && node.Prepared && node.Edges.All(edge => edge.Closed))
             throw new InvalidDataException("Missing enabled decision branch.");
+        if (saved.OpponentFilter is { Length: > 0 } selected)
+        {
+            var filter = selected.ToHashSet(StringComparer.Ordinal);
+            if (node.Kind != "decision" || node.Seat == ownSeat || filter.Count != selected.Length ||
+                !filter.All(id => node.Edges.Exists(edge => edge.Id == id)))
+                throw new InvalidDataException("Invalid opponent action filter.");
+            ApplyOpponentFilter(node, filter);
+        }
         return node;
     }
 }

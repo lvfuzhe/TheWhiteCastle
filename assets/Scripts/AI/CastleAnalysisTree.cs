@@ -36,6 +36,7 @@ namespace WhiteCastle
         readonly CastlePositionKeys positionKeys = new();
         readonly Dictionary<(int Depth, CastlePosition Position), Node> positions = new();
         readonly Dictionary<int, int> closedBranchesByDepth = new();
+        readonly Dictionary<int, int> activeOpponentFiltersByDepth = new();
         readonly List<Choice> choices = new();
         readonly CastleMove[] moves = new CastleMove[512];
         ulong randomState, trialSalt;
@@ -54,6 +55,8 @@ namespace WhiteCastle
             public readonly List<Edge> Edges = new();
             public readonly HashSet<Node> Parents = new();
             public Dictionary<CastlePosition, Edge> Outcomes;
+            public HashSet<string> OpponentFilter;
+            public bool HasActiveOpponentFilter;
             public Stats Direct, Estimate;
             public ReplyEstimate Reply;
             public long Samples;
@@ -77,6 +80,13 @@ namespace WhiteCastle
                 RoundRoll = Kind == "chance" && board.tasks.Count == 0;
                 RoomRefill = Kind == "chance" && !RoundRoll;
             }
+
+            public bool Allows(Edge edge) => !edge.Closed &&
+                (!HasActiveOpponentFilter || OpponentFilter.Contains(edge.Id));
+
+            public void UpdateOpponentFilter() =>
+                HasActiveOpponentFilter = OpponentFilter != null &&
+                    Edges.Exists(edge => !edge.Closed && OpponentFilter.Contains(edge.Id));
         }
 
         sealed class Edge
@@ -336,7 +346,7 @@ namespace WhiteCastle
                 {
                     foreach (var candidate in node.Edges)
                     {
-                        if (candidate.Closed) continue;
+                        if (!node.Allows(candidate)) continue;
                         if (edge != null) return node;
                         edge = candidate;
                     }
@@ -351,10 +361,24 @@ namespace WhiteCastle
         void SetClosed(Node node, Edge edge, bool closed)
         {
             edge.Closed = closed;
-            closedBranchesByDepth.TryGetValue(node.Depth, out int count);
-            count += closed ? 1 : -1;
-            if (count == 0) closedBranchesByDepth.Remove(node.Depth);
-            else closedBranchesByDepth[node.Depth] = count;
+            if (node.OpponentFilter != null) UpdateOpponentFilter(node);
+            ChangeDepthCount(closedBranchesByDepth, node.Depth, closed ? 1 : -1);
+        }
+
+        void UpdateOpponentFilter(Node node)
+        {
+            bool wasActive = node.HasActiveOpponentFilter;
+            node.UpdateOpponentFilter();
+            if (wasActive != node.HasActiveOpponentFilter)
+                ChangeDepthCount(activeOpponentFiltersByDepth, node.Depth, node.HasActiveOpponentFilter ? 1 : -1);
+        }
+
+        static void ChangeDepthCount(Dictionary<int, int> depths, int depth, int delta)
+        {
+            depths.TryGetValue(depth, out int count);
+            count += delta;
+            if (count == 0) depths.Remove(depth);
+            else depths[depth] = count;
         }
 
         int NextTrial(TreeOptions options, ref int reviewCredit, ref bool reviewChallenger, out bool reviewReplies)
@@ -465,13 +489,14 @@ namespace WhiteCastle
             }
 
             node = FollowForced(node, trail, cancellation);
-            // Expose an immediate public event even when the decision stopped at a rollout leaf.
-            while (node.Kind == "chance")
+            // Record the chosen edge at public events and filtered decisions before starting the rollout.
+            while (node.Kind == "chance" || node.HasActiveOpponentFilter)
             {
                 CheckSampleBudget(cancellation, deadline);
-                var edge = SampleChance(node, ChanceSeed(rolloutSeed));
-                trail.Add(new Step(node, edge, natural: true));
-                node = FollowForced(edge.Target, trail, cancellation);
+                bool chance = node.Kind == "chance";
+                var edge = chance ? SampleChance(node, ChanceSeed(rolloutSeed)) : Select(node, options);
+                trail.Add(new Step(node, edge, natural: chance));
+                node = FollowForced(chance ? edge.Target : Follow(node, edge), trail, cancellation);
             }
             Rollout(node.Depth, rolloutSeed, cancellation, deadline);
             simulation.Score(ownSeat, score);
@@ -519,9 +544,10 @@ namespace WhiteCastle
 
         void RefreshEstimate(Node node)
         {
-            node.Estimate = node.Direct;
+            // Direct rollouts from older samples may have used actions outside the current filter.
+            node.Estimate = node.HasActiveOpponentFilter ? default : node.Direct;
             foreach (var edge in node.Edges)
-                if (!edge.Closed && edge.Target != null)
+                if (node.Allows(edge) && edge.Target != null)
                     node.Estimate.Mix(edge.Target.Estimate, node.Kind == "chance" ? edge.NaturalVisits : edge.Visits);
             node.Reply = EstimateReply(node);
         }
@@ -531,10 +557,14 @@ namespace WhiteCastle
             RestorePriorities(node);
             int width = node.ResourceOrGarden && node.Edges.Count <= 10 ? node.Edges.Count :
                 Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
-            var candidates = node.Edges.Where(edge => !edge.Closed && edge.Open).ToList();
-            if (candidates.Count < width)
+            var candidates = node.Edges.Where(edge => node.Allows(edge) && edge.Open).ToList();
+            if (node.HasActiveOpponentFilter)
             {
-                var unopened = node.Edges.Where(edge => !edge.Closed && !edge.Open).OrderByDescending(edge => edge.OrderPriority)
+                candidates.AddRange(node.Edges.Where(edge => node.Allows(edge) && !edge.Open));
+            }
+            else if (candidates.Count < width)
+            {
+                var unopened = node.Edges.Where(edge => node.Allows(edge) && !edge.Open).OrderByDescending(edge => edge.OrderPriority)
                     .Take(width - candidates.Count);
                 candidates.AddRange(unopened);
             }
@@ -556,6 +586,10 @@ namespace WhiteCastle
             var endgame = GetSolvedEndgame(node);
             if (endgame?.Moves.Length > 0)
                 return node.Edges.Find(edge => edge.Move.Equals(endgame.Moves[0]));
+
+            // A newly filtered child may have visits but no compatible results yet.
+            var unmeasured = candidates.Find(edge => edge.Target.Estimate.Weight == 0);
+            if (unmeasured != null) return unmeasured;
 
             var goal = node.Seat == ownSeat ? ownGoal : opponentGoal;
             double Mean(Edge edge) => goal == DuelGoal.WinRate
@@ -695,6 +729,17 @@ namespace WhiteCastle
 
         int ReadRolloutMoves(int depth, bool settleGardens)
         {
+            Node node = null;
+            if (closedBranchesByDepth.ContainsKey(depth) || activeOpponentFiltersByDepth.ContainsKey(depth))
+                positions.TryGetValue((depth, positionKeys.ReadPublic(simulation.State)), out node);
+            if (node?.HasActiveOpponentFilter == true)
+            {
+                int allowed = 0;
+                foreach (var edge in node.Edges)
+                    if (node.Allows(edge)) moves[allowed++] = edge.Move;
+                return allowed;
+            }
+
             int count;
             if (settleGardens)
             {
@@ -703,9 +748,7 @@ namespace WhiteCastle
                 for (int i = 0; i < count; i++) moves[i] = new CastleMove(choices[i]);
             }
             else count = simulation.WriteMoves(moves, rollout: true);
-            if (!closedBranchesByDepth.ContainsKey(depth) ||
-                !positions.TryGetValue((depth, positionKeys.ReadPublic(simulation.State)), out var node))
-                return count;
+            if (node == null || !closedBranchesByDepth.ContainsKey(depth)) return count;
 
             int remaining = 0;
             for (int i = 0; i < count; i++)
