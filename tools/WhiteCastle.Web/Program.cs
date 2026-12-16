@@ -87,8 +87,8 @@ app.MapPost("/api/tree/roll", (RoundRollRequest request, AnalysisWorkspace works
     Edit(() => workspace.SetRoundRoll(request)));
 app.MapPost("/api/tree/branch", (TreeBranchRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.SetBranchClosed(request)));
-app.MapPost("/api/tree/opponent-filter", (OpponentFilterRequest request, AnalysisWorkspace workspace) =>
-    Edit(() => workspace.SetOpponentFilter(request)));
+app.MapPost("/api/tree/placement-filter", (PlacementFilterRequest request, AnalysisWorkspace workspace) =>
+    Edit(() => workspace.SetPlacementFilter(request)));
 app.MapPost("/api/tree/branch/close-below", (TreeBranchRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.SetBranchClosed(request with { Closed = true, CloseBelow = true, Below = request.Below ?? [] })));
 app.MapGet("/api/search/archives", (SearchArchives archives) => Edit(archives.List));

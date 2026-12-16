@@ -36,7 +36,7 @@ namespace WhiteCastle
         readonly CastlePositionKeys positionKeys = new();
         readonly Dictionary<(int Depth, CastlePosition Position), Node> positions = new();
         readonly Dictionary<int, int> closedBranchesByDepth = new();
-        readonly Dictionary<int, int> activeOpponentFiltersByDepth = new();
+        readonly Dictionary<(int Hand, int Seat), HashSet<(int Color, int Value, int Space)>> placementFilters = new();
         readonly List<Choice> choices = new();
         readonly CastleMove[] moves = new CastleMove[512];
         ulong randomState, trialSalt;
@@ -51,12 +51,12 @@ namespace WhiteCastle
         {
             public readonly int Id, Depth, Seat, Hand;
             public readonly string Kind;
-            public readonly bool FinalDraft, ResourceOrGarden, RoundRoll, RoomRefill;
+            public readonly bool FinalDraft, ResourceOrGarden, RoundRoll, RoomRefill, Placement;
             public readonly List<Edge> Edges = new();
             public readonly HashSet<Node> Parents = new();
             public Dictionary<CastlePosition, Edge> Outcomes;
-            public HashSet<string> OpponentFilter;
-            public bool HasActiveOpponentFilter;
+            public HashSet<(int Color, int Value, int Space)> PlacementFilter;
+            public bool HasActiveFilter;
             public Stats Direct, Estimate;
             public ReplyEstimate Reply;
             public long Samples;
@@ -77,16 +77,19 @@ namespace WhiteCastle
                         task.kind == "principal-choice" && task.amount == 0;
                 }
                 Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
+                Placement = Kind == "decision" && CastleDuelTurn.AtPlacement(board);
                 RoundRoll = Kind == "chance" && board.tasks.Count == 0;
                 RoomRefill = Kind == "chance" && !RoundRoll;
             }
 
             public bool Allows(Edge edge) => !edge.Closed &&
-                (!HasActiveOpponentFilter || OpponentFilter.Contains(edge.Id));
+                (!HasActiveFilter || MatchesFilter(edge));
 
-            public void UpdateOpponentFilter() =>
-                HasActiveOpponentFilter = OpponentFilter != null &&
-                    Edges.Exists(edge => !edge.Closed && OpponentFilter.Contains(edge.Id));
+            public bool MatchesFilter(Edge edge) =>
+                edge.Placement is { } placement && PlacementFilter?.Contains(placement) == true;
+
+            public void UpdatePlacementFilter() =>
+                HasActiveFilter = PlacementFilter != null && Edges.Exists(edge => !edge.Closed && MatchesFilter(edge));
         }
 
         sealed class Edge
@@ -94,6 +97,7 @@ namespace WhiteCastle
             public readonly int Link;
             public readonly string Id, Label, Asset;
             public readonly CastleMove Move;
+            public (int Color, int Value, int Space)? Placement;
             public CastleMove[] ForcedMoves;
             public string LineLabel;
             public bool ForcedOpponent;
@@ -255,11 +259,25 @@ namespace WhiteCastle
                 var move = new CastleMove(choice);
                 node.Edges.Add(new Edge(++nextLink, choice.id, actionLabel?.Invoke(simulation.State, choice), choice.asset, move)
                 {
+                    Placement = node.Placement ? PlacementOf(move) : null,
                     Priority = choices.Count > 1 ? simulation.MoveValue(move) +
                         (refine ? simulation.AnalysisContinuationAdjustment(move) : 0) : 0
                 });
             }
+            if (node.Placement && placementFilters.TryGetValue((node.Hand, node.Seat), out var filter))
+            {
+                node.PlacementFilter = filter;
+                node.UpdatePlacementFilter();
+            }
             PrioritizeSettlementAlternative(node);
+        }
+
+        (int Color, int Value, int Space)? PlacementOf(CastleMove move)
+        {
+            if (move.Is("place"))
+                foreach (var die in simulation.State.bridge)
+                    if (die.id == move.First) return (die.color, die.value, move.Second);
+            return null;
         }
 
         Node Follow(Node node, Edge edge)
@@ -361,24 +379,11 @@ namespace WhiteCastle
         void SetClosed(Node node, Edge edge, bool closed)
         {
             edge.Closed = closed;
-            if (node.OpponentFilter != null) UpdateOpponentFilter(node);
-            ChangeDepthCount(closedBranchesByDepth, node.Depth, closed ? 1 : -1);
-        }
-
-        void UpdateOpponentFilter(Node node)
-        {
-            bool wasActive = node.HasActiveOpponentFilter;
-            node.UpdateOpponentFilter();
-            if (wasActive != node.HasActiveOpponentFilter)
-                ChangeDepthCount(activeOpponentFiltersByDepth, node.Depth, node.HasActiveOpponentFilter ? 1 : -1);
-        }
-
-        static void ChangeDepthCount(Dictionary<int, int> depths, int depth, int delta)
-        {
-            depths.TryGetValue(depth, out int count);
-            count += delta;
-            if (count == 0) depths.Remove(depth);
-            else depths[depth] = count;
+            if (node.PlacementFilter != null) node.UpdatePlacementFilter();
+            closedBranchesByDepth.TryGetValue(node.Depth, out int count);
+            count += closed ? 1 : -1;
+            if (count == 0) closedBranchesByDepth.Remove(node.Depth);
+            else closedBranchesByDepth[node.Depth] = count;
         }
 
         int NextTrial(TreeOptions options, ref int reviewCredit, ref bool reviewChallenger, out bool reviewReplies)
@@ -490,7 +495,7 @@ namespace WhiteCastle
 
             node = FollowForced(node, trail, cancellation);
             // Record the chosen edge at public events and filtered decisions before starting the rollout.
-            while (node.Kind == "chance" || node.HasActiveOpponentFilter)
+            while (node.Kind == "chance" || node.HasActiveFilter)
             {
                 CheckSampleBudget(cancellation, deadline);
                 bool chance = node.Kind == "chance";
@@ -545,7 +550,7 @@ namespace WhiteCastle
         void RefreshEstimate(Node node)
         {
             // Direct rollouts from older samples may have used actions outside the current filter.
-            node.Estimate = node.HasActiveOpponentFilter ? default : node.Direct;
+            node.Estimate = node.HasActiveFilter ? default : node.Direct;
             foreach (var edge in node.Edges)
                 if (node.Allows(edge) && edge.Target != null)
                     node.Estimate.Mix(edge.Target.Estimate, node.Kind == "chance" ? edge.NaturalVisits : edge.Visits);
@@ -558,7 +563,7 @@ namespace WhiteCastle
             int width = node.ResourceOrGarden && node.Edges.Count <= 10 ? node.Edges.Count :
                 Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
             var candidates = node.Edges.Where(edge => node.Allows(edge) && edge.Open).ToList();
-            if (node.HasActiveOpponentFilter)
+            if (node.HasActiveFilter)
             {
                 candidates.AddRange(node.Edges.Where(edge => node.Allows(edge) && !edge.Open));
             }
@@ -730,14 +735,33 @@ namespace WhiteCastle
         int ReadRolloutMoves(int depth, bool settleGardens)
         {
             Node node = null;
-            if (closedBranchesByDepth.ContainsKey(depth) || activeOpponentFiltersByDepth.ContainsKey(depth))
+            if (closedBranchesByDepth.ContainsKey(depth))
                 positions.TryGetValue((depth, positionKeys.ReadPublic(simulation.State)), out node);
-            if (node?.HasActiveOpponentFilter == true)
+            if (node?.HasActiveFilter == true)
             {
                 int allowed = 0;
                 foreach (var edge in node.Edges)
                     if (node.Allows(edge)) moves[allowed++] = edge.Move;
                 return allowed;
+            }
+
+            if (placementFilters.Count > 0 && CastleDuelTurn.AtPlacement(simulation.State))
+            {
+                var state = simulation.State;
+                int hand = (state.round - 1) * 6 + state.turn + 1;
+                if (placementFilters.TryGetValue((hand, state.active), out var filter))
+                {
+                    simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
+                    int allowed = 0;
+                    foreach (var choice in choices)
+                    {
+                        var move = new CastleMove(choice);
+                        if (PlacementOf(move) is { } placement && filter.Contains(placement) &&
+                            (node == null || !node.Edges.Exists(edge => edge.Closed && edge.Move.Equals(move))))
+                            moves[allowed++] = move;
+                    }
+                    if (allowed > 0) return allowed;
+                }
             }
 
             int count;

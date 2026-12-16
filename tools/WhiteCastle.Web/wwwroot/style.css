@@ -186,7 +186,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .sort-label { display: flex; align-items: center; white-space: nowrap; }
 .sort-label select { height: 27px; }
 .branch-error { margin: 0 17px 8px; color: #ffc3ad; font-size: .79rem; }
-.opponent-filter:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 17px 8px; font-size: .79rem; }
+.placement-filter:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 17px 8px; font-size: .79rem; }
 .actions { overflow-y: auto; min-height: 84px; padding: 0 12px 10px; scrollbar-color: #777b68 transparent; scrollbar-gutter: stable; }
 .action {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;

@@ -295,17 +295,18 @@ function updateControls() {
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
   byId('compare').disabled = locked || !canCompare || ![...actionRows.values()]
     .some(row => row.selected?.checked && !row.closed && !row.filteredOut);
-  const opponentNode = currentTree?.kind === 'decision' && currentTree.seat !== currentTree.ownSeat;
-  byId('opponent-filter').hidden = !opponentNode;
-  byId('apply-opponent-filter').disabled = locked || ![...actionRows.values()].some(row => row.selected?.checked && !row.closed);
-  const filter = currentTree?.opponentFilter;
-  byId('clear-opponent-filter').hidden = !filter?.length;
-  byId('clear-opponent-filter').disabled = locked;
-  if (opponentNode) {
+  const canFilter = currentTree?.canFilterPlacements;
+  byId('placement-filter').hidden = !canFilter;
+  byId('apply-placement-filter').disabled = locked || ![...actionRows.values()]
+    .some(row => row.selected?.checked && !row.closed && row.card.dataset.action.startsWith('place:'));
+  const filter = currentTree?.placementFilter;
+  byId('clear-placement-filter').hidden = filter == null;
+  byId('clear-placement-filter').disabled = locked;
+  if (canFilter) {
     const matched = currentTree.actions.filter(action => !action.closed && filter?.includes(action.id)).length;
-    byId('opponent-filter-status').textContent = filter?.length
-      ? matched ? '已限定 ' + matched + ' 个应手' : '已选应手均已关闭，按原规则搜索'
-      : '勾选要搜索的对手行动';
+    byId('placement-filter-status').textContent = filter != null
+      ? matched ? '本手已筛选 · 当前有 ' + matched + ' 条匹配' : '本手已筛选 · 当前无匹配，按原规则搜索'
+      : '勾选主行动可在本手各条线路生效';
   }
   const openBranches = [...actionRows.values()].filter(row => !row.closed).length;
   const sort = byId('sort').value;
@@ -343,8 +344,7 @@ function renderActions(previousSelections = []) {
     if (selected) {
       selected.type = 'checkbox';
       selected.checked = !closed && previousSelections.includes(action.id);
-      const opponent = currentTree?.kind === 'decision' && currentTree.seat !== currentTree.ownSeat;
-      selected.setAttribute('aria-label', (opponent ? '选择应手 ' : '补采样 ') + action.label);
+      selected.setAttribute('aria-label', (currentTree?.canFilterPlacements ? '选择主行动 ' : '补采样 ') + action.label);
       selected.addEventListener('change', updateControls);
     }
     const text = element(chance ? 'div' : 'label', 'action-description',
@@ -428,10 +428,10 @@ function showTree(next) {
   const samePath = currentTree?.path.join() === next.path.join();
   const sameActions = samePath && currentTree.actions.map(item => item.id + ':' + Boolean(item.closed)).join()
     === next.actions.map(item => item.id + ':' + Boolean(item.closed)).join();
-  const sameFilter = (currentTree?.opponentFilter ?? []).join() === (next.opponentFilter ?? []).join();
+  const sameFilter = (currentTree?.placementFilter ?? []).join() === (next.placementFilter ?? []).join();
   const checked = samePath && sameFilter
     ? [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id)
-    : next.opponentFilter ?? [];
+    : next.placementFilter ?? [];
   currentTree = next;
   if (next.position && (!samePath || position?.revision !== next.position.revision)) showPosition(next.position, false);
   showRollEditor(next, samePath);
@@ -450,7 +450,7 @@ function showTree(next) {
     : next.path.length ? (next.hand ? '第 ' + next.hand + ' 手' : '开局选牌') + ' · ' + seatNames[next.seat] + '行动' : '当前局面';
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
     + (next.result.own === null ? '' : ' · 终局均分 ' + next.result.own.toFixed(1) + ' / ' + next.result.opponent.toFixed(1))
-    + (next.pathClosed ? ' · 路径经过已关闭分支' : next.pathFiltered ? ' · 路径经过筛选外的应手' : '');
+    + (next.pathClosed ? ' · 路径经过已关闭分支' : next.pathFiltered ? ' · 路径经过筛选外的主行动' : '');
   showGardenSettlement(next);
   const rollWeighted = next.roundRoll || isRollWeighted(next.reply);
   const exact = next.exact;
@@ -612,18 +612,18 @@ function toggleBranch(id, closed, below) {
     ? '当前网页服务版本过旧。请重启服务并刷新页面。' : error.message));
 }
 
-function setOpponentFilter(selected) {
+function setPlacementFilter(selected) {
   return runWorkspaceRequest(async () => {
-    const response = await request('/api/tree/opponent-filter', analysisPayload({
+    const response = await request('/api/tree/placement-filter', analysisPayload({
       path: currentTree.path, actions: selected, options: replyOptions()
     }));
     showTree(await response.json());
   }, error => branchError(error.message));
 }
 
-byId('apply-opponent-filter').addEventListener('click', () => setOpponentFilter([...actionRows]
-  .filter(([, row]) => row.selected?.checked && !row.closed).map(([id]) => id)));
-byId('clear-opponent-filter').addEventListener('click', () => setOpponentFilter([]));
+byId('apply-placement-filter').addEventListener('click', () => setPlacementFilter([...actionRows]
+  .filter(([id, row]) => id.startsWith('place:') && row.selected?.checked && !row.closed).map(([id]) => id)));
+byId('clear-placement-filter').addEventListener('click', () => setPlacementFilter([]));
 
 function branchError(message = '') {
   const status = byId('branch-error');

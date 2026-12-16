@@ -10,7 +10,10 @@ internal sealed partial class CastleAnalysisTree
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PrioritizeParallelIncome = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SimplifyCourtierActions = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCardChoices = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCourtierChoices = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCourtierChoices = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlacementFilterCheckpoint[] PlacementFilters = null);
+    internal sealed record PlacementFilterCheckpoint(int Hand, int Seat, PlacementCheckpoint[] Actions);
+    internal sealed record PlacementCheckpoint(int Color, int Value, int Space);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[] OpponentFilter = null);
     internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
@@ -25,9 +28,12 @@ internal sealed partial class CastleAnalysisTree
             nodes[node.Id - 1] = new NodeCheckpoint(node.Prepared, node.Samples, node.Direct,
                 node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
                     edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed,
-                    edge.ForcedMoves?.Length ?? 0, edge.RoundDice)).ToArray(), node.OpponentFilter?.ToArray());
+                    edge.ForcedMoves?.Length ?? 0, edge.RoundDice)).ToArray());
+        var filters = placementFilters.Count == 0 ? null : placementFilters.Select(entry =>
+            new PlacementFilterCheckpoint(entry.Key.Hand, entry.Key.Seat, entry.Value.Select(action =>
+                new PlacementCheckpoint(action.Color, action.Value, action.Space)).ToArray())).ToArray();
         return new Checkpoint(randomState, trialSalt, nodes, prioritizeParallelIncome, simplifyCourtierActions,
-            collapseEquivalentCardChoices, collapseEquivalentCourtierChoices);
+            collapseEquivalentCardChoices, collapseEquivalentCourtierChoices, filters);
     }
 
     internal static CastleAnalysisTree Restore(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
@@ -45,11 +51,29 @@ internal sealed partial class CastleAnalysisTree
         var nodes = new Node[checkpoint.Nodes.Length];
         var links = new HashSet<int>();
         var buffers = new List<State>();
+        foreach (var filter in checkpoint.PlacementFilters ?? Array.Empty<PlacementFilterCheckpoint>())
+        {
+            if (filter == null || filter.Hand is < 1 or > 18 || filter.Seat is < 0 or > 1 ||
+                filter.Actions is not { Length: > 0 } ||
+                filter.Actions.Any(action => action == null || action.Color is < 0 or > 2 ||
+                    action.Value is < 1 or > 6 || action.Space is < 0 or > 13) ||
+                !tree.placementFilters.TryAdd((filter.Hand, filter.Seat),
+                    filter.Actions.Select(action => (action.Color, action.Value, action.Space)).ToHashSet()))
+                throw new InvalidDataException("Invalid placement filter.");
+        }
         tree.RestoreNode(1, 0, checkpoint.Nodes, nodes, links, buffers);
         if (tree.positions.Count != nodes.Length || links.Count != tree.nextLink)
             throw new InvalidDataException("Disconnected checkpoint entries.");
         tree.nextNode = nodes.Length;
-        foreach (var node in nodes.OrderByDescending(node => node.Depth)) tree.RefreshEstimate(node);
+        foreach (var node in nodes.OrderByDescending(node => node.Depth))
+        {
+            if (node.Placement && tree.placementFilters.TryGetValue((node.Hand, node.Seat), out var filter))
+            {
+                node.PlacementFilter = filter;
+                node.UpdatePlacementFilter();
+            }
+            tree.RefreshEstimate(node);
+        }
         return tree;
     }
 
@@ -83,8 +107,9 @@ internal sealed partial class CastleAnalysisTree
                 var choice = choices[i];
                 var edge = edges[i];
                 if (edge?.Id != choice.id) throw new InvalidDataException("Incompatible legal move.");
+                var move = new CastleMove(choice);
                 node.Edges.Add(new Edge(edge.Link, choice.id, PositionEditor.ActionLabel(simulation.State, choice),
-                    choice.asset, new CastleMove(choice)));
+                    choice.asset, move) { Placement = node.Placement ? PlacementOf(move) : null });
             }
         }
         else if (!chance && edges.Length > 0) throw new InvalidDataException("Unexpected checkpoint links.");
@@ -146,13 +171,17 @@ internal sealed partial class CastleAnalysisTree
             throw new InvalidDataException("Inconsistent checkpoint samples.");
         if (node.Kind == "decision" && node.Prepared && node.Edges.All(edge => edge.Closed))
             throw new InvalidDataException("Missing enabled decision branch.");
-        if (saved.OpponentFilter is { Length: > 0 } selected)
+        if (node.Placement && saved.OpponentFilter is { Length: > 0 } selected)
         {
-            var filter = selected.ToHashSet(StringComparer.Ordinal);
-            if (node.Kind != "decision" || node.Seat == ownSeat || filter.Count != selected.Length ||
-                !filter.All(id => node.Edges.Exists(edge => edge.Id == id)))
-                throw new InvalidDataException("Invalid opponent action filter.");
-            ApplyOpponentFilter(node, filter);
+            // Version 9 stored filters per node. Merge their placement choices for the same hand.
+            var scope = (node.Hand, node.Seat);
+            foreach (var edge in node.Edges)
+                if (edge.Placement is { } placement && selected.Contains(edge.Id))
+                {
+                    if (!placementFilters.TryGetValue(scope, out var filter))
+                        placementFilters.Add(scope, filter = new());
+                    filter.Add(placement);
+                }
         }
         return node;
     }

@@ -248,12 +248,12 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         }
     }
 
-    public TreeView SetOpponentFilter(OpponentFilterRequest request)
+    public TreeView SetPlacementFilter(PlacementFilterRequest request)
     {
         lock (gate)
         {
             RequireIdle(request.Revision);
-            return GetTree(request.OwnStrategy, request.OpponentStrategy).SetOpponentFilter(request.Path,
+            return GetTree(request.OwnStrategy, request.OpponentStrategy).SetPlacementFilter(request.Path,
                 request.Actions, ValidateOptions(request.Options), revision, bridgeBeforePlacement);
         }
     }
@@ -279,7 +279,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             if (view.PathClosed)
                 throw new InvalidOperationException("请先重新开启路径上的动作分支。");
             if (view.PathFiltered)
-                throw new InvalidOperationException("请将路径上的应手加入筛选范围，或先清除该节点的筛选。");
+                throw new InvalidOperationException("请将路径上的主行动加入筛选范围，或先清除该手的筛选。");
             if (view.Kind == "terminal")
                 throw new InvalidOperationException("当前节点已到终局。");
             return StartJob(request.Id, disconnected, (report, token) =>
@@ -299,7 +299,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             if (view.PathClosed)
                 throw new InvalidOperationException("请先重新开启路径上的动作分支。");
             if (view.PathFiltered)
-                throw new InvalidOperationException("请将路径上的应手加入筛选范围，或先清除该节点的筛选。");
+                throw new InvalidOperationException("请将路径上的主行动加入筛选范围，或先清除该手的筛选。");
             var open = view.Actions.Where(action => !action.Closed && !action.FilteredOut).Select(action => action.Id)
                 .ToHashSet(StringComparer.Ordinal);
             var actions = request.Actions;

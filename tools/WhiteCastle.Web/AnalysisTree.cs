@@ -7,7 +7,7 @@ namespace WhiteCastle.Web
     sealed record TreeBranchRequest(int Revision, int[] Path, string Id, bool Closed,
         string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null, bool CloseBelow = false,
         string[] Below = null);
-    sealed record OpponentFilterRequest(int Revision, int[] Path, string[] Actions,
+    sealed record PlacementFilterRequest(int Revision, int[] Path, string[] Actions,
         string OpponentStrategy = null, string OwnStrategy = null, TreeOptions Options = null);
     sealed record TreeAction(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
         TerminalResult Result, bool Closed = false, BestReply Reply = null, bool ReducedExploration = false,
@@ -22,8 +22,8 @@ namespace WhiteCastle.Web
     sealed record TreeView(int[] Path, int[] ParentPath, string[] Breadcrumbs, int Seat, string Kind, int Hand,
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
-        int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position, string[] OpponentFilter,
-        bool PathFiltered);
+        int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position, string[] PlacementFilter,
+        bool PathFiltered, bool CanFilterPlacements);
 }
 
 namespace WhiteCastle
@@ -107,26 +107,33 @@ namespace WhiteCastle
             return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
         }
 
-        void ApplyOpponentFilter(Node node, HashSet<string> selected)
-        {
-            node.OpponentFilter = selected;
-            UpdateOpponentFilter(node);
-        }
-
-        public TreeView SetOpponentFilter(int[] path, string[] actions, TreeOptions options,
+        public TreeView SetPlacementFilter(int[] path, string[] actions, TreeOptions options,
             int revision, int[] rootBridgeBeforePlacement)
         {
             var trail = new List<Step>();
             var node = Replay(path, trail);
-            if (node.Kind != "decision" || node.Seat == ownSeat)
-                throw new InvalidOperationException("请在对手决策节点设置应手筛选。");
+            if (!node.Placement)
+                throw new InvalidOperationException("请在放骰主行动节点设置筛选。");
             if (actions == null || actions.Length > node.Edges.Count)
-                throw new InvalidOperationException("请选择当前节点的对手行动。");
+                throw new InvalidOperationException("请选择当前节点的主行动。");
             var selected = actions.ToHashSet(StringComparer.Ordinal);
-            if (selected.Count != actions.Length || !selected.All(id => node.Edges.Exists(edge => !edge.Closed && edge.Id == id)))
-                throw new InvalidOperationException("请选择当前节点已开启的对手行动，每个动作只能选一次。");
-            ApplyOpponentFilter(node, selected.Count == 0 ? null : selected);
-            RefreshAncestors(new HashSet<Node> { node });
+            var placements = node.Edges.Where(edge => !edge.Closed && edge.Placement.HasValue && selected.Contains(edge.Id)).ToArray();
+            if (placements.Length != actions.Length)
+                throw new InvalidOperationException("请选择当前节点已开启的主行动，每个动作只能选一次。");
+            var filter = placements.Length == 0 ? null : placements.Select(edge => edge.Placement.Value).ToHashSet();
+            var scope = (node.Hand, node.Seat);
+            if (filter == null) placementFilters.Remove(scope);
+            else placementFilters[scope] = filter;
+
+            var affected = new HashSet<Node>();
+            foreach (var candidate in positions.Values)
+            {
+                if (!candidate.Placement || !candidate.Prepared || (candidate.Hand, candidate.Seat) != scope) continue;
+                candidate.PlacementFilter = filter;
+                candidate.UpdatePlacementFilter();
+                affected.Add(candidate);
+            }
+            RefreshAncestors(affected);
             return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
         }
 
@@ -188,7 +195,8 @@ namespace WhiteCastle
                 options == null ? null : DescribeReply(node, options), exact, node.RoundRoll, roundRollOutcomes,
                 DescribeGardenSettlement(node, trail), revision.HasValue ? PositionEditor.View(simulation.State,
                     revision.Value, BridgeBeforePlacement(trail, rootBridgeBeforePlacement)) : null,
-                node.OpponentFilter?.ToArray(), trail.Any(step => !step.Edge.Closed && !step.Node.Allows(step.Edge)));
+                node.PlacementFilter == null ? null : node.Edges.Where(node.MatchesFilter).Select(edge => edge.Id).ToArray(),
+                trail.Any(step => !step.Edge.Closed && !step.Node.Allows(step.Edge)), node.Placement);
         }
 
         GardenSettlement DescribeGardenSettlement(Node node, List<Step> trail)
