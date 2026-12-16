@@ -52,9 +52,14 @@
               <label class="bga-link">BGA 对局链接
                 <input id="bga-url" type="url" placeholder="https://en.boardgamearena.com/table?table=…" maxlength="2048" required>
               </label>
-              <label>BGA 账号<input id="bga-username" type="text" maxlength="254" required></label>
-              <label>BGA 密码<input id="bga-password" type="password" autocomplete="off" maxlength="1024" required></label>
+              <label>BGA 账号<input id="bga-username" type="text" autocomplete="username" maxlength="254" required></label>
+              <label>BGA 密码<input id="bga-password" type="password" autocomplete="current-password" maxlength="1024" required></label>
               <button class="button secondary">导入盘面</button>
+              <div class="bga-login">
+                <label><input id="bga-remember" type="checkbox" checked> 自动保存密码</label>
+                <span id="bga-login-status" role="status"></span>
+                <button class="button secondary" id="bga-forget" type="button" hidden>清除登录</button>
+              </div>
             </fieldset>
           </form>
         </details>

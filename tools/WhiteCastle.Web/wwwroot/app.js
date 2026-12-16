@@ -835,18 +835,60 @@ byId('setup').addEventListener('submit', event => {
   event.preventDefault();
   changePosition('/api/setup', { seed: byId('seed').valueAsNumber, hand: Number(byId('hand').value) });
 });
+const bgaUsername = byId('bga-username');
+const bgaPassword = byId('bga-password');
+const bgaRemember = byId('bga-remember');
+let bgaLogin;
+
+function showBgaLogin() {
+  const matches = Boolean(bgaLogin?.username) && bgaUsername.value.trim() === bgaLogin.username;
+  const canReuse = matches && (bgaLogin.hasSession || bgaLogin.hasSavedPassword);
+  bgaPassword.required = !canReuse;
+  bgaPassword.placeholder = canReuse ? '留空使用已有登录' : '';
+  byId('bga-forget').hidden = !bgaLogin?.username;
+  byId('bga-login-status').textContent = bgaLogin?.storageError ? '本机登录设置无法读取或保存'
+    : !matches ? '' : bgaLogin.hasSavedPassword ? '密码已保存在本机' : bgaLogin.hasSession ? '已缓存登录会话' : '';
+}
+
+async function refreshBgaLogin(fillAccount = false) {
+  const response = await fetch('/api/bga/login', { cache: 'no-store' });
+  if (!response.ok) return;
+  bgaLogin = await response.json();
+  if (fillAccount && !bgaUsername.value) bgaUsername.value = bgaLogin.username ?? '';
+  bgaRemember.checked = bgaLogin.rememberPassword;
+  showBgaLogin();
+}
+
+bgaUsername.addEventListener('input', showBgaLogin);
+bgaRemember.addEventListener('change', () => runWorkspaceRequest(async () => {
+  try {
+    bgaLogin = await (await request('/api/bga/login/remember', { rememberPassword: bgaRemember.checked })).json();
+  } finally {
+    bgaRemember.checked = bgaLogin?.rememberPassword ?? true;
+    showBgaLogin();
+  }
+}));
+byId('bga-forget').addEventListener('click', () => runWorkspaceRequest(async () => {
+  bgaLogin = await (await request('/api/bga/login/forget', {})).json();
+  bgaUsername.value = bgaPassword.value = '';
+  showBgaLogin();
+}));
+
 byId('bga-import').addEventListener('submit', event => {
   event.preventDefault();
-  const password = byId('bga-password');
   runWorkspaceRequest(async () => {
     const payload = {
       revision: position.revision, url: byId('bga-url').value,
-      username: byId('bga-username').value, password: password.value
+      username: bgaUsername.value, password: bgaPassword.value, rememberPassword: bgaRemember.checked
     };
-    password.value = '';
-    notice('正在登录 BGA 并读取盘面…', 'pending');
-    const response = await request('/api/bga/import', payload);
-    const imported = await response.json();
+    bgaPassword.value = '';
+    notice('正在读取 BGA 盘面…', 'pending');
+    let imported;
+    try {
+      imported = await (await request('/api/bga/import', payload)).json();
+    } finally {
+      await refreshBgaLogin().catch(() => {});
+    }
     byId('seed').value = imported.seed;
     const hand = imported.position.hand;
     byId('configuration-name').value = 'BGA ' + imported.table + (hand ? ' · 第 ' + hand + ' 手' : ' · 开局选牌');
@@ -1012,6 +1054,7 @@ try {
   catalog = await catalogResponse.json();
   showPosition(await positionResponse.json());
   showTree(await requestTree());
+  await refreshBgaLogin(true).catch(() => {});
   configurations = await (await request('/api/configurations')).json();
   showConfigurations();
   const archivesResponse = await fetch('/api/search/archives');

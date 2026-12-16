@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.FileProviders;
 using WhiteCastle.Web;
 
@@ -13,6 +14,16 @@ presetFile.Position = 0;
 var preset = JsonSerializer.Deserialize<WhiteCastle.AiPreset>(presetFile, new JsonSerializerOptions { IncludeFields = true });
 var configurationDirectory = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "../../UserSettings/AnalysisConfigurations"));
 var searchDirectory = Path.Combine(Path.GetDirectoryName(configurationDirectory), "AnalysisSearches");
+var bgaDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "TheWhiteCastle", "Analysis", "Bga");
+var loginKeys = new DirectoryInfo(Path.Combine(bgaDirectory, "keys"));
+if (OperatingSystem.IsWindows()) loginKeys.Create();
+else Directory.CreateDirectory(loginKeys.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+var protection = builder.Services.AddDataProtection().SetApplicationName("TheWhiteCastle.Analysis")
+    .PersistKeysToFileSystem(loginKeys);
+if (OperatingSystem.IsWindows()) protection.ProtectKeysWithDpapi();
+builder.Services.AddSingleton(sp => new BgaLogin(Path.Combine(bgaDirectory, "login"),
+    sp.GetRequiredService<IDataProtectionProvider>().CreateProtector("BgaLogin"), () => new BgaClient()));
 builder.Services.AddSingleton(sp => new AnalysisConfigurations(configurationDirectory, sp.GetRequiredService<ILogger<AnalysisConfigurations>>()));
 builder.Services.AddSingleton(sp => new SearchArchives(searchDirectory, presetSignature, sp.GetRequiredService<ILogger<SearchArchives>>()));
 builder.Services.AddSingleton(sp => new AnalysisWorkspace(preset, sp.GetRequiredService<AnalysisConfigurations>(),
@@ -39,17 +50,32 @@ app.MapPost("/api/setup", (SetupRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.Setup(request)));
 app.MapPost("/api/position", (PositionEdits edits, AnalysisWorkspace workspace) =>
     Edit(() => workspace.ApplyEdits(edits)));
-app.MapPost("/api/bga/import", async (BgaImportRequest request, AnalysisWorkspace workspace, HttpContext context) =>
+app.MapGet("/api/bga/login", (BgaLogin login, HttpContext context) =>
+    BgaLocal(context, () => login.Update(null, false, context.RequestAborted)));
+app.MapPost("/api/bga/login/remember", (BgaRememberPassword request, BgaLogin login, HttpContext context) =>
+    BgaLocal(context, () => login.Update(request.RememberPassword, false, context.RequestAborted)));
+app.MapPost("/api/bga/login/forget", (BgaLogin login, HttpContext context) =>
+    BgaLocal(context, () => login.Update(null, true, context.RequestAborted)));
+app.MapPost("/api/bga/import", (BgaImportRequest request, AnalysisWorkspace workspace, BgaLogin login, HttpContext context) =>
+    BgaLocal(context, () => workspace.ImportBga(request, login, context.RequestAborted)));
+
+static async Task<IResult> BgaLocal<T>(HttpContext context, Func<Task<T>> request)
 {
     context.Response.Headers.CacheControl = "no-store";
-    if (context.Connection.RemoteIpAddress is not { } address || !System.Net.IPAddress.IsLoopback(address))
+    var host = context.Request.Host.Host;
+    var origin = context.Request.Headers.Origin;
+    if (context.Connection.RemoteIpAddress is not { } address || !System.Net.IPAddress.IsLoopback(address) ||
+        (!string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) &&
+            !(System.Net.IPAddress.TryParse(host, out var hostAddress) && System.Net.IPAddress.IsLoopback(hostAddress))) ||
+        (origin.Count != 0 && !string.Equals(origin.ToString(), context.Request.Scheme + "://" + context.Request.Host,
+            StringComparison.OrdinalIgnoreCase)))
         return Results.StatusCode(403);
-    try { return Results.Ok(await workspace.ImportBga(request, context.RequestAborted)); }
+    try { return Results.Ok(await request()); }
     catch (Exception error) when (error is ArgumentException or InvalidOperationException)
     {
         return Results.BadRequest(new { error = error.Message });
     }
-});
+}
 app.MapGet("/api/configurations", (AnalysisConfigurations configurations) => Edit(configurations.List));
 app.MapPost("/api/configurations", (SaveConfigurationRequest request, AnalysisWorkspace workspace) =>
     Edit(() => workspace.SaveConfiguration(request)));

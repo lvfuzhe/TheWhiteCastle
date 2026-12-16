@@ -53,13 +53,12 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         }
     }
 
-    public async Task<BgaImportResult> ImportBga(BgaImportRequest request, CancellationToken cancellation)
+    public async Task<BgaImportResult> ImportBga(BgaImportRequest request, BgaLogin login, CancellationToken cancellation)
     {
         lock (gate) RequireIdle(request.Revision);
         string table = BgaClient.TableId(request.Url);
         int seed = (int)(long.Parse(table, System.Globalization.CultureInfo.InvariantCulture) % int.MaxValue);
-        using var bga = new BgaClient();
-        var imported = await bga.Read(request, table, seed, cancellation);
+        var imported = await login.Read(request, table, seed, cancellation);
         cancellation.ThrowIfCancellationRequested();
         lock (gate)
         {

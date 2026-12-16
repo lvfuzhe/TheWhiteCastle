@@ -55,6 +55,9 @@ select:disabled, input:disabled { color: var(--muted); background-color: #f1ede3
 .bga-import label { display: grid; gap: 4px; color: var(--muted); font-size: .78rem; }
 .bga-import input { width: 100%; min-width: 0; }
 .bga-link { grid-column: 1 / -1; }
+.bga-login { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--muted); font-size: .78rem; }
+.bga-login label { display: flex; align-items: center; }
+.bga-login input { width: auto; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 30%); gap: 18px; align-items: start; }
 .editor { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .tabletop { padding: 14px; }
