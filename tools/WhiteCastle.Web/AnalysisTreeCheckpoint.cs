@@ -104,7 +104,10 @@ internal sealed partial class CastleAnalysisTree
         bool chance = node.Kind == "chance";
         if (node.Kind == "decision" && node.Prepared)
         {
-            simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
+            // Preserve both orders at previously expanded yards, including on subsequent saves.
+            bool keepYardOrders = simulation.State.tasks.FirstOrDefault()?.kind == "warrior" &&
+                edges.Any(edge => edge?.Id == "yard:2") && edges.Any(edge => edge?.Id == "yard:3");
+            simulation.FillAnalysisChoices(choices, prioritizeParallelIncome, keepYardOrders);
             if (source.UpgradeGateClimbs && edges.Length > 0 && choices.Count > edges.Length &&
                 simulation.State.tasks.Count > 0 && Rules.IsGateOnlyPromotion(simulation.State.tasks[0]))
             {

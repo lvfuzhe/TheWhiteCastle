@@ -72,6 +72,7 @@ namespace WhiteCastle
                 Gain(Resource.Coin,3), Gain(Resource.Seal,2), Do("tile-light"), Do("well")
             }[id-1].Copy();
         }
+        internal const int FiveCoinYard = 13;
         public static Effect Yard(int tile)
         {
             bool back = tile >= 8; int id = tile%8;

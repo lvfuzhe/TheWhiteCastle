@@ -253,14 +253,23 @@ namespace WhiteCastle
             FillChoices(options);
             return options;
         }
-        internal void FillChoices(List<Choice> options, bool collapseEquivalentCardChoices = false)
+        internal void FillChoices(List<Choice> options, bool collapseEquivalentCardChoices = false, bool keepYardOrders = false)
         {
             options.Clear();
             var s=State;var p=Current;
             if(s.phase==Phase.Finished) return;
             if(SimplifyActions && s.tasks.Count>0 && IsFlexibleGain(s.tasks[0]))
                 FillResourceAllocations(options,s.tasks[0].amount);
-            else if(s.tasks.Count>0) FillTaskChoices(options,s.tasks[0],collapseEquivalentCardChoices);
+            else if(s.tasks.Count>0)
+            {
+                FillTaskChoices(options,s.tasks[0],collapseEquivalentCardChoices);
+                // Coins have no cap and can fund the other tile. The remaining yard-reward is mandatory.
+                if (combineCardRewards && !keepYardOrders && s.tasks[0].kind == "warrior")
+                {
+                    if (s.yards[3] == Catalog.FiveCoinYard) options.RemoveAll(choice => choice.id == "yard:2");
+                    else if (s.yards[2] == Catalog.FiveCoinYard) options.RemoveAll(choice => choice.id == "yard:3");
+                }
+            }
             else if(s.phase==Phase.Draft)
             {
                 if(s.placed) options.Add(new Choice("confirm","确定起始选择"));

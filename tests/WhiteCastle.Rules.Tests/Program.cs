@@ -162,18 +162,26 @@ foreach (bool analysis in new[] { false, true })
     rules.Apply("card-row:1");
     rules.Apply("garden:0");
     rules.Apply("pay");
+    if (analysis)
+    {
+        Check(rules.Choices().Select(c => c.id).SequenceEqual(new[] { "yard:0", "yard:1", "yard:3", "skip" }),
+            "analysis keeps both cheaper yards and only the coins-first five-iron deployment");
+        rules.Apply("yard:3");
+        Check(player.Get(Resource.Coin) == 5 && rules.Choices().Single().id == "yard:2",
+            "five coins arrive before the other mandatory tile");
+    }
     rules.Apply("yard:2");
     Check(player.gardeners[0] == 0 && player.warriors[0] == 2 &&
-        player.resources.Take(5).SequenceEqual(new[] { 0, 0, 2, 0, 0 }) &&
+        player.resources.Take(5).SequenceEqual(new[] { 0, 0, 2, analysis ? 5 : 0, 0 }) &&
         rules.Choices().All(choice => choice.id is not ("card-row:0" or "yard:3" or "confirm")),
-        "the gardener and five-iron warrior settle once before the courtier action, with both outer rewards pending");
+        "the gardener and five-iron warrior settle once before the courtier action");
 
     rules.Apply("climb:0:6:2");
-    Check(player.courtiers[0] == 6 && player.Get(Resource.Pearl) == 0 && player.Get(Resource.Coin) == 1 &&
+    Check(player.courtiers[0] == 6 && player.Get(Resource.Pearl) == 0 && player.Get(Resource.Coin) == (analysis ? 6 : 1) &&
         player.Get(Resource.Seal) == 2 && state.DaimyoFavorCourtiers()[2] == seat * 5,
         "the climb grants exactly one lantern reward and assigns the selected favor to the promoted courtier");
     rules.Apply("skip");
-    rules.Apply("yard:3");
+    if (!analysis) rules.Apply("yard:3");
     Check(rules.Choices().Where(choice => !choice.id.StartsWith("trade:")).Single().id == "card-row:0",
         "the second matched row remains after the five-iron rewards settle");
     rules.Apply("card-row:0");
@@ -506,6 +514,29 @@ foreach (int daimyo in new[] {5,6,8})
     Check(!r.Choices().Any(x=>x.id=="garden:0"),"one gardener per clan per garden");Drain(r);
     s.tasks.Add(Catalog.Do("domain"));r.Apply("domain:0");Drain(r);s.tasks.Add(Catalog.Do("domain"));
     Check(!r.Choices().Any(x=>x.id=="domain:0"),"indirect domain at most once per turn");Drain(r);
+}
+{
+    var game = Ready();
+    game.State.placed = true;
+    game.State.tasks.Add(Catalog.Do("warrior"));
+    game.Current.resources = new[] { 0, 4, 0, 0, 2, 0, 0 };
+    game.State.yards = new[] { 13, 1, 0, 9 };
+    var web = PositionEditor.Open(game.State);
+    Check(web.Choices().Count(c => c.target == 2) == 2,
+        "five coins at the one-iron yard leave both five-iron orders available");
+    game.State.yards = new[] { 9, 1, 0, 13 };
+    web = PositionEditor.Open(game.State);
+    var deployment = web.Choices().Single(c => c.target == 2);
+    Check(deployment.id == "yard:3" && deployment.exchange.Iron == 1,
+        "the coins-first deployment keeps the exact iron exchange");
+    web.Apply(deployment.id);
+    web.Apply(web.Choices().Single().id);
+    Check(web.Current.Get(Resource.Coin) == 5 && web.Current.Get(Resource.Seal) == 0 &&
+        web.Current.Get(Resource.Iron) == 0 && web.Current.warriors.Count(y => y == 2) == 1 &&
+        web.Choices().Any(c => c.id == "audience"), "five coins can immediately fund the other tile's audience");
+    game.Current.resources[(int)Resource.Seal] = 1;
+    Check(PositionEditor.Open(game.State).Choices().All(c => c.target != 2),
+        "the coin reward cannot pay for an unaffordable five-iron placement");
 }
 foreach(bool actionFirst in new[]{true,false})
 {

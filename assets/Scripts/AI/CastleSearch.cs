@@ -650,9 +650,10 @@ namespace WhiteCastle
         public bool IsChance => rules.PendingChance;
 
         internal bool SimplifiesActions => rules.SimplifyActions;
-        internal void FillAnalysisChoices(List<Choice> destination, bool prioritizeParallelIncome = false)
+        internal void FillAnalysisChoices(List<Choice> destination, bool prioritizeParallelIncome = false,
+            bool keepYardOrders = false)
         {
-            rules.FillChoices(destination, collapseEquivalentCardChoices);
+            rules.FillChoices(destination, collapseEquivalentCardChoices, keepYardOrders);
             if (prioritizeParallelIncome) estimates.PrioritizeParallelIncome(destination);
         }
         internal void NormalizePendingCardRewards() => rules.NormalizePendingCardRewards();
