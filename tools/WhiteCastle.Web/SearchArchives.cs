@@ -14,7 +14,8 @@ sealed record SearchArchive(State State, int[] BridgeBeforePlacement, SetupReque
 sealed class SearchArchives(string directory, string presetSignature, ILogger<SearchArchives> logger)
 {
     // Bump when rules or search change the checkpoint format.
-    const int CurrentVersion = 12;
+    const int CurrentVersion = 13;
+    const int FixedRewardVersion = 13;
     const int TwoFloorGateVersion = 11;
     const int CollapsedCourtierVersion = 7;
     const int CourtierOrderVersion = 4;
@@ -99,6 +100,7 @@ sealed class SearchArchives(string directory, string presetSignature, ILogger<Se
             if (header.Version < CollapsedCourtierVersion && archive.Checkpoint.CollapseEquivalentCourtierChoices)
                 throw new InvalidOperationException("这份搜索存档使用旧的家臣晋升分支，请重新搜索。");
             archive.Checkpoint.UpgradeGateClimbs = header.Version < TwoFloorGateVersion && archive.Checkpoint.SimplifyCourtierActions;
+            archive.Checkpoint.LegacyCappedCardGains |= header.Version < FixedRewardVersion;
             return archive;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)

@@ -86,6 +86,8 @@ namespace WhiteCastle
         {
             if (choices.Count < 2 || S.tasks.Count == 0 || !IsParallelTask(S.tasks[0])) return false;
             var task = S.tasks[0];
+            // Analysis handles two matching rows with the same fixed-reward rule as the five-iron yard.
+            if (rules.CombinesCardRewards && task.kind == "card-actions" && task.children.Count == 2) return false;
             Span<int> gains = stackalloc int[(int)Resource.Any];
             int best = -1;
             for (int index = 0; index < choices.Count; index++)

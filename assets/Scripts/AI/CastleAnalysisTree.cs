@@ -310,7 +310,8 @@ namespace WhiteCastle
             List<CastleMove> forced = null;
             List<string> labels = null;
             // Depth counts rules actions so rollouts and transpositions use the same keys.
-            while (!simulation.IsTerminal && !simulation.IsChance)
+            // A previously saved decision may now have a single legal order. Keep its original node.
+            while (!simulation.IsTerminal && !simulation.IsChance && (!savedLength.HasValue || (forced?.Count ?? 0) < savedLength.Value))
             {
                 simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
                 if (choices.Count != 1) break;

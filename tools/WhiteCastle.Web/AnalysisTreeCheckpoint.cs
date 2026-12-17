@@ -14,6 +14,8 @@ internal sealed partial class CastleAnalysisTree
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlacementFilterCheckpoint[] PlacementFilters = null)
     {
         internal bool UpgradeGateClimbs { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool LegacyCappedCardGains { get; set; }
     }
     internal sealed record PlacementFilterCheckpoint(int Hand, int Seat, PlacementCheckpoint[] Actions);
     internal sealed record PlacementCheckpoint(int Color, int Value, int Space);
@@ -36,7 +38,10 @@ internal sealed partial class CastleAnalysisTree
             new PlacementFilterCheckpoint(entry.Key.Hand, entry.Key.Seat, entry.Value.Select(action =>
                 new PlacementCheckpoint(action.Color, action.Value, action.Space)).ToArray())).ToArray();
         return new Checkpoint(randomState, trialSalt, nodes, prioritizeParallelIncome, simplifyCourtierActions,
-            collapseEquivalentCardChoices, collapseEquivalentCourtierChoices, filters);
+            collapseEquivalentCardChoices, collapseEquivalentCourtierChoices, filters)
+        {
+            LegacyCappedCardGains = simulation.LegacyCappedCardGains
+        };
     }
 
     internal static CastleAnalysisTree Restore(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
@@ -64,7 +69,8 @@ internal sealed partial class CastleAnalysisTree
                     filter.Actions.Select(action => (action.Color, action.Value, action.Space)).ToHashSet()))
                 throw new InvalidDataException("Invalid placement filter.");
         }
-        // Old links are contiguous. Reserve them so new climbs cannot change a saved path.
+        tree.simulation.LegacyCappedCardGains = checkpoint.LegacyCappedCardGains;
+        // Old links are contiguous. Reserve them so new choices cannot change a saved path.
         if (checkpoint.UpgradeGateClimbs)
             tree.nextLink = checkpoint.Nodes.Sum(node => node?.Edges?.Length ?? 0);
         tree.RestoreNode(1, 0, checkpoint, nodes, links, buffers);
@@ -104,10 +110,12 @@ internal sealed partial class CastleAnalysisTree
         bool chance = node.Kind == "chance";
         if (node.Kind == "decision" && node.Prepared)
         {
-            // Preserve both orders at previously expanded yards, including on subsequent saves.
-            bool keepYardOrders = simulation.State.tasks.FirstOrDefault()?.kind == "warrior" &&
-                edges.Any(edge => edge?.Id == "yard:2") && edges.Any(edge => edge?.Id == "yard:3");
-            simulation.FillAnalysisChoices(choices, prioritizeParallelIncome, keepYardOrders);
+            // Preserve both orders at previously expanded decisions, including on subsequent saves.
+            var task = simulation.State.tasks.FirstOrDefault();
+            bool keepRewardOrders = task?.kind == "warrior" &&
+                    edges.Any(edge => edge?.Id == "yard:2") && edges.Any(edge => edge?.Id == "yard:3") ||
+                task?.kind == "card-actions" && task.children.Count == 2 && edges.Length == 2;
+            simulation.FillAnalysisChoices(choices, prioritizeParallelIncome, keepRewardOrders);
             if (source.UpgradeGateClimbs && edges.Length > 0 && choices.Count > edges.Length &&
                 simulation.State.tasks.Count > 0 && Rules.IsGateOnlyPromotion(simulation.State.tasks[0]))
             {

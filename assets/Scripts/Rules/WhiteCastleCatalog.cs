@@ -72,15 +72,14 @@ namespace WhiteCastle
                 Gain(Resource.Coin,3), Gain(Resource.Seal,2), Do("tile-light"), Do("well")
             }[id-1].Copy();
         }
-        internal const int FiveCoinYard = 13;
-        public static Effect Yard(int tile)
+        static readonly Effect[] YardFaces =
         {
-            bool back = tile >= 8; int id = tile%8;
-            return (back ? new[] { Gain(Resource.Pearl,3),Gain(Resource.Influence,2),Gain(Resource.Food,3),Do("well"),
-                Gain(Resource.Seal,2),Gain(Resource.Coin,5),Do("tile-light"),Gain(Resource.Point,2) } :
-                new[] { Do("courtier"),Do("warrior"),Do("gardener"),Do("tile-red"),Do("tile-white"),
-                    Do("tile-black"),Do("tile-any"),Do("domain") })[id].Copy();
-        }
+            Do("courtier"),Do("warrior"),Do("gardener"),Do("tile-red"),Do("tile-white"),
+            Do("tile-black"),Do("tile-any"),Do("domain"),
+            Gain(Resource.Pearl,3),Gain(Resource.Influence,2),Gain(Resource.Food,3),Do("well"),
+            Gain(Resource.Seal,2),Gain(Resource.Coin,5),Do("tile-light"),Gain(Resource.Point,2)
+        };
+        public static Effect Yard(int tile) => YardFaces[tile].Copy();
         public static Effect[] Favors(int id)
         {
             return new[] {

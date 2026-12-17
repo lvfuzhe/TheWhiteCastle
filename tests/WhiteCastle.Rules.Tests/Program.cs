@@ -157,8 +157,13 @@ foreach (bool analysis in new[] { false, true })
     player.lantern = new List<Effect> { Catalog.Gain(Resource.Coin) };
 
     rules.Apply($"place:{die.id}:0");
-    Check(rules.Choices().Where(choice => choice.id.StartsWith("card-row:")).Select(choice => choice.id)
-        .SequenceEqual(new[] { "card-row:0", "card-row:1" }), "one die offers both matching rows before either settles");
+    if (analysis)
+    {
+        Check(rules.Choices().Single().id == "card-row:0", "analysis takes the fixed coin and well before the gardener");
+        rules.Apply("card-row:0");
+    }
+    else Check(rules.Choices().Where(choice => choice.id.StartsWith("card-row:")).Select(choice => choice.id)
+        .SequenceEqual(new[] { "card-row:0", "card-row:1" }), "live play offers both matching rows");
     rules.Apply("card-row:1");
     rules.Apply("garden:0");
     rules.Apply("pay");
@@ -167,24 +172,27 @@ foreach (bool analysis in new[] { false, true })
         Check(rules.Choices().Select(c => c.id).SequenceEqual(new[] { "yard:0", "yard:1", "yard:3", "skip" }),
             "analysis keeps both cheaper yards and only the coins-first five-iron deployment");
         rules.Apply("yard:3");
-        Check(player.Get(Resource.Coin) == 5 && rules.Choices().Single().id == "yard:2",
+        Check(player.Get(Resource.Coin) == 7 && rules.Choices().Single().id == "yard:2",
             "five coins arrive before the other mandatory tile");
     }
     rules.Apply("yard:2");
     Check(player.gardeners[0] == 0 && player.warriors[0] == 2 &&
-        player.resources.Take(5).SequenceEqual(new[] { 0, 0, 2, analysis ? 5 : 0, 0 }) &&
+        player.resources.Take(5).SequenceEqual(analysis ? new[] { 1, 0, 2, 7, 1 } : new[] { 0, 0, 2, 0, 0 }) &&
         rules.Choices().All(choice => choice.id is not ("card-row:0" or "yard:3" or "confirm")),
         "the gardener and five-iron warrior settle once before the courtier action");
 
     rules.Apply("climb:0:6:2");
-    Check(player.courtiers[0] == 6 && player.Get(Resource.Pearl) == 0 && player.Get(Resource.Coin) == (analysis ? 6 : 1) &&
-        player.Get(Resource.Seal) == 2 && state.DaimyoFavorCourtiers()[2] == seat * 5,
+    Check(player.courtiers[0] == 6 && player.Get(Resource.Pearl) == 0 && player.Get(Resource.Coin) == (analysis ? 8 : 1) &&
+        player.Get(Resource.Seal) == (analysis ? 3 : 2) && state.DaimyoFavorCourtiers()[2] == seat * 5,
         "the climb grants exactly one lantern reward and assigns the selected favor to the promoted courtier");
     rules.Apply("skip");
-    if (!analysis) rules.Apply("yard:3");
-    Check(rules.Choices().Where(choice => !choice.id.StartsWith("trade:")).Single().id == "card-row:0",
-        "the second matched row remains after the five-iron rewards settle");
-    rules.Apply("card-row:0");
+    if (!analysis)
+    {
+        rules.Apply("yard:3");
+        Check(rules.Choices().Where(choice => !choice.id.StartsWith("trade:")).Single().id == "card-row:0",
+            "the second matched row remains after the five-iron rewards settle");
+        rules.Apply("card-row:0");
+    }
     Check(state.active == seat && rules.Choices().Any(choice => choice.id == "confirm") &&
         player.resources.Take(5).SequenceEqual(new[] { 1, 0, 0, 8, 3 }) &&
         player.warriors.Count(yard => yard >= 0) == 1,
@@ -520,7 +528,7 @@ foreach (int daimyo in new[] {5,6,8})
     game.State.placed = true;
     game.State.tasks.Add(Catalog.Do("warrior"));
     game.Current.resources = new[] { 0, 4, 0, 0, 2, 0, 0 };
-    game.State.yards = new[] { 13, 1, 0, 9 };
+    game.State.yards = new[] { 13, 1, 0, 14 };
     var web = PositionEditor.Open(game.State);
     Check(web.Choices().Count(c => c.target == 2) == 2,
         "five coins at the one-iron yard leave both five-iron orders available");
@@ -537,6 +545,80 @@ foreach (int daimyo in new[] {5,6,8})
     game.Current.resources[(int)Resource.Seal] = 1;
     Check(PositionEditor.Open(game.State).Choices().All(c => c.target != 2),
         "the coin reward cannot pay for an unaffordable five-iron placement");
+}
+{
+    var game = Ready();
+    game.State.placed = true;
+    game.State.tasks.Add(Catalog.Do("warrior"));
+    game.State.well = new[] { 4, 4 };
+    game.Current.resources = new[] { 0, 7, 0, 0, 0, 0, 0 };
+    for (int action = 0; action < 8; action++)
+    for (int reward = 8; reward < 16; reward++)
+    {
+        game.State.yards = new[] { 13, 1, action, reward };
+        var web = PositionEditor.Open(game.State);
+        bool both = reward == 14 || action == 7 && reward is not (13 or 15);
+        Check(web.Choices().Where(c => c.target == 2).Select(c => c.id).SequenceEqual(
+            both ? new[] { "yard:2", "yard:3" } : new[] { "yard:3" }),
+            $"five-iron orders for action {action} and reward {reward}, including iron freed for the well");
+        if (action == 7 && !both)
+        {
+            web.Apply("yard:3");
+            web.Apply(web.Choices().Single().id);
+            Check(web.Current.Get(Resource.Coin) == (reward == 13 ? 5 : 0) &&
+                web.Current.Get(Resource.Point) == (reward == 15 ? 2 : 0) &&
+                web.Choices().Count(c => c.id.StartsWith("domain:")) == 3,
+                "coins or points settle exactly once before all domain choices");
+        }
+    }
+    game.State.yards[2] = 0;
+    foreach (var (reward, resource, fits, overflows) in new[] {
+        (8, Resource.Pearl, 4, 5), (10, Resource.Food, 4, 5), (12, Resource.Seal, 3, 4),
+        (9, Resource.Influence, 3, 4), (9, Resource.Influence, 18, 19) })
+    {
+        game.State.yards[3] = reward;
+        game.Current.resources[(int)resource] = fits;
+        Check(PositionEditor.Open(game.State).Choices().Single(c => c.target == 2).id == "yard:3",
+            $"five-iron reward {reward} fits exactly");
+        game.Current.resources[(int)resource] = overflows;
+        Check(PositionEditor.Open(game.State).Choices().Count(c => c.target == 2) == 2,
+            $"five-iron reward {reward} overflows or reaches a paid crossing");
+        game.Current.resources[(int)resource] = 0;
+    }
+    game.State.yards[3] = 11;
+    game.State.well = new[] { 0, 1 };
+    Check(PositionEditor.Open(game.State).Choices().Count(c => c.target == 2) == 2,
+        "a well with a resource choice keeps both orders");
+    game.State.yards[3] = 12;
+    game.Current.resources[(int)Resource.Iron] = 4;
+    game.Current.resources[(int)Resource.Seal] = 5;
+    var funded = PositionEditor.Open(game.State);
+    funded.Apply(funded.Choices().Single(c => c.target == 2).id);
+    Check(funded.Current.Get(Resource.Seal) == 5 && funded.Choices().Single().id == "yard:2",
+        "buying the last iron frees room for the two seals before the other yard action");
+}
+{
+    var game = Ready();
+    game.State.placed = true;
+    game.Current.resources = new[] { 0, 0, 0, 0, 1, 0, 0 };
+    game.State.tasks.Add(new Effect("card-actions", 105, 0,
+        new Effect("card-row", 0, 105, Catalog.Cards[105].rows[0]),
+        new Effect("card-row", 2, 105, Catalog.Cards[105].rows[2])));
+    game.Current.lantern = new List<Effect> { Catalog.Gain(Resource.Iron), Catalog.Gain(Resource.Point) };
+    game.Current.resources[(int)Resource.Iron] = 5;
+    var web = PositionEditor.Open(game.State);
+    Check(web.Choices().Single().id == "card-row:2", "fixed iron and lantern fit before the paid warrior row");
+    web.Apply("card-row:2");
+    Check(web.Current.Get(Resource.Iron) == 7 && web.Current.Get(Resource.Point) == 1 &&
+        web.Choices().Select(c => c.id).SequenceEqual(new[] { "card-row:0", "skip" }),
+        "taking the fixed row preserves the decision to pay for the other action");
+    game.Current.resources[(int)Resource.Iron] = 6;
+    Check(PositionEditor.Open(game.State).Choices().Count == 2, "the entire lantern must fit together with the row");
+    game.Current.lantern = new List<Effect> { Catalog.Gain(Resource.Any) };
+    Check(PositionEditor.Open(game.State).Choices().Count == 2, "flexible lantern income keeps both orders");
+    game.Current.lantern = new List<Effect> { Catalog.Gain(Resource.Influence) };
+    game.Current.resources[(int)Resource.Influence] = 5;
+    Check(PositionEditor.Open(game.State).Choices().Count == 2, "a lantern crossing keeps both orders");
 }
 foreach(bool actionFirst in new[]{true,false})
 {

@@ -13,6 +13,7 @@ namespace WhiteCastle
         readonly Func<int,bool> simplifyForSeat;
         readonly bool combineCardRewards;
         internal bool CombinesCardRewards => combineCardRewards;
+        internal bool LegacyCappedCardGains { get; set; }
         internal bool SimplifiesCourtierActions { get; }
         internal bool CollapsesEquivalentCourtierChoices { get; }
         internal bool SimplifyActions => SimplifyAllActions || simplifyForSeat?.Invoke(State.active) == true;
@@ -253,7 +254,7 @@ namespace WhiteCastle
             FillChoices(options);
             return options;
         }
-        internal void FillChoices(List<Choice> options, bool collapseEquivalentCardChoices = false, bool keepYardOrders = false)
+        internal void FillChoices(List<Choice> options, bool collapseEquivalentCardChoices = false, bool keepRewardOrders = false)
         {
             options.Clear();
             var s=State;var p=Current;
@@ -263,12 +264,7 @@ namespace WhiteCastle
             else if(s.tasks.Count>0)
             {
                 FillTaskChoices(options,s.tasks[0],collapseEquivalentCardChoices);
-                // Coins have no cap and can fund the other tile. The remaining yard-reward is mandatory.
-                if (combineCardRewards && !keepYardOrders && s.tasks[0].kind == "warrior")
-                {
-                    if (s.yards[3] == Catalog.FiveCoinYard) options.RemoveAll(choice => choice.id == "yard:2");
-                    else if (s.yards[2] == Catalog.FiveCoinYard) options.RemoveAll(choice => choice.id == "yard:3");
-                }
+                if (combineCardRewards && !keepRewardOrders) PreferFixedReward(s.tasks[0], options);
             }
             else if(s.phase==Phase.Draft)
             {
@@ -1141,6 +1137,63 @@ namespace WhiteCastle
             if (sealReward != null && sealsFit) Push(sealReward);
         }
 
+        // Leave the chosen action intact so the normal payment, reward and replay paths are shared.
+        void PreferFixedReward(Effect task, List<Choice> options)
+        {
+            if (task.kind == "card-actions" && task.children.Count == 2 && options.Count == 2)
+            {
+                // Both rows are legal and appear in card order. Two combinable gains already settled in Pump.
+                if (FixedRewardFits(task.children[0].children[0])) options.RemoveAt(1);
+                else if (FixedRewardFits(task.children[1].children[0])) options.RemoveAt(0);
+            }
+            else if (task.kind == "warrior")
+            {
+                int first = options.FindIndex(choice => choice.id == "yard:2");
+                if (first < 0) return;
+                int second = options.FindIndex(choice => choice.id == "yard:3");
+                if (second < 0) return;
+                var left = Catalog.Yard(State.yards[2]);
+                var right = Catalog.Yard(State.yards[3]);
+                var payment = options[first].exchange;
+                if (FixedRewardFits(left, YardCost(2), payment, IsDomainBonus(right))) options.RemoveAt(second);
+                else if (FixedRewardFits(right, YardCost(2), payment, IsDomainBonus(left))) options.RemoveAt(first);
+            }
+        }
+
+        bool FixedRewardFits(Effect effect, int ironCost = 0, SealExchange payment = default, bool uncappedOnly = false)
+        {
+            Span<int> gains = stackalloc int[(int)Resource.Any];
+            gains.Clear();
+            // The five-iron payment can free both iron and seal capacity before a well or seal reward.
+            gains[(int)Resource.Iron] = payment.Iron - ironCost;
+            gains[(int)Resource.Seal] = -payment.Seals;
+            foreach (var reward in ExpandRewards(effect))
+            {
+                if (reward.kind != "gain" || reward.arg == (int)Resource.Any || reward.amount < 0) return false;
+                // A personal domain can change the available capacity. Only coins and points are uncapped.
+                if (uncappedOnly && ResourceLimit((Resource)reward.arg) != int.MaxValue) return false;
+                gains[reward.arg] += reward.amount;
+            }
+            return RewardsFit(gains);
+        }
+
+        bool RewardsFit(ReadOnlySpan<int> gains, int flexible = 0, bool legacyCappedGains = false)
+        {
+            int remaining = 0;
+            for (int index = 0; index < gains.Length; index++)
+            {
+                int room = ResourceLimit((Resource)index) - Current.resources[index];
+                // Old trees settled two gain-only rows even when basic resources or influence were capped.
+                if (legacyCappedGains && flexible == 0 && index != (int)Resource.Seal) continue;
+                if (gains[index] > room) return false;
+                if (index <= (int)Resource.Pearl) remaining += room - gains[index];
+            }
+            int start = Current.Get(Resource.Influence);
+            for (int position = start; position < Math.Min(start + gains[(int)Resource.Influence], LastInfluenceSpace); position++)
+                if (InfluenceCrossingCost(position) > 0) return false;
+            return remaining >= flexible;
+        }
+
         bool TryCombineCardRewards(Effect actions)
         {
             if (!combineCardRewards || ReadCombinableCardRewards(actions, out _) is not { } rewards) return false;
@@ -1160,10 +1213,9 @@ namespace WhiteCastle
         {
             flexible = default;
             if (actions.children.Count != 2) return null;
-            int seals = 0, influence = 0;
             var rewards = new List<Effect>();
-            Span<int> fixedResources = stackalloc int[3];
-            fixedResources.Clear();
+            Span<int> gains = stackalloc int[(int)Resource.Any];
+            gains.Clear();
             for (int row = 0; row < actions.children.Count; row++)
             {
                 int flexibleInRow = 0;
@@ -1171,32 +1223,13 @@ namespace WhiteCastle
                 {
                     if (reward.kind != "gain" || reward.amount < 0) return null;
                     rewards.Add(reward);
-                    var resource = (Resource)reward.arg;
-                    if (resource <= Resource.Pearl) fixedResources[(int)resource] += reward.amount;
-                    else if (resource == Resource.Seal) seals += reward.amount;
-                    else if (resource == Resource.Influence) influence += reward.amount;
-                    else if (resource == Resource.Any) flexibleInRow += reward.amount;
+                    if (reward.arg == (int)Resource.Any) flexibleInRow += reward.amount;
+                    else gains[reward.arg] += reward.amount;
                 }
                 if (row == 0) flexible.First = flexibleInRow;
                 else flexible.Second = flexibleInRow;
             }
-            if (Current.Get(Resource.Seal) + seals > SealLimit) return null;
-            int start = Current.Get(Resource.Influence);
-            for (int position = start; position < Math.Min(start + influence, LastInfluenceSpace); position++)
-                if (InfluenceCrossingCost(position) > 0) return null;
-            int allocations = flexible.First + flexible.Second;
-            if (allocations > 0)
-            {
-                int remaining = 0;
-                for (int resource = 0; resource < fixedResources.Length; resource++)
-                {
-                    int room = ResourceLimit((Resource)resource) - Current.resources[resource] - fixedResources[resource];
-                    if (room < 0) return null;
-                    remaining += room;
-                }
-                if (remaining < allocations) return null;
-            }
-            return rewards;
+            return RewardsFit(gains, flexible.First + flexible.Second, LegacyCappedCardGains) ? rewards : null;
         }
 
         void Pump(bool stopAtChance = false)
