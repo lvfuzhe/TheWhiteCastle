@@ -121,7 +121,7 @@ namespace WhiteCastle
             {
                 var resource = (Resource)a;
                 int sealCost = resource == Resource.Coin ? 1 : 2;
-                int overflow = PendingSealOverflow(p, task);
+                int overflow = Rules.PendingSealOverflow(p, task);
                 int sealsLost = Math.Max(0, sealCost - overflow);
                 gain = Unit(p,resource) - sealsLost * (Unit(p,Resource.Seal) + weights.sealRetention);
                 if (resource == Resource.Coin && p.Get(Resource.Coin) == 0) opportunity = .55*(1-weights.actionChain);
@@ -324,11 +324,6 @@ namespace WhiteCastle
             return analysisContinuation.AnalysisAdjustment(this, move, preset.ForRound(S.round), resource);
         }
 
-        static int PendingSealOverflow(Player player, Effect task) =>
-            task?.kind == "gain" && task.arg == (int)Resource.Seal
-                ? Math.Max(0, player.Get(Resource.Seal) + task.amount - Rules.SealLimit)
-                : 0;
-
         double PlacementTradeOpportunity(Player player)
         {
             int coins = player.Get(Resource.Coin);
@@ -423,7 +418,7 @@ namespace WhiteCastle
                 }
             }
             var pending = seat == S.active && S.tasks.Count > 0 ? S.tasks[0] : null;
-            int reserve = Math.Max(0, p.Get(Resource.Seal) - PendingSealOverflow(p, pending));
+            int reserve = Math.Max(0, p.Get(Resource.Seal) - Rules.PendingSealOverflow(p, pending));
             resources += weights.sealRetention * reserve;
             double lantern = Lantern(p);
             double estimate = weights.score*(scratch.total-scratch.influence) + weights.warrior*scratch.warrior +

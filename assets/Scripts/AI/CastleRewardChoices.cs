@@ -120,7 +120,7 @@ namespace WhiteCastle
             var player = rules.Current;
             int seals = player.Get(Resource.Seal);
             int sealIncome = PotentialIncome(S.tasks,Resource.Seal,Rules.SealLimit+1,IncomeDeploymentDepth);
-            bool sealOverflow = seals+sealIncome > Rules.SealLimit;
+            bool sealOverflow = Rules.RewardOverflow(player, Resource.Seal, sealIncome) > 0;
             if (gains[(int)Resource.Seal] > 0 && sealOverflow) return false;
 
             // Seal overflow can also add a basic resource through a trade.
@@ -131,7 +131,7 @@ namespace WhiteCastle
             {
                 if (gains[index] == 0) continue;
                 var resource = (Resource)index;
-                int room = Rules.ResourceLimit(resource)-player.Get(resource)-exchanges;
+                int room = Rules.RewardRoom(player, resource)-exchanges;
                 if (gains[index] > room || PotentialIncome(S.tasks,resource,room+1,IncomeDeploymentDepth) > room)
                     return false;
             }

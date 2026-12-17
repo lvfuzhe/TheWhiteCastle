@@ -181,9 +181,7 @@ namespace WhiteCastle
         {
             var state = prefix.State;
             if (state.tasks.Count == 0) return false;
-            var task = state.tasks[0];
-            return task.kind == "gain" && task.arg == (int)Resource.Seal &&
-                state.players[state.active].Get(Resource.Seal) + task.amount > Rules.SealLimit;
+            return Rules.PendingSealOverflow(state.players[state.active], state.tasks[0]) > 0;
         }
 
         bool CanSwap(CastleMove exchange, CastleMove action, out CastleMove movedAction, out CastleMove movedExchange)

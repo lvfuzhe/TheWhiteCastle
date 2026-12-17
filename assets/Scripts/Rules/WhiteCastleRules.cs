@@ -401,16 +401,16 @@ namespace WhiteCastle
         void FillOverflowExchanges(List<Choice> options, int reward)
         {
             int seals = Current.Get(Resource.Seal);
-            int overflow = seals + reward - SealLimit;
+            int overflow = RewardOverflow(Current, Resource.Seal, reward);
             if (overflow <= 0) return;
 
-            int coins = Math.Min(overflow, Math.Min(seals, ResourceLimit(Resource.Coin) - Current.Get(Resource.Coin)));
+            int coins = Math.Min(overflow, Math.Min(seals, RewardRoom(Current, Resource.Coin)));
             if (coins > 0) AddExchange(new SealExchange(0,0,0,coins));
             if (seals < 2) return;
 
-            if (Current.Get(Resource.Food) < ResourceLimit(Resource.Food)) AddExchange(new SealExchange(1,0,0,0));
-            if (Current.Get(Resource.Iron) < ResourceLimit(Resource.Iron)) AddExchange(new SealExchange(0,1,0,0));
-            if (Current.Get(Resource.Pearl) < ResourceLimit(Resource.Pearl)) AddExchange(new SealExchange(0,0,1,0));
+            if (RewardRoom(Current, Resource.Food) > 0) AddExchange(new SealExchange(1,0,0,0));
+            if (RewardRoom(Current, Resource.Iron) > 0) AddExchange(new SealExchange(0,1,0,0));
+            if (RewardRoom(Current, Resource.Pearl) > 0) AddExchange(new SealExchange(0,0,1,0));
 
             void AddExchange(SealExchange exchange)
             {
@@ -425,7 +425,7 @@ namespace WhiteCastle
         {
             Span<int> room = stackalloc int[3];
             for (int resource = 0; resource < room.Length; resource++)
-                room[resource] = ResourceLimit((Resource)resource) - Current.resources[resource];
+                room[resource] = RewardRoom(Current, (Resource)resource);
             if (State.tasks.Count > 1) ReservePendingResourceGains(room,amount);
 
             int food = room[(int)Resource.Food], iron = room[(int)Resource.Iron], pearl = room[(int)Resource.Pearl];
@@ -1087,6 +1087,24 @@ namespace WhiteCastle
             resource <= Resource.Pearl ? 7 : resource == Resource.Seal ? SealLimit :
             resource == Resource.Influence ? LastInfluenceSpace : int.MaxValue;
 
+        internal static int RewardRoom(Player player, Resource resource) =>
+            ResourceLimit(resource) - player.Get(resource);
+
+        internal static int RewardOverflow(Player player, Resource resource, int amount) =>
+            Math.Max(0, amount - RewardRoom(player, resource));
+
+        internal static int PendingSealOverflow(Player player, Effect task) =>
+            task?.kind == "gain" && task.arg == (int)Resource.Seal
+                ? RewardOverflow(player, Resource.Seal, task.amount) : 0;
+
+        // Only overflowing seals offer an exchange. Other fixed gains settle up to their limit.
+        bool TryCollectFixedGain(Resource resource, int amount)
+        {
+            if (resource == Resource.Seal && RewardOverflow(Current, resource, amount) > 0) return false;
+            Gain(resource, amount);
+            return true;
+        }
+
         void ChangeResource(Resource r,int amount)
         {
             int previous = Current.Get(r);
@@ -1124,17 +1142,14 @@ namespace WhiteCastle
                 else if (reward.arg == (int)Resource.Influence)
                     influence += reward.amount;
                 else
-                    Gain((Resource)reward.arg, reward.amount);
+                    TryCollectFixedGain((Resource)reward.arg, reward.amount);
             }
             if (resourcesToChoose > 0) choices.Add(Catalog.Gain(Resource.Any, resourcesToChoose));
             if (choices.Count == 1) Push(choices[0]);
             else if (choices.Count > 1) Push(new Effect("order", 1, 0, choices.ToArray()));
-            var sealReward = seals > 0 ? Catalog.Gain(Resource.Seal, seals) : null;
-            bool sealsFit = Current.Get(Resource.Seal) + seals <= SealLimit;
-            // A paid crossing can make space for a reward that would otherwise overflow.
-            if (sealReward != null && !sealsFit) Push(sealReward);
+            // Aggregate seals before checking capacity. A paid crossing can make room for the pending gain.
+            if (seals > 0 && !TryCollectFixedGain(Resource.Seal, seals)) Push(Catalog.Gain(Resource.Seal, seals));
             if (influence > 0) Push(Catalog.Gain(Resource.Influence, influence));
-            if (sealReward != null && sealsFit) Push(sealReward);
         }
 
         // Leave the chosen action intact so the normal payment, reward and replay paths are shared.
@@ -1182,11 +1197,11 @@ namespace WhiteCastle
             int remaining = 0;
             for (int index = 0; index < gains.Length; index++)
             {
-                int room = ResourceLimit((Resource)index) - Current.resources[index];
                 // Old trees settled two gain-only rows even when basic resources or influence were capped.
                 if (legacyCappedGains && flexible == 0 && index != (int)Resource.Seal) continue;
-                if (gains[index] > room) return false;
-                if (index <= (int)Resource.Pearl) remaining += room - gains[index];
+                var resource = (Resource)index;
+                if (RewardOverflow(Current, resource, gains[index]) > 0) return false;
+                if (resource <= Resource.Pearl) remaining += RewardRoom(Current, resource) - gains[index];
             }
             int start = Current.Get(Resource.Influence);
             for (int position = start; position < Math.Min(start + gains[(int)Resource.Influence], LastInfluenceSpace); position++)
@@ -1249,8 +1264,7 @@ namespace WhiteCastle
                     case "gain":
                         if(task.arg==(int)Resource.Any) forced=false;
                         else if(task.arg==(int)Resource.Influence) { State.tasks[0]=new Effect("influence",task.amount);continue; }
-                        else if(task.arg==(int)Resource.Seal && Current.Get(Resource.Seal)+task.amount>SealLimit) forced=false;
-                        else Gain((Resource)task.arg,task.amount);
+                        else forced = TryCollectFixedGain((Resource)task.arg, task.amount);
                         break;
                     case "influence":
                         int position=Current.Get(Resource.Influence);

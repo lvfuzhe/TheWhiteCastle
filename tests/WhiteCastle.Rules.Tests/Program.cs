@@ -387,6 +387,50 @@ for(int seed=1;seed<=300;seed++)
     r.Apply("cross");Check(p.Get(Resource.Influence)==10 && p.Get(Resource.Seal)==4,"cross season, pay once, then pause");
     r.Apply("stop");Check(p.Get(Resource.Influence)==10 && p.Get(Resource.Seal)==4,"decline remaining influence without paying");
 }
+foreach (int seals in new[] { 2, 3, 4, 5 })
+{
+    var game = Ready();
+    game.State.placed = true;
+    game.Current.resources = new[] { 0, 0, 2, 0, seals, 0, 0 };
+    game.Current.courtiers[0] = 4;
+    game.Current.lantern.Clear();
+    game.State.daimyo = 1;
+    game.State.tasks.Add(Catalog.Gain(Resource.Seal, 2));
+    var direct = PositionEditor.Open(game.State);
+    game.State.tasks[0] = Catalog.All(Catalog.Gain(Resource.Seal), Catalog.Gain(Resource.Seal));
+    var grouped = PositionEditor.Open(game.State);
+    game.State.tasks[0] = Catalog.Do("climb");
+    var favor = PositionEditor.Open(game.State);
+    Check(favor.Choices().Count(c => c.target == 6) == 3, "automatic gains leave all Daimyo favors selectable");
+    favor.Apply("climb:0:6:2");
+    Check(favor.State.DaimyoFavorCourtiers()[2] == game.State.active * 5, "claim the selected favor only once");
+    foreach (var web in new[] { direct, grouped, favor })
+    {
+        int overflow = Math.Max(0, seals + 2 - 5);
+        if (overflow > 0)
+        {
+            var choices = web.Choices();
+            Check(web.Current.Get(Resource.Seal) == seals && choices.Count == 4 &&
+                choices.All(c => c.id.StartsWith("trade-claim:")), "defer the whole reward until the overflow exchange");
+            web.Apply(choices.Single(c => c.exchange.Coins == overflow).id);
+        }
+        Check(web.Current.Get(Resource.Seal) == Math.Min(5, seals + 2) && web.Current.Get(Resource.Coin) == overflow &&
+            web.Choices().Single().id == "confirm", "direct, grouped and favor seals share exact-fit and overflow behavior");
+    }
+}
+foreach (int seals in new[] { 0, 5 })
+{
+    var game = Ready();
+    game.State.placed = true;
+    game.Current.resources = new[] { 0, 0, 0, 0, seals, 0, 5 };
+    game.State.tasks.Add(Catalog.All(Catalog.Gain(Resource.Influence), Catalog.Gain(Resource.Seal)));
+    var web = PositionEditor.Open(game.State);
+    Check(web.Current.Get(Resource.Seal) == (seals == 0 ? 1 : 5) && web.Choices().Any(c => c.id == "cross"),
+        "a seal that fits can pay for a crossing, while overflow waits");
+    web.Apply("cross");
+    Check(web.Current.Get(Resource.Seal) == seals && web.Current.Get(Resource.Influence) == 6 &&
+        web.Choices().Single().id == "confirm", "recheck seal capacity after the crossing without a second claim");
+}
 foreach (int seals in new[] { 3, 4, 5 })
 {
     var rules = Ready();
