@@ -39,6 +39,7 @@ namespace WhiteCastle
 
         // Follow-up choices other than trades use their rule command IDs.
         public int ActionIndex => indexPlusOne - 1;
+        internal int BridgeEndpoint => ActionIndex < 0 ? -1 : ActionIndex / PlacementSlots;
         static int Read(string id, ref int index)
         {
             if (index == id.Length) return -1;
@@ -785,6 +786,8 @@ namespace WhiteCastle
         internal double SelfInterestedMoveValue(CastleMove move) => estimates.MoveValue(move,out _,out _,assessOpponent:false);
         internal double PlacementValue(CastleMove move) => SelfInterestedMoveValue(move);
         internal double EstimatedScore(int seat) => estimates.EstimatedScore(seat);
+        internal void ScorePlacements(CastleMove[] moves, double[] values, double[] prices) =>
+            estimates.ScorePlacements(moves, values, prices);
         internal double NextPlacementOutlook(int seat) => estimates.NextPlacementOutlook(seat);
 
         // Called for the legal moves written by WriteMoves at this decision.

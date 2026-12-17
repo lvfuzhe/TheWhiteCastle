@@ -21,7 +21,7 @@ namespace WhiteCastle
         readonly CastleMove[] placementGardenMoves = new CastleMove[512];
 
         Node SampleSettlement(Node start, Phase phase, Node node, TreeOptions options, List<Step> trail,
-            CancellationToken cancellation, long deadline, bool compareTurn, int remaining)
+            CancellationToken cancellation, long deadline, bool compareTurn, int remaining, TurnLine line = null)
         {
             // Keep the actual edges for replay. Every decision here shares the
             // placement's single terminal sample, including in paired comparisons.
@@ -32,7 +32,17 @@ namespace WhiteCastle
                 if (node.Kind != "decision" || node.Hand != start.Hand || node.Seat != start.Seat ||
                     simulation.State.phase != phase || !(compareTurn || node.ResourceOrGarden)) break;
 
-                var edge = Select(node, options);
+                // Recheck the hint against this node, including any manual closures.
+                // Folded commands still consume one rule depth each.
+                int index = node.Depth - start.Depth;
+                Edge edge = null;
+                if (line != null && index < line.Commands.Length)
+                    edge = node.Edges.Find(e => e.Id == line.Commands[index] && node.Allows(e) && e.Visits == 0);
+                if (edge == null)
+                {
+                    line = null;
+                    edge = Select(node, options);
+                }
                 trail.Add(new Step(node, edge));
                 node = Follow(node, edge);
             }
@@ -155,12 +165,17 @@ namespace WhiteCastle
             SetSettlementOrder(ordered);
         }
 
-        bool TryRankPlacement(CastleMove placement, long deadline, CancellationToken cancellation, out double value)
+        void PreparePlacementProbe()
         {
             placementProbe ??= new CastleSimulation(2, preset, simplifyActions: true, useSeatPolicy: false,
                 combineCardRewards: true, simplifyCourtierActions: simplifyCourtierActions,
                 collapseEquivalentCardChoices: collapseEquivalentCardChoices,
                 collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices);
+        }
+
+        bool TryRankPlacement(CastleMove placement, long deadline, CancellationToken cancellation, out double value)
+        {
+            PreparePlacementProbe();
             placementProbe.CopyFrom(simulation);
             int seat = placementProbe.PlayerToMove;
             CastleMove alternative = default;

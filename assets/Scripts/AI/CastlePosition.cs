@@ -32,6 +32,39 @@ namespace WhiteCastle
 
         internal CastlePosition ReadPublic(State state) => Read(state,false,-1,includeCardPools:true);
 
+        // Destination prices for rooms and outside spaces use this player's
+        // inventory and the board rewards. Die faces, occupancy and affordability
+        // are checked separately by PublicSupply for each proposed placement.
+        internal CastlePosition ReadSupply(State state, int seat)
+        {
+            fields.Clear();
+            fields.Add(state.round);
+            fields.Add(state.turn);
+            fields.Add(state.active);
+            fields.Add(seat);
+            fields.Add(state.domainBonusMask);
+            Add(state.order);
+            Add(state.rooms);
+            Add(state.roomColors);
+            Add(state.well);
+            Add(state.gardens);
+            Add(state.yards);
+            fields.Add(state.stewardDeck.Count);
+            fields.Add(state.diplomatDeck.Count);
+            Span<int> counts = stackalloc int[3];
+            counts.Clear();
+            foreach (var die in state.bridge) counts[die.color]++;
+            foreach (int count in counts) fields.Add(count);
+            var player = state.players[seat];
+            Add(player.resources);
+            Add(player.courtiers);
+            Add(player.gardeners);
+            Add(player.warriors);
+            fields.Add(player.actionCard);
+            AddEffects(player.lantern);
+            return new CastlePosition(fields);
+        }
+
         internal CastlePosition ReadFinalReplyBoard(State state, int responder) => ReadReplyBoard(state,responder,replay:false);
 
         internal CastlePosition ReadFifthHandReplyBoard(State state) => ReadReplyBoard(state,state.active,replay:true);

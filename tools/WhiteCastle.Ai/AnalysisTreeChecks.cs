@@ -68,8 +68,102 @@ internal sealed partial class CastleAnalysisTree
         if (tree.SelectionCandidates(root, options).Count != 8)
             throw new InvalidOperationException("Reopening a placement must preserve existing samples.");
         CheckForcedReply(NewTree());
+        CheckScoreReuse(NewTree());
+        CheckTurnLines(tree, NewTree());
         CheckSearchAllocation(NewTree(), options);
         Console.WriteLine("PASS hierarchical search: paired openings, first placement, sequential settlement, width and manual exploration.");
+    }
+
+    static void CheckScoreReuse(CastleAnalysisTree tree)
+    {
+        var state = tree.simulation.State;
+        double[] Prices()
+        {
+            int count = tree.ReadRolloutMoves(0, false);
+            var values = tree.PlacementValues(count);
+            for (int i = 0; i < count; i++)
+                if (values[i] != tree.simulation.MoveValue(tree.moves[i]))
+                    throw new InvalidOperationException("A cached placement changed its score.");
+            return values;
+        }
+
+        var first = Prices();
+        if (first != Prices()) throw new InvalidOperationException("An identical position missed its placement scores.");
+        (tree.moves[0], tree.moves[1]) = (tree.moves[1], tree.moves[0]);
+        var reordered = tree.PlacementValues(first.Length);
+        if (reordered == first || reordered[0] != first[1] || reordered[1] != first[0])
+            throw new InvalidOperationException("Scores were reused after the move order changed.");
+        state.players[state.active].resources[(int)Resource.Coin]++;
+        Prices();
+        if (tree.supplyScores.Count != 1) throw new InvalidOperationException("Unchanged opponent rewards were lost.");
+        state.players[1 - state.active].resources[(int)Resource.Iron]++;
+        Prices();
+        if (tree.supplyScores.Count != 2) throw new InvalidOperationException("Opponent stock must invalidate reward prices.");
+
+        // Replay identical rollouts including the random perturbations and compare
+        // the entire terminal board, even after the cache is warm.
+        for (int seed = 1; seed <= 12; seed++)
+        {
+            CastlePosition Run(bool reuse)
+            {
+                tree.simulation.CopyFrom(tree.rootState);
+                tree.Rollout(0, seed, default, long.MaxValue, reuse);
+                return tree.positionKeys.ReadPublic(tree.simulation.State);
+            }
+            var baseline = Run(false);
+            if (!baseline.Equals(Run(true)) || !baseline.Equals(Run(true)))
+                throw new InvalidOperationException("Cached rollouts changed a seeded terminal board.");
+        }
+        if (tree.continuationScores.Count == 0)
+            throw new InvalidOperationException("Rollouts did not exercise the follow-up scores.");
+    }
+
+    static void CheckTurnLines(CastleAnalysisTree tree, CastleAnalysisTree other)
+    {
+        var root = tree.root;
+        tree.simulation.CopyFrom(tree.rootState);
+        var before = tree.ActingMargin(tree.simulation, root.Seat);
+        if (before != -tree.ActingMargin(tree.simulation, 1 - root.Seat))
+            throw new InvalidOperationException("Reusing a turn margin changed its perspective.");
+        var key = tree.positionKeys.ReadPublic(tree.simulation.State);
+        int checkedLines = 0, checkedClosures = 0;
+        foreach (var edge in root.Edges.Where(e => e.Placement.HasValue))
+        {
+            if (!tree.turnLines.TryGetValue(TurnKey(root, edge), out var line) || line.Origin != root.Id) continue;
+            if (!tree.EvaluateTurn(root, edge, line, before, out double gain) || gain != line.Gain)
+                throw new InvalidOperationException("The recorded turn failed legal replay or changed the acting margin.");
+            var extra = new TurnLine { Commands = [.. line.Commands, "confirm"] };
+            if (tree.EvaluateTurn(root, edge, extra, before, out _))
+                throw new InvalidOperationException("A turn line crossed a reveal or hand boundary.");
+            tree.SetClosed(root, edge, true);
+            if (tree.EvaluateTurn(root, edge, line, before, out _))
+                throw new InvalidOperationException("A closed placement was accepted as a turn suggestion.");
+            tree.SetClosed(root, edge, false);
+            if (edge.Target is { Kind: "decision", Prepared: true } child && child.Hand == root.Hand &&
+                child.Depth < line.Commands.Length && child.Edges.Count > 1)
+            {
+                var next = child.Edges.Single(e => e.Id == line.Commands[child.Depth]);
+                tree.SetClosed(child, next, true);
+                if (tree.EvaluateTurn(root, edge, line, before, out _))
+                    throw new InvalidOperationException("A borrowed turn bypassed a closed subaction.");
+                tree.SetClosed(child, next, false);
+                checkedClosures++;
+            }
+            other.turnLines[TurnKey(root, edge)] = new TurnLine
+                { Origin = root.Id + 1, Commands = line.Commands, Gain = line.Gain };
+            checkedLines++;
+        }
+        if (checkedLines == 0 || checkedClosures == 0 || !key.Equals(tree.positionKeys.ReadPublic(tree.simulation.State)))
+            throw new InvalidOperationException("Turn scoring must use a separate board.");
+        var borrowed = other.TryTurnLine(other.root, other.root.Edges, out var hint);
+        if (borrowed == null || hint == null || borrowed.Visits != 0 || other.root.Samples != 0)
+            throw new InvalidOperationException("A legal turn should transfer without its visits.");
+        var allowed = other.root.Edges.First(e => e.Placement.HasValue && e.Placement != borrowed.Placement);
+        other.root.PlacementFilter = new() { allowed.Placement.Value };
+        other.root.UpdatePlacementFilter();
+        if (other.TryTurnLine(other.root, [borrowed], out _) != null)
+            throw new InvalidOperationException("A borrowed turn bypassed the placement filter.");
+        Console.WriteLine("PASS search reuse: placement prices, local rewards, seeded rollouts and legal turn suggestions.");
     }
 
     static void CheckForcedReply(CastleAnalysisTree tree)

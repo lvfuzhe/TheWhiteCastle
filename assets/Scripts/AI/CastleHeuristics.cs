@@ -486,12 +486,30 @@ namespace WhiteCastle
             return liquidity + overflow;
         }
 
+        // Scoped to one batch of placements. The caller keys these reward prices
+        // by the opponent's inventory and public rewards, never by move ID alone.
+        double[] supplyPrices;
+        double supplyBefore;
+        int costBefore;
+
+        internal void ScorePlacements(CastleMove[] moves, double[] values, double[] prices)
+        {
+            supplyPrices = prices;
+            try
+            {
+                supplyBefore = PublicSupply(S.players[1 - S.active], null, null, out costBefore);
+                for (int i = 0; i < values.Length; i++) values[i] = MoveValue(moves[i]);
+            }
+            finally { supplyPrices = null; }
+        }
+
         double OpponentValue(Player opponent, Die removed, Space occupied, AiRoundWeights weights)
         {
-            double before = PublicSupply(opponent,null,null,out int costBefore);
+            int cost = costBefore;
+            double before = supplyPrices == null ? PublicSupply(opponent,null,null,out cost) : supplyBefore;
             double after = PublicSupply(opponent,removed,occupied,out int costAfter);
             return weights.opponentSupply*(before-after) + weights.opponentCost*
-                (costAfter-costBefore);
+                (costAfter-cost);
         }
 
         double PublicSupply(Player p, Die removed, Space occupied, out int bestCost)
@@ -522,7 +540,13 @@ namespace WhiteCastle
                     if (diceCount+(added ? 1 : 0) >= capacity || location < 5 && S.rooms[location] == 0) continue;
                     int price = added ? removed.value : diceCount == 0 ? space.value : space.dice[diceCount-1].value;
                     int cost = price-high;
-                    if (cost <= coins) Consider(Destination(p,color,location)-cost*.36,cost);
+                    if (cost > coins) continue;
+                    int slot = color * 7 + location;
+                    double priceAtSpace;
+                    if (supplyPrices == null) priceAtSpace = Destination(p,color,location);
+                    else if (double.IsNaN(priceAtSpace = supplyPrices[slot]))
+                        supplyPrices[slot] = priceAtSpace = Destination(p,color,location);
+                    Consider(priceAtSpace-cost*.36,cost);
                 }
             }
             bestCost=costOfBest;

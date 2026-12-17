@@ -493,7 +493,9 @@ namespace WhiteCastle
                                 : node.Reply.Next;
                     }
                     bool probePlacement = exploreLowerRank && node.Placement && UsesHierarchy(node, options);
-                    chosen ??= Select(node, options, probePlacement);
+                    TurnLine line = null;
+                    if (chosen == null)
+                        chosen = Select(node, options, probePlacement, !seekReply && forced == null, out line);
                     if (probePlacement) exploreLowerRank = false;
                     int minimum = MinimumFor(node, options);
                     if (forced == null && !seekReply && chosen.Visits < minimum)
@@ -513,7 +515,7 @@ namespace WhiteCastle
                     }
                     else if (warmup)
                     {
-                        node = FinishExpansion(parent, phase, node);
+                        node = FinishExpansion(parent, phase, node, line: line);
                         break;
                     }
                 }
@@ -532,7 +534,9 @@ namespace WhiteCastle
                 if (!chance && UsesHierarchy(node, options)) next = FinishExpansion(node, phase, next);
                 node = FollowForced(next, trail, cancellation);
             }
-            Rollout(node.Depth, rolloutSeed, cancellation, deadline);
+            bool reuse = UsesHierarchy(focus, options);
+            if (reuse) RememberTurns(trail, cancellation, deadline);
+            Rollout(node.Depth, rolloutSeed, cancellation, deadline, reuse);
             simulation.Score(ownSeat, score);
             int own = score.total;
             simulation.Score(1 - ownSeat, score);
@@ -542,14 +546,14 @@ namespace WhiteCastle
             result.Add(own, rival, own > rival || own == rival && simulation.State.order[0] == ownSeat, utilities);
             return new Sample(node, trail, result);
 
-            Node FinishExpansion(Node start, Phase phase, Node next, bool compareTurn = false)
+            Node FinishExpansion(Node start, Phase phase, Node next, bool compareTurn = false, TurnLine line = null)
             {
                 bool hierarchical = UsesHierarchy(start, options);
                 int remaining = deepReview ? ReplyReviewDepth - reviewDecisions : int.MaxValue;
                 if (start.FinalDraft && (includeFirstPlacement || hierarchical))
                     return FollowOpeningPlacement(next, start.Seat, options, trail, cancellation, deadline, remaining);
                 return SampleSettlement(start, phase, next, options, trail, cancellation, deadline,
-                    compareTurn || hierarchical && (phase == Phase.Playing || phase == Phase.Draft), remaining);
+                    compareTurn || hierarchical && (phase == Phase.Playing || phase == Phase.Draft), remaining, line);
             }
         }
 
@@ -622,11 +626,17 @@ namespace WhiteCastle
         int MinimumFor(Node node, TreeOptions options) =>
             node.Subaction && UsesHierarchy(node, options) ? options.SubactionMinimumSamples : options.MinimumSamples;
 
-        Edge Select(Node node, TreeOptions options, bool exploreLowerRank = false)
+        Edge Select(Node node, TreeOptions options, bool exploreLowerRank = false) =>
+            Select(node, options, exploreLowerRank, false, out _);
+
+        Edge Select(Node node, TreeOptions options, bool exploreLowerRank, bool suggestTurn, out TurnLine line)
         {
+            line = null;
             RestorePriorities(node);
             var candidates = SelectionCandidates(node, options);
             var least = LeastVisited(candidates);
+            if (suggestTurn && !exploreLowerRank && least.Visits == 0 && node.Placement && UsesHierarchy(node, options))
+                return TryTurnLine(node, candidates, out line) ?? least;
             int minimum = MinimumFor(node, options);
             if (least.Visits < minimum)
                 return least;
@@ -849,7 +859,7 @@ namespace WhiteCastle
             return remaining;
         }
 
-        void Rollout(int depth, int seed, CancellationToken cancellation, long deadline)
+        void Rollout(int depth, int seed, CancellationToken cancellation, long deadline, bool reuse)
         {
             var noise = new Random(seed);
             gardenPlan.Clear();
@@ -871,11 +881,15 @@ namespace WhiteCastle
                 if (settleGardens && TryApplyGardenPlan(count, ref gardenMove, cancellation, deadline)) continue;
                 bool analysisRefine = count > 1 && simulation.HasAnalysisContinuation();
                 bool refine = analysisRefine || count > 1 && simulation.HasContinuation(true);
+                var prices = reuse && count > 1 && CastleDuelTurn.AtPlacement(simulation.State)
+                    ? PlacementValues(count) : null;
+                var position = reuse && refine ? positionKeys.ReadPublic(simulation.State) : null;
                 bool noisy = noise.NextDouble() < preset.noiseProbability;
                 int length = 0, limit = refine ? 4 : 1;
                 for (int i = 0; i < count; i++)
                 {
-                    double value = simulation.MoveValue(moves[i]) + (noisy ? preset.noiseAmplitude * noise.NextDouble() : 0);
+                    double value = (prices == null ? simulation.MoveValue(moves[i]) : prices[i]) +
+                        (noisy ? preset.noiseAmplitude * noise.NextDouble() : 0);
                     int slot = Math.Min(length, limit - 1);
                     if (length == limit && values[slot] >= value) continue;
                     while (slot > 0 && value > values[slot - 1])
@@ -893,8 +907,7 @@ namespace WhiteCastle
                 for (int i = 0; i < length; i++)
                 {
                     var move = moves[indices[i]];
-                    double adjustment = analysisRefine ? simulation.AnalysisContinuationAdjustment(move) :
-                        refine ? simulation.ContinuationAdjustment(move, thorough: false) : 0;
+                    double adjustment = refine ? ContinuationValue(position, move, analysisRefine) : 0;
                     double value = values[i] + adjustment;
                     if (value <= bestValue) continue;
                     best = indices[i];
