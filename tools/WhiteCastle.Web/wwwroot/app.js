@@ -344,6 +344,7 @@ function updateControls() {
   byId('tree-up').hidden = !depth;
   byId('tree-up').disabled = locked;
   for (const input of searchOptionInputs()) input.disabled = held;
+  byId('hierarchical-search').disabled = held || ownStrategy.value !== 'win-rate' || opponentStrategy.value !== 'win-rate';
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
   byId('compare').disabled = locked || !canCompare || ![...actionRows.values()]
     .some(row => row.selected?.checked && !row.closed && !row.filteredOut);
@@ -878,6 +879,7 @@ byId('load-search-form').addEventListener('submit', event => {
       byId('exploration-rate').value = +(saved.settings.options.explorationRate * 100).toPrecision(15);
       byId('reply-review-percent').value = saved.settings.options.replyReviewPercent;
       byId('reply-review-samples').value = saved.settings.options.replyReviewSamples;
+      byId('hierarchical-search').checked = saved.settings.options.hierarchicalSearch ?? true;
       byId('samples').value = saved.settings.samples;
       byId('seed').value = saved.setup.seed;
       byId('search-name').value = selected.name;
@@ -1075,7 +1077,8 @@ function searchOptions() {
     minimumSamples: byId('minimum-samples').valueAsNumber,
     explorationRate: byId('exploration-rate').valueAsNumber / 100,
     replyReviewPercent: byId('reply-review-percent').valueAsNumber,
-    replyReviewSamples: byId('reply-review-samples').valueAsNumber
+    replyReviewSamples: byId('reply-review-samples').valueAsNumber,
+    hierarchicalSearch: byId('hierarchical-search').checked
   };
 }
 

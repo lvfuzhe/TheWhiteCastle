@@ -2,6 +2,76 @@ namespace WhiteCastle;
 
 internal sealed partial class CastleAnalysisTree
 {
+    internal static void CheckHierarchicalSearch(AiPreset preset)
+    {
+        var options = new TreeOptions();
+        var game = Rules.NewGame(2, 42);
+        CastleAnalysisTree NewTree(DuelGoal opponent = DuelGoal.WinRate) =>
+            new(game.State, preset, DuelGoal.WinRate, opponent, 75, 917,
+                simplifyCourtierActions: true, collapseEquivalentCardChoices: true);
+
+        for (int chooser = 0; chooser < 2; chooser++)
+        {
+            var draft = NewTree();
+            var candidates = draft.OpeningChoices(draft.root);
+            if (candidates.Length != 3 - chooser ||
+                !draft.TrySampleOpeningBatch(null, draft.root, options, candidates, candidates.Length, long.MaxValue, default) ||
+                draft.root.Samples != candidates.Length || candidates.Any(edge => edge.Visits != 1))
+                throw new InvalidOperationException("Opening comparisons must add one sample to every draft choice.");
+
+            foreach (var candidate in candidates)
+            {
+                var node = candidate.Target;
+                int placements = 0;
+                while (node.Seat == draft.ownSeat && node.Kind == "decision")
+                {
+                    if (node.Placement) placements++;
+                    node = node.Edges.Single(edge => edge.Visits == 1).Target;
+                }
+                if (placements != chooser)
+                    throw new InvalidOperationException("Only the last drafter should settle a first placement.");
+            }
+            int seat = game.State.active;
+            do game.Apply(game.Choices().First(choice => !choice.id.StartsWith("trade:")).id);
+            while (game.State.phase == Phase.Draft && game.State.active == seat);
+        }
+
+        var tree = NewTree();
+        var root = tree.root;
+        int credit = 0;
+        bool challenger = false;
+        for (int i = 0; i < 128; i++)
+        {
+            int seed = tree.NextTrial(options, ref credit, ref challenger, out bool review);
+            var sample = tree.TakeSample(null, options, seed, null, default, review, challenger);
+            if (sample.Leaf.Hand == 1 && sample.Leaf.Seat == tree.ownSeat &&
+                !sample.Trail.Any(step => step.Natural))
+                throw new InvalidOperationException("First placement stopped before its settlement.");
+            tree.Commit(sample);
+        }
+        var opened = root.Edges.Where(edge => edge.Open).ToArray();
+        if (root.Samples != 128 || opened.Sum(edge => edge.Visits) != 128 || opened.Length != 7 ||
+            opened.Any(edge => edge.Visits < options.MinimumSamples) ||
+            !opened.Any(edge => edge.Target.Hand == 1 && edge.Target.Edges.Count(child => child.Open) > 1))
+            throw new InvalidOperationException("Placements must share visits with their sequential subactions.");
+        if (tree.SelectionCandidates(root, GameOptions).Count != 21 ||
+            tree.SelectionCandidates(root, new TreeOptions(minimumSamples: 8)).Count != 9 ||
+            NewTree(DuelGoal.Normal).UsesHierarchy(root, options))
+            throw new InvalidOperationException("Unexpected placement width or strategy scope.");
+
+        // Manual requests can expand a placement outside the automatic window.
+        var extra = root.Edges.First(edge => !edge.Open);
+        tree.Commit(tree.TakeSample(null, options, 42, extra, default));
+        tree.SetClosed(root, opened[0], true);
+        var allowed = tree.SelectionCandidates(root, options);
+        if (allowed.Contains(opened[0]) || !allowed.Contains(extra) || extra.Visits != 1)
+            throw new InvalidOperationException("Closed or explicitly sampled placements were mishandled.");
+        tree.SetClosed(root, opened[0], false);
+        if (tree.SelectionCandidates(root, options).Count != 8)
+            throw new InvalidOperationException("Reopening a placement must preserve existing samples.");
+        Console.WriteLine("PASS hierarchical search: paired openings, first placement, sequential settlement, width and manual exploration.");
+    }
+
     internal static void CheckRefillAverages(AiPreset preset)
     {
         CheckRefillBackup(preset, 1, seat: 0);

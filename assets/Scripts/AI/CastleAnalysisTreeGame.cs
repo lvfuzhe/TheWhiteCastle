@@ -8,7 +8,7 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleAnalysisTree
     {
-        static readonly TreeOptions GameOptions = new TreeOptions();
+        static readonly TreeOptions GameOptions = new TreeOptions(hierarchicalSearch: false);
 
         internal int PlanGame(List<CastleMove> plan, int iterations, long deadline, int maxMoves,
             CancellationToken cancellation, out double? exactWinRate)

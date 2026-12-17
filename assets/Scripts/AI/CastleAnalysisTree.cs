@@ -9,18 +9,21 @@ namespace WhiteCastle
 {
     internal sealed class TreeOptions
     {
-        public int MinimumSamples { get; }
-        public double ExplorationRate { get; }
-        public int ReplyReviewPercent { get; }
-        public int ReplyReviewSamples { get; }
+        // The web archive serializer skips read-only properties.
+        public int MinimumSamples { get; set; }
+        public double ExplorationRate { get; set; }
+        public int ReplyReviewPercent { get; set; }
+        public int ReplyReviewSamples { get; set; }
+        public bool HierarchicalSearch { get; set; }
 
         public TreeOptions(int minimumSamples = 16, double explorationRate = .1,
-            int replyReviewPercent = 15, int replyReviewSamples = 32)
+            int replyReviewPercent = 15, int replyReviewSamples = 32, bool hierarchicalSearch = true)
         {
             MinimumSamples = minimumSamples;
             ExplorationRate = explorationRate;
             ReplyReviewPercent = replyReviewPercent;
             ReplyReviewSamples = replyReviewSamples;
+            HierarchicalSearch = hierarchicalSearch;
         }
     }
 
@@ -426,10 +429,8 @@ namespace WhiteCastle
                 var phase = simulation.State.phase;
                 trail.Add(new Step(node, forced));
                 node = Follow(node, forced);
-                if (includeFirstPlacement)
-                    node = FollowOpeningPlacement(node, focus.Seat, options, trail, cancellation, deadline);
-                else if (!seekReply)
-                    node = SampleSettlement(focus, phase, node, options, trail, cancellation, deadline, compareTurn: true);
+                if (!seekReply)
+                    node = FinishExpansion(focus, phase, node, compareTurn: true);
             }
 
             if (forced == null || seekReply)
@@ -450,7 +451,8 @@ namespace WhiteCastle
                     Edge chosen = null;
                     if (seekReply)
                     {
-                        if (deepReview && reviewDecisions++ == ReplyReviewDepth) break;
+                        if (deepReview && reviewDecisions == ReplyReviewDepth) break;
+                        if (deepReview) reviewDecisions++;
                         RestorePriorities(node);
                         if (PrunesReplies(node))
                         {
@@ -460,8 +462,10 @@ namespace WhiteCastle
                                 var probe = ReviewReply(node, options, competitive: false);
                                 if (probe != null)
                                 {
+                                    var replyPhase = simulation.State.phase;
                                     trail.Add(new Step(node, probe));
-                                    node = Follow(node, probe);
+                                    var target = Follow(node, probe);
+                                    node = UsesHierarchy(node, options) ? FinishExpansion(node, replyPhase, target) : target;
                                     break;
                                 }
                             }
@@ -484,11 +488,15 @@ namespace WhiteCastle
                     node = Follow(node, chosen);
                     if (seekReply)
                     {
-                        if (deepReview && reachedOpponent && node.Samples == 0) break;
+                        if (deepReview && reachedOpponent && node.Samples == 0)
+                        {
+                            if (UsesHierarchy(parent, options)) node = FinishExpansion(parent, phase, node);
+                            break;
+                        }
                     }
                     else if (warmup)
                     {
-                        node = SampleSettlement(parent, phase, node, options, trail, cancellation, deadline);
+                        node = FinishExpansion(parent, phase, node);
                         break;
                     }
                 }
@@ -500,9 +508,12 @@ namespace WhiteCastle
             {
                 CheckSampleBudget(cancellation, deadline);
                 bool chance = node.Kind == "chance";
+                var phase = simulation.State.phase;
                 var edge = chance ? SampleChance(node, ChanceSeed(rolloutSeed)) : Select(node, options);
                 trail.Add(new Step(node, edge, natural: chance));
-                node = FollowForced(chance ? edge.Target : Follow(node, edge), trail, cancellation);
+                var next = chance ? edge.Target : Follow(node, edge);
+                if (!chance && UsesHierarchy(node, options)) next = FinishExpansion(node, phase, next);
+                node = FollowForced(next, trail, cancellation);
             }
             Rollout(node.Depth, rolloutSeed, cancellation, deadline);
             simulation.Score(ownSeat, score);
@@ -513,6 +524,16 @@ namespace WhiteCastle
             var result = new Stats();
             result.Add(own, rival, own > rival || own == rival && simulation.State.order[0] == ownSeat, utilities);
             return new Sample(node, trail, result);
+
+            Node FinishExpansion(Node start, Phase phase, Node next, bool compareTurn = false)
+            {
+                bool hierarchical = UsesHierarchy(start, options);
+                int remaining = deepReview ? ReplyReviewDepth - reviewDecisions : int.MaxValue;
+                if (start.FinalDraft && (includeFirstPlacement || hierarchical))
+                    return FollowOpeningPlacement(next, start.Seat, options, trail, cancellation, deadline, remaining);
+                return SampleSettlement(start, phase, next, options, trail, cancellation, deadline,
+                    compareTurn || hierarchical && (phase == Phase.Playing || phase == Phase.Draft), remaining);
+            }
         }
 
         void Commit(Sample sample)
@@ -558,11 +579,12 @@ namespace WhiteCastle
             node.Reply = EstimateReply(node);
         }
 
-        Edge Select(Node node, TreeOptions options)
+        List<Edge> SelectionCandidates(Node node, TreeOptions options)
         {
-            RestorePriorities(node);
+            double visits = node.Samples;
+            if (node.Placement && UsesHierarchy(node, options)) visits /= options.MinimumSamples;
             int width = node.ResourceOrGarden && node.Edges.Count <= 10 ? node.Edges.Count :
-                Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(node.Samples)));
+                Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(visits)));
             var candidates = node.Edges.Where(edge => node.Allows(edge) && edge.Open).ToList();
             if (node.HasActiveFilter)
             {
@@ -574,6 +596,13 @@ namespace WhiteCastle
                     .Take(width - candidates.Count);
                 candidates.AddRange(unopened);
             }
+            return candidates;
+        }
+
+        Edge Select(Node node, TreeOptions options)
+        {
+            RestorePriorities(node);
+            var candidates = SelectionCandidates(node, options);
             var least = LeastVisited(candidates);
             if (least.Visits < options.MinimumSamples)
                 return least;

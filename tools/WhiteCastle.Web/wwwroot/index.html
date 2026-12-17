@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>双人局面分析 · 姬路城</title>
-  <link rel="stylesheet" href="/style.css?v=7">
-  <script src="/app.js?v=13" type="module"></script>
+  <link rel="stylesheet" href="/style.css?v=8">
+  <script src="/app.js?v=14" type="module"></script>
 </head>
 <body>
   <header class="site-header">
@@ -136,6 +136,10 @@
           </div>
           <details class="tree-options">
             <summary>探索参数</summary>
+            <label class="hierarchy-option">
+              <input id="hierarchical-search" type="checkbox" checked>
+              分层搜索（双方胜率策略，开局至第 16 手）
+            </label>
             <div class="strategy-controls">
               <label><span>已展开动作的最低样本</span><input id="minimum-samples" type="number" value="16" min="1" max="100000" required></label>
               <label><span>强制探索比例（%）</span><input id="exploration-rate" type="number" value="10" min="0" max="100" step="any" required></label>

@@ -21,11 +21,11 @@ namespace WhiteCastle
         readonly CastleMove[] placementGardenMoves = new CastleMove[512];
 
         Node SampleSettlement(Node start, Phase phase, Node node, TreeOptions options, List<Step> trail,
-            CancellationToken cancellation, long deadline, bool compareTurn = false)
+            CancellationToken cancellation, long deadline, bool compareTurn, int remaining)
         {
-            // Forced comparisons sample the candidate's own continuation. During
-            // ordinary expansion, give immediate resource and gardener choices visits.
-            for (int decisions = 0; decisions < 8; decisions++)
+            // Keep the actual edges for replay. Every decision here shares the
+            // placement's single terminal sample, including in paired comparisons.
+            for (int decisions = 0; decisions < Math.Min(8, remaining); decisions++)
             {
                 CheckSampleBudget(cancellation, deadline);
                 node = FollowForced(node, trail, cancellation);
@@ -42,8 +42,12 @@ namespace WhiteCastle
         static bool HasSettlementCoverage(Node node, int minimumSamples) =>
             node.Edges.All(edge => !node.Allows(edge) || edge.Visits >= minimumSamples);
 
-        bool UsesSettlementOrder(Node node) => node.Hand >= 1 && node.Hand <= 16 &&
-            !preset.Omniscient && ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate;
+        bool PublicWinRateSearch => !preset.Omniscient && ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate;
+
+        bool UsesSettlementOrder(Node node) => node.Hand >= 1 && node.Hand <= 16 && PublicWinRateSearch;
+
+        bool UsesHierarchy(Node node, TreeOptions options) =>
+            options.HierarchicalSearch && node.Hand <= 16 && PublicWinRateSearch;
 
         void RefinePlacementOrder(Node node, CancellationToken cancellation, long deadline)
         {

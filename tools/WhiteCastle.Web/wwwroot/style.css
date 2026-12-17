@@ -227,6 +227,9 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .tree-options, .search-archives { margin-top: 10px; font-size: .79rem; color: #d5d2c1; }
 .tree-options summary, .search-archives summary { cursor: pointer; }
 .tree-options .strategy-controls { margin-top: 7px; }
+.hierarchy-option { display: flex; align-items: center; margin-top: 8px; gap: 7px; }
+.hierarchy-option input { margin: 0; accent-color: var(--gold); }
+.hierarchy-option:has(input:disabled) { opacity: .65; }
 .tree-options input, .search-archive-controls :is(input, select) { color: #faf5e9; border-color: #646b5d; background: #343a31; }
 .search-archive-controls { display: grid; gap: 6px; margin-top: 7px; }
 .search-archive-controls form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }

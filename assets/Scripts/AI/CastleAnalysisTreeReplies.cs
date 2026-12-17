@@ -202,33 +202,38 @@ namespace WhiteCastle
         bool PrunesReplies(Node node) =>
             node.Kind == "decision" && node.Seat != ownSeat && opponentGoal == DuelGoal.WinRate;
 
-        static bool HasReviewCoverage(Node node, TreeOptions options)
+        // A review can probe the next eligible placement. It must not open
+        // arbitrary placements faster than regular search, or wait for all of them.
+        List<Edge> ReviewCandidates(Node node, TreeOptions options) =>
+            node.Placement && UsesHierarchy(node, options) ? SelectionCandidates(node, options) : node.Edges;
+
+        bool HasReviewCoverage(Node node, TreeOptions options)
         {
             int target = Math.Max(options.MinimumSamples, options.ReplyReviewSamples);
-            foreach (var edge in node.Edges)
+            foreach (var edge in ReviewCandidates(node, options))
                 if (node.Allows(edge) && edge.Visits < target) return false;
             return true;
         }
 
-        static Edge ReviewReply(Node node, TreeOptions options, bool competitive)
+        Edge ReviewReply(Node node, TreeOptions options, bool competitive)
         {
             double upper = competitive ? NodeReplyUpperBound(node, options.MinimumSamples) : 1;
             Edge least = null;
-            foreach (var edge in node.Edges)
+            foreach (var edge in ReviewCandidates(node, options))
                 if (node.Allows(edge) && edge.Visits < options.ReplyReviewSamples &&
                     ReplyLowerBound(edge, options.MinimumSamples) <= upper && (least == null || LessVisited(edge, least)))
                     least = edge;
             return least;
         }
 
-        static Edge ReviewRootAction(Node node, TreeOptions options, bool reviewChallenger)
+        Edge ReviewRootAction(Node node, TreeOptions options, bool reviewChallenger)
         {
             var leader = node.Reply.Next;
             if (leader == null || !reviewChallenger) return leader;
             double lower = ReplyLowerBound(leader, options.MinimumSamples);
             Edge challenger = null;
             double highestUpper = double.NegativeInfinity;
-            foreach (var edge in node.Edges)
+            foreach (var edge in ReviewCandidates(node, options))
             {
                 if (!node.Allows(edge) || edge == leader || edge.Target?.Kind == "terminal" && edge.Visits > 0) continue;
                 double upper = ReplyBound(edge, options.MinimumSamples, upper: true);

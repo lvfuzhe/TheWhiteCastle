@@ -33,6 +33,7 @@ static class Checks
         CheckAnalysisCourtierActions();
         CheckAnalysisStrategies();
         CastleAnalysisTree.CheckRefillAverages(Program.Current("weak-2p"));
+        CastleAnalysisTree.CheckHierarchicalSearch(Program.Current("weak-2p"));
         CheckGameActions();
         CheckGameDuelAnalysis();
         CheckGameDuelOpening();
