@@ -20,7 +20,7 @@ namespace WhiteCastle
         bool HasAvailableDomainBonus => State.domainBonusMask != WhiteCastle.State.AllDomainBonusColumns;
         public const int LastInfluenceSpace = 20;
         internal const int SealLimit = 5;
-        const int AudienceCompleted = 1, ClimbCompleted = 2, FirstFloorOnly = 4;
+        const int AudienceCompleted = 1, ClimbCompleted = 2, FromGateOnly = 4;
         static readonly Resource[] WellTileResources = { Resource.Coin, Resource.Any, Resource.Food, Resource.Pearl, Resource.Iron };
         static readonly int[] DuelExcludedCards = { 101,103,106,108,111,114,201,209,212 };
         List<(int player, Resource resource, int amount)> resourceChanges;
@@ -602,14 +602,13 @@ namespace WhiteCastle
                     if(task.kind!="climb" && (task.arg&AudienceCompleted)==0 && p.courtiers.Contains(-1))
                         AddPaidChoice(options,"audience","支付 2 钱币 · 家臣进入城门",Resource.Coin,2,target:0);
                     int audienceChoices = options.Count;
-                    bool firstFloorOnly = SimplifiesCourtierActions && task.kind == "courtier" &&
-                        (task.arg & FirstFloorOnly) != 0;
+                    bool fromGateOnly = SimplifiesCourtierActions && IsGateOnlyPromotion(task);
                     int representedFloors = 0;
                     if(task.kind!="audience" && (task.arg&ClimbCompleted)==0)
                     for(int piece=0;piece<5;piece++)
                     {
                         if(p.courtiers[piece]<0 || p.courtiers[piece]==6) continue;
-                        if(firstFloorOnly && p.courtiers[piece]!=0) continue;
+                        if(fromGateOnly && p.courtiers[piece]!=0) continue;
                         int floor=Floor(p.courtiers[piece]);
                         bool collapseFloor = CollapsesEquivalentCourtierChoices;
                         if (collapseFloor)
@@ -619,7 +618,7 @@ namespace WhiteCastle
                             if ((representedFloors & floorBit) != 0) continue;
                             representedFloors |= floorBit;
                         }
-                        for(int levels=1;levels<=(firstFloorOnly?1:2);levels++)
+                        for(int levels=1;levels<=2;levels++)
                         {
                             int cost = levels==1 ? 2 : 5;
                             if (floor+levels>3 || !TryPayment(Resource.Pearl,cost,out var exchange)) continue;
@@ -930,10 +929,11 @@ namespace WhiteCastle
                     Push(Catalog.Yard(s.yards[tile]));
                     break;
                 case "audience":
-                    bool firstFloorOnly = SimplifiesCourtierActions && task.kind == "courtier" && task.arg == 0 &&
+                    // Existing courtiers could already climb before the audience. Keep both distances for the new one.
+                    bool fromGateOnly = SimplifiesCourtierActions && task.kind == "courtier" && task.arg == 0 &&
                         !p.courtiers.Contains(0);
                     PayResource(Resource.Coin,2);p.courtiers[Array.IndexOf(p.courtiers,-1)]=0;
-                    ContinueCourtierAction(task, AudienceCompleted, firstFloorOnly);
+                    ContinueCourtierAction(task, AudienceCompleted, fromGateOnly);
                     break;
                 case "climb":
                     int piece=int.Parse(a[1]),room=int.Parse(a[2]);int levels=Floor(room)-Floor(p.courtiers[piece]);
@@ -987,12 +987,14 @@ namespace WhiteCastle
         bool PrefersCourtierClimb(Effect task) => SimplifiesCourtierActions && task.kind == "courtier" && task.arg == 0 &&
             Current.courtiers.Contains(0);
 
-        void ContinueCourtierAction(Effect task, int completedStep, bool firstFloorOnly = false)
+        internal static bool IsGateOnlyPromotion(Effect task) => task.kind == "courtier" && (task.arg & FromGateOnly) != 0;
+
+        void ContinueCourtierAction(Effect task, int completedStep, bool fromGateOnly = false)
         {
             const int allSteps = AudienceCompleted | ClimbCompleted;
             int completed = (task.arg | completedStep) & allSteps;
             if (task.kind == "courtier" && completed != allSteps)
-                Push(new Effect("courtier", 1, completed | (firstFloorOnly ? FirstFloorOnly : 0)));
+                Push(new Effect("courtier", 1, completed | (fromGateOnly ? FromGateOnly : 0)));
         }
         void ClaimFavor(int slot, int piece)
         {

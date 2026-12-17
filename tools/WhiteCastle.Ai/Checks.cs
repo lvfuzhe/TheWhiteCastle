@@ -416,8 +416,8 @@ static class Checks
             "With an empty gate, the audience, skip and existing courtier promotions must coexist.");
         emptyGate.Apply("audience");
         Require(emptyGate.Choices().Select(choice => choice.id).ToHashSet().SetEquals(new[] {
-                "climb:1:1", "climb:1:2", "climb:1:3", "skip" }),
-            "A newly recruited courtier must only have first-floor promotions in the simplified menu.");
+                "climb:1:1", "climb:1:2", "climb:1:3", "climb:1:4", "climb:1:5", "skip" }),
+            "After an audience at an empty gate, only the new courtier may climb, to either floor, in the simplified menu.");
         var ordinary = new Rules(state);
         ordinary.Apply("audience");
         Require(ordinary.Choices().Any(choice => choice.id == "climb:1:4") &&
@@ -553,7 +553,7 @@ static class Checks
         player.resources[(int)Resource.Seal] = 1;
         Require(AnalysisRules().Choices().Any(choice => choice.id == "audience"),
             "An occupied gate must still allow an audience when no promotion can be paid for.");
-        Console.WriteLine("PASS analysis courtier actions: compact promotions, first-floor recruitment, refill before audience, exact exchanges and original rules.");
+        Console.WriteLine("PASS analysis courtier actions: compact promotions, one- and two-floor climbs after recruitment, refill before audience, exact exchanges and original rules.");
 
         Rules AnalysisRules() => new Rules(state, resume: false, simplifyActions: true, combineCardRewards: true,
             simplifyCourtierActions: true);

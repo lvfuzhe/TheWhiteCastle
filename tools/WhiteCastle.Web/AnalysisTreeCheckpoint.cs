@@ -11,7 +11,10 @@ internal sealed partial class CastleAnalysisTree
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SimplifyCourtierActions = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCardChoices = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CollapseEquivalentCourtierChoices = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlacementFilterCheckpoint[] PlacementFilters = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlacementFilterCheckpoint[] PlacementFilters = null)
+    {
+        internal bool UpgradeGateClimbs { get; set; }
+    }
     internal sealed record PlacementFilterCheckpoint(int Hand, int Seat, PlacementCheckpoint[] Actions);
     internal sealed record PlacementCheckpoint(int Color, int Value, int Space);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges,
@@ -61,7 +64,10 @@ internal sealed partial class CastleAnalysisTree
                     filter.Actions.Select(action => (action.Color, action.Value, action.Space)).ToHashSet()))
                 throw new InvalidDataException("Invalid placement filter.");
         }
-        tree.RestoreNode(1, 0, checkpoint.Nodes, nodes, links, buffers);
+        // Old links are contiguous. Reserve them so new climbs cannot change a saved path.
+        if (checkpoint.UpgradeGateClimbs)
+            tree.nextLink = checkpoint.Nodes.Sum(node => node?.Edges?.Length ?? 0);
+        tree.RestoreNode(1, 0, checkpoint, nodes, links, buffers);
         if (tree.positions.Count != nodes.Length || links.Count != tree.nextLink)
             throw new InvalidDataException("Disconnected checkpoint entries.");
         tree.nextNode = nodes.Length;
@@ -79,7 +85,7 @@ internal sealed partial class CastleAnalysisTree
 
     // Rebuild merged positions and parent links from the saved root and incoming moves.
     // Reuse a state buffer at each depth instead of storing a board at every node.
-    Node RestoreNode(int id, int depth, NodeCheckpoint[] source, Node[] nodes, HashSet<int> links, List<State> buffers)
+    Node RestoreNode(int id, int depth, Checkpoint source, Node[] nodes, HashSet<int> links, List<State> buffers)
     {
         if (id < 1 || id > nodes.Length) throw new InvalidDataException("Invalid checkpoint node ID.");
         var key = (depth, positionKeys.ReadPublic(simulation.State));
@@ -87,7 +93,7 @@ internal sealed partial class CastleAnalysisTree
         if (nodes[id - 1] != null || (existing != null && id != 1))
             throw new InvalidDataException("Incompatible checkpoint position.");
 
-        var saved = source[id - 1] ?? throw new InvalidDataException("Missing checkpoint node.");
+        var saved = source.Nodes[id - 1] ?? throw new InvalidDataException("Missing checkpoint node.");
         var node = existing ?? new Node(id, depth, simulation);
         positions[key] = nodes[id - 1] = node;
         node.Prepared = saved.Prepared;
@@ -99,6 +105,14 @@ internal sealed partial class CastleAnalysisTree
         if (node.Kind == "decision" && node.Prepared)
         {
             simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
+            if (source.UpgradeGateClimbs && edges.Length > 0 && choices.Count > edges.Length &&
+                simulation.State.tasks.Count > 0 && Rules.IsGateOnlyPromotion(simulation.State.tasks[0]))
+            {
+                // Before version 11 the menu ended with skip after the first-floor rooms.
+                var climbs = choices.Where(choice => Rules.Floor(choice.target) == 2)
+                    .Select(choice => new EdgeCheckpoint(++nextLink, choice.id, 0, 0, 0, 0, 0));
+                edges = [.. edges[..^1], .. climbs, edges[^1]];
+            }
             if (choices.Count != edges.Length) throw new InvalidDataException("Incompatible legal moves.");
             node.RestorePriorities = true;
             // Build all moves before recursion, which reuses the choices buffer.

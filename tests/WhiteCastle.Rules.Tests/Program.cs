@@ -1,4 +1,5 @@
 using WhiteCastle;
+using WhiteCastle.Web;
 using System.Text.Json;
 
 int assertions=0;
@@ -433,6 +434,28 @@ foreach (int seals in new[] { 3, 4, 5 })
     Drain(r);
     p.resources[2]=7;s.tasks.Add(Catalog.Do("courtier"));r.Apply("climb:0:6:0");
     Check(p.courtiers[0]==6 && p.resources[2]==2,"two-floor climb");Drain(r);
+}
+foreach (var (pearls, coins, seals, rooms) in new[] { (5,2,0,5), (4,2,1,3), (4,2,2,5), (4,1,2,3), (1,2,0,0) })
+{
+    var game = Ready();
+    game.Current.resources = new[] { 0, 0, pearls, coins, seals, 0, 0 };
+    game.Current.courtiers[0] = 1;
+    game.State.tasks.Add(Catalog.Do("courtier"));
+    var web = PositionEditor.Open(game.State);
+    web.Apply("audience");
+    var actions = PositionEditor.View(web, 0, null).Actions;
+    Check(actions.Select(a => a.Id).SequenceEqual(Enumerable.Range(1, rooms).Select(room => $"climb:1:{room}").Append("skip")),
+        $"after entering, only the new gate courtier can reach all affordable rooms ({pearls} pearls, {coins} coins, {seals} seals)");
+    if (rooms != 5) continue;
+    foreach (int room in new[] { 4, 5 })
+    {
+        var branch = PositionEditor.Open(web.State);
+        branch.Apply($"climb:1:{room}");
+        Check(branch.Current.courtiers[0] == 1 && branch.Current.courtiers[1] == room &&
+            branch.Current.Get(Resource.Pearl) == 0 && branch.Current.Get(Resource.Coin) == 0 &&
+            branch.Current.Get(Resource.Seal) == 0 && branch.Current.actionCard == game.State.rooms[room-1] &&
+            branch.State.tasks[0].kind == "light", $"web climb to room {room} pays once and takes the destination card");
+    }
 }
 {
     var r = Ready();
