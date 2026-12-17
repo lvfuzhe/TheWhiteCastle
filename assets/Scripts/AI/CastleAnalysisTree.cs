@@ -94,6 +94,18 @@ namespace WhiteCastle
             public bool Allows(Edge edge) => !edge.Closed &&
                 (!HasActiveFilter || MatchesFilter(edge));
 
+            public Edge OnlyAllowedEdge()
+            {
+                Edge only = null;
+                foreach (var edge in Edges)
+                {
+                    if (!Allows(edge)) continue;
+                    if (only != null) return null;
+                    only = edge;
+                }
+                return only;
+            }
+
             public bool MatchesFilter(Edge edge) =>
                 edge.Placement is { } placement && PlacementFilter?.Contains(placement) == true;
 
@@ -371,16 +383,8 @@ namespace WhiteCastle
             {
                 cancellation.ThrowIfCancellationRequested();
                 Prepare(node);
-                var edge = node.Edges.Count == 1 ? node.Edges[0] : null;
-                if (edge == null && !onlyLegal)
-                {
-                    foreach (var candidate in node.Edges)
-                    {
-                        if (!node.Allows(candidate)) continue;
-                        if (edge != null) return node;
-                        edge = candidate;
-                    }
-                }
+                if (onlyLegal && node.Edges.Count != 1) return node;
+                var edge = node.OnlyAllowedEdge();
                 if (edge == null) return node;
                 trail.Add(new Step(node, edge));
                 node = Follow(node, edge);

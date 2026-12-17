@@ -341,7 +341,7 @@ namespace WhiteCastle
             if (node == null || action?.Visits == 0) return new(null, null, true, [], [], null, false);
             var estimate = parent?.Kind == "decision" && action != null ? DecisionReply(parent, action) : node.Reply;
             long coverage = action == null ? estimate.Coverage : Coverage(action);
-            double samples = action == null ? estimate.Samples : Math.Min(action.Visits, estimate.Samples);
+            double samples = action == null ? estimate.Samples : ReplySamples(parent, action);
             bool exactTerminal = estimate.Coverage == long.MaxValue;
             bool rollWeighted = node.RoundRoll || estimate.UnexpandedRollWeight.HasValue;
             // Send a suffix so the browser can join it to the visible path, including at shared nodes.

@@ -51,6 +51,13 @@ namespace WhiteCastle
         static long Coverage(Edge edge) => edge.Visits == 0 ? 0 :
             edge.Target.Kind == "terminal" ? long.MaxValue : Math.Min(edge.Visits, edge.Target.Reply.Coverage);
 
+        static double ReplySamples(Node parent, Edge edge)
+        {
+            double samples = edge.Target.Reply.Samples;
+            return parent.Kind == "decision" && parent.OnlyAllowedEdge() == edge
+                ? samples : Math.Min(edge.Visits, samples);
+        }
+
         ReplyEstimate ChooseReply(Node node)
         {
             bool maximize = node.Seat == ownSeat;
@@ -77,7 +84,7 @@ namespace WhiteCastle
 
             if (chosen == null) return FromSamples(node, 0);
 
-            return new(best.WinRate, best.Margin, coverage, Math.Min(chosen.Visits, best.Samples), chosen,
+            return new(best.WinRate, best.Margin, coverage, ReplySamples(node, chosen), chosen,
                 !maximize || best.HasReply || chosen.ForcedOpponent, best.UnexpandedRollWeight,
                 best.RefillMarginRange);
         }
@@ -86,6 +93,9 @@ namespace WhiteCastle
         {
             var target = edge.Target;
             var reply = target.Reply;
+            // A forced step adds no choice. Blending at each step would wash out
+            // the same continuation repeatedly along a locked line.
+            if (node.OnlyAllowedEdge() == edge) return reply;
             if (target.Kind == "terminal" || reply.Coverage == long.MaxValue ||
                 reply.WinRate is not double rate || reply.Margin is not double margin)
                 return reply;

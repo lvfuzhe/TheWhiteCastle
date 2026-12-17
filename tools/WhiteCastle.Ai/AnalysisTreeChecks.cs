@@ -67,8 +67,48 @@ internal sealed partial class CastleAnalysisTree
         tree.SetClosed(root, opened[0], false);
         if (tree.SelectionCandidates(root, options).Count != 8)
             throw new InvalidOperationException("Reopening a placement must preserve existing samples.");
+        CheckForcedReply(NewTree());
         CheckSearchAllocation(NewTree(), options);
         Console.WriteLine("PASS hierarchical search: paired openings, first placement, sequential settlement, width and manual exploration.");
+    }
+
+    static void CheckForcedReply(CastleAnalysisTree tree)
+    {
+        var root = tree.root;
+        var placement = root.Edges.First(edge => edge.Placement.HasValue &&
+            root.Edges.Count(other => other.Placement == edge.Placement) == 1);
+        root.PlacementFilter = new() { placement.Placement.Value };
+        root.UpdatePlacementFilter();
+
+        // Another path also reaches this settlement. Its direct rollouts win,
+        // but the locked continuation only wins once in four samples.
+        var settlement = new Node(2, 1, tree.simulation) { Direct = RefillSamples([5, 5, 5, 5]) };
+        placement.Target = settlement;
+        placement.Visits = 2;
+        settlement.Parents.Add(root);
+        var child = new Node(3, 2, tree.simulation) { Direct = RefillSamples([-3, -3, -3, 1]) };
+        tree.RefreshEstimate(child);
+        var selected = new Edge(101, "selected", null) { Target = child, Visits = 4 };
+        var alternative = new Edge(102, "alternative", null);
+        settlement.Edges.AddRange([selected, alternative]);
+        tree.SetClosed(settlement, alternative, true);
+        tree.RefreshAncestors(new HashSet<Node> { settlement });
+        foreach (var node in new[] { settlement, root })
+            if (node.Reply.WinRate != .25 || node.Reply.Margin != -2 || node.Reply.Samples != 4)
+                throw new InvalidOperationException("A forced line must preserve the child estimate and effective samples.");
+        if (root.Reply.Next != placement || settlement.Reply.Next != selected || root.Reply.Coverage != 0)
+            throw new InvalidOperationException("Forced replies must preserve the path and incomplete coverage.");
+
+        tree.SetClosed(settlement, alternative, false);
+        tree.RefreshAncestors(new HashSet<Node> { settlement });
+        if (settlement.Reply.WinRate <= .25 || settlement.Reply.WinRate >= settlement.Estimate.Wins / settlement.Estimate.Weight ||
+            root.Reply.WinRate != settlement.Reply.WinRate)
+            throw new InvalidOperationException("An unvisited alternative must restore smoothing only at that decision.");
+        root.PlacementFilter = null;
+        root.UpdatePlacementFilter();
+        tree.RefreshEstimate(root);
+        if (root.Reply.Samples != placement.Visits || root.Reply.WinRate <= settlement.Reply.WinRate)
+            throw new InvalidOperationException("Clearing the placement filter must restore comparison across placements.");
     }
 
     static void CheckSearchAllocation(CastleAnalysisTree tree, TreeOptions options)
