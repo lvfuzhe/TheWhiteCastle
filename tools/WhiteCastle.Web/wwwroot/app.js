@@ -344,7 +344,7 @@ function updateControls() {
   byId('tree-up').hidden = !depth;
   byId('tree-up').disabled = locked;
   for (const input of searchOptionInputs()) input.disabled = held;
-  byId('hierarchical-search').disabled = held || ownStrategy.value !== 'win-rate' || opponentStrategy.value !== 'win-rate';
+  updateSearchBudget(held);
   byId('samples').disabled = byId('balance').disabled = locked || !canCompare;
   byId('compare').disabled = locked || !canCompare || ![...actionRows.values()]
     .some(row => row.selected?.checked && !row.closed && !row.filteredOut);
@@ -405,7 +405,7 @@ function renderActions(previousSelections = []) {
     const percent = element('strong', '', '—');
     const count = element('small');
     const exploration = element('small', 'reply-status', '降低采样频率');
-    exploration.title = '胜率估计区间暂时落后于更强的应手，搜索仍会定期复查。';
+    exploration.title = '该动作的胜率估计区间暂时落后，搜索仍会定期复查。';
     exploration.hidden = true;
     const meter = element('meter');
     meter.max = 1;
@@ -880,6 +880,8 @@ byId('load-search-form').addEventListener('submit', event => {
       byId('reply-review-percent').value = saved.settings.options.replyReviewPercent;
       byId('reply-review-samples').value = saved.settings.options.replyReviewSamples;
       byId('hierarchical-search').checked = saved.settings.options.hierarchicalSearch ?? true;
+      byId('subaction-minimum').value = saved.settings.options.subactionMinimumSamples ?? 4;
+      byId('subaction-exploration').value = +((saved.settings.options.subactionExplorationRate ?? .15) * 100).toPrecision(15);
       byId('samples').value = saved.settings.samples;
       byId('seed').value = saved.setup.seed;
       byId('search-name').value = selected.name;
@@ -1041,8 +1043,10 @@ for (const selector of [ownStrategy, opponentStrategy]) {
 }
 byId('tree-root').addEventListener('click', () => inspectTree(null, []));
 byId('tree-up').addEventListener('click', () => inspectTree(null, currentTree.parentPath));
-for (const id of ['minimum-samples', 'reply-review-samples']) {
+byId('reply-review-percent').addEventListener('input', () => updateSearchBudget(false));
+for (const id of ['minimum-samples', 'subaction-minimum', 'reply-review-samples', 'hierarchical-search']) {
   byId(id).addEventListener('change', () => {
+    updateSearchBudget(false);
     if (replyOptions() && currentTree) inspectTree(null, currentTree.path);
   });
 }
@@ -1078,23 +1082,52 @@ function searchOptions() {
     explorationRate: byId('exploration-rate').valueAsNumber / 100,
     replyReviewPercent: byId('reply-review-percent').valueAsNumber,
     replyReviewSamples: byId('reply-review-samples').valueAsNumber,
-    hierarchicalSearch: byId('hierarchical-search').checked
+    hierarchicalSearch: byId('hierarchical-search').checked,
+    subactionMinimumSamples: subactionSetting('subaction-minimum'),
+    subactionExplorationRate: subactionSetting('subaction-exploration') / 100
   };
+}
+
+function subactionSetting(id) {
+  const input = byId(id);
+  const value = input.valueAsNumber;
+  return input.disabled && (!Number.isFinite(value) || !input.validity.valid) ? Number(input.defaultValue) : value;
+}
+
+function updateSearchBudget(held) {
+  const hierarchy = byId('hierarchical-search');
+  const eligible = ownStrategy.value === 'win-rate' && opponentStrategy.value === 'win-rate';
+  const active = eligible && hierarchy.checked && (currentTree?.hand ?? position?.hand ?? 0) <= 16;
+  hierarchy.disabled = held || !eligible;
+  byId('minimum-label').textContent = active ? '主动作最低样本' : '已展开动作的最低样本';
+  byId('exploration-label').textContent = active ? '主动作强制探索（%）' : '强制探索比例（%）';
+  byId('subaction-minimum').disabled = byId('subaction-exploration').disabled = held || !active;
+  const review = byId('reply-review-percent');
+  const label = byId('search-budget');
+  label.hidden = !active || !review.validity.valid;
+  if (label.hidden) return;
+  const remaining = 100 - review.valueAsNumber;
+  const extra = Math.min(25, remaining);
+  label.textContent = '自动搜索预算 · 常规 ' + (remaining - extra) + '% · 应手复查 ' + review.valueAsNumber +
+    '% · 路线验证 ' + (extra * 3 / 5) + '% · 低排名探索 ' + (extra * 2 / 5) + '%';
 }
 
 function replyOptions() {
   const minimum = byId('minimum-samples');
   const target = byId('reply-review-samples');
-  return minimum.validity.valid && target.validity.valid ?
-    { minimumSamples: minimum.valueAsNumber, replyReviewSamples: target.valueAsNumber } : undefined;
+  const sub = byId('subaction-minimum');
+  return minimum.validity.valid && target.validity.valid && (sub.disabled || sub.validity.valid) ?
+    { minimumSamples: minimum.valueAsNumber, replyReviewSamples: target.valueAsNumber,
+      hierarchicalSearch: byId('hierarchical-search').checked, subactionMinimumSamples: subactionSetting('subaction-minimum') } : undefined;
 }
 
 function searchOptionInputs() {
-  return ['minimum-samples', 'exploration-rate', 'reply-review-percent', 'reply-review-samples'].map(byId);
+  return ['minimum-samples', 'exploration-rate', 'subaction-minimum', 'subaction-exploration',
+    'reply-review-percent', 'reply-review-samples'].map(byId);
 }
 
 function validateSearchOptions() {
-  const inputs = searchOptionInputs();
+  const inputs = searchOptionInputs().filter(input => !input.disabled);
   if (inputs.every(input => input.validity.valid)) return true;
   document.querySelector('.tree-options').open = true;
   return inputs.every(input => input.reportValidity());

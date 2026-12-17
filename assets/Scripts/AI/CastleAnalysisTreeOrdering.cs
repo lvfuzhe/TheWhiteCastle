@@ -39,8 +39,11 @@ namespace WhiteCastle
             return node;
         }
 
-        static bool HasSettlementCoverage(Node node, int minimumSamples) =>
-            node.Edges.All(edge => !node.Allows(edge) || edge.Visits >= minimumSamples);
+        bool HasSettlementCoverage(Node node, TreeOptions options)
+        {
+            int minimum = MinimumFor(node, options);
+            return ReviewCandidates(node, options).All(edge => !node.Allows(edge) || edge.Visits >= minimum);
+        }
 
         bool PublicWinRateSearch => !preset.Omniscient && ownGoal == DuelGoal.WinRate && opponentGoal == DuelGoal.WinRate;
 
@@ -48,6 +51,74 @@ namespace WhiteCastle
 
         bool UsesHierarchy(Node node, TreeOptions options) =>
             options.HierarchicalSearch && node.Hand <= 16 && PublicWinRateSearch;
+
+        [Flags]
+        enum PlacementEffect : byte
+        {
+            Warrior = 1, Gardener = 2, Courtier = 4, Domain = 8, Well = 16,
+            Lantern = 32, Income = 64, GardenDenial = 128
+        }
+
+        // Classify the actions offered by public cards, including paid rows.
+        // Affordability and the eventual choice are still decided during settlement.
+        PlacementEffect PlacementEffects(CastleMove move, Choice choice)
+        {
+            if (!move.Is("place") || choice.bridgeEndpoint < 0) return default;
+            var board = simulation.State;
+            int space = move.Second, color = choice.bridgeEndpoint / 2;
+            PlacementEffect effects = choice.bridgeEndpoint % 2 == 0 ? PlacementEffect.Lantern : default;
+            if (CastleRoundGardenSettlement.DenialColor(board, move) >= 0) effects |= PlacementEffect.GardenDenial;
+            if (space < 5)
+            {
+                var rows = Catalog.Cards[board.rooms[space]].rows;
+                int tile = space < 3 ? space * 3 : 9 + (space - 3) * 2;
+                for (int row = 0; row < rows.Length; row++)
+                    if (board.roomColors[tile + row] == color) effects |= Classify(rows[row]);
+            }
+            else if (space == 5) effects |= PlacementEffect.Courtier | PlacementEffect.Gardener;
+            else if (space == 6) effects |= PlacementEffect.Courtier | PlacementEffect.Warrior;
+            else if (space == 7) effects |= PlacementEffect.Well;
+            else effects |= PlacementEffect.Domain | PlacementEffect.Income |
+                Classify(Rules.DomainCardRow(board.players[board.active], color));
+            return effects;
+
+            static PlacementEffect Classify(Effect effect)
+            {
+                PlacementEffect result = effect.kind switch
+                {
+                    "warrior" => PlacementEffect.Warrior,
+                    "gardener" => PlacementEffect.Gardener,
+                    "courtier" => PlacementEffect.Courtier,
+                    "lantern" => PlacementEffect.Lantern,
+                    "well" => PlacementEffect.Well,
+                    "gain" => PlacementEffect.Income,
+                    _ => default
+                };
+                foreach (var child in effect.children) result |= Classify(child);
+                return result;
+            }
+        }
+
+        void AddDiversePlacements(Node node, List<Edge> candidates, List<Edge> unopened, int width)
+        {
+            PlacementEffect covered = default;
+            foreach (var edge in candidates) covered |= edge.Effects;
+            while (candidates.Count < width && unopened.Count > 0)
+            {
+                int index = 0;
+                if (candidates.Count % 3 == 2)
+                {
+                    index = unopened.FindIndex(edge => (edge.Effects & ~covered) != 0);
+                    // Keep this choice stable across UI queries, reviews and checkpoint replay.
+                    if (index < 0)
+                        index = (int)(Mix(trialSalt ^ ((ulong)node.Id << 32) ^ (uint)candidates.Count) % (uint)unopened.Count);
+                }
+                var next = unopened[index];
+                candidates.Add(next);
+                covered |= next.Effects;
+                unopened.RemoveAt(index);
+            }
+        }
 
         void RefinePlacementOrder(Node node, CancellationToken cancellation, long deadline)
         {

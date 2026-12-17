@@ -15,15 +15,20 @@ namespace WhiteCastle
         public int ReplyReviewPercent { get; set; }
         public int ReplyReviewSamples { get; set; }
         public bool HierarchicalSearch { get; set; }
+        public int SubactionMinimumSamples { get; set; }
+        public double SubactionExplorationRate { get; set; }
 
         public TreeOptions(int minimumSamples = 16, double explorationRate = .1,
-            int replyReviewPercent = 15, int replyReviewSamples = 32, bool hierarchicalSearch = true)
+            int replyReviewPercent = 15, int replyReviewSamples = 32, bool hierarchicalSearch = true,
+            int subactionMinimumSamples = 4, double subactionExplorationRate = .15)
         {
             MinimumSamples = minimumSamples;
             ExplorationRate = explorationRate;
             ReplyReviewPercent = replyReviewPercent;
             ReplyReviewSamples = replyReviewSamples;
             HierarchicalSearch = hierarchicalSearch;
+            SubactionMinimumSamples = subactionMinimumSamples;
+            SubactionExplorationRate = subactionExplorationRate;
         }
     }
 
@@ -54,7 +59,7 @@ namespace WhiteCastle
         {
             public readonly int Id, Depth, Seat, Hand;
             public readonly string Kind;
-            public readonly bool FinalDraft, ResourceOrGarden, RoundRoll, RoomRefill, Placement;
+            public readonly bool FinalDraft, ResourceOrGarden, RoundRoll, RoomRefill, Placement, Subaction;
             public readonly List<Edge> Edges = new();
             public readonly HashSet<Node> Parents = new();
             public Dictionary<CastlePosition, Edge> Outcomes;
@@ -81,6 +86,7 @@ namespace WhiteCastle
                 }
                 Kind = state.IsTerminal ? "terminal" : state.IsChance ? "chance" : "decision";
                 Placement = Kind == "decision" && CastleDuelTurn.AtPlacement(board);
+                Subaction = Kind == "decision" && board.placed && board.phase is Phase.Playing or Phase.Draft;
                 RoundRoll = Kind == "chance" && board.tasks.Count == 0;
                 RoomRefill = Kind == "chance" && !RoundRoll;
             }
@@ -101,6 +107,7 @@ namespace WhiteCastle
             public readonly string Id, Label, Asset;
             public readonly CastleMove Move;
             public (int Color, int Value, int Space)? Placement;
+            public PlacementEffect Effects;
             public CastleMove[] ForcedMoves;
             public string LineLabel;
             public bool ForcedOpponent;
@@ -263,6 +270,7 @@ namespace WhiteCastle
                 node.Edges.Add(new Edge(++nextLink, choice.id, actionLabel?.Invoke(simulation.State, choice), choice.asset, move)
                 {
                     Placement = node.Placement ? PlacementOf(move) : null,
+                    Effects = node.Placement && UsesSettlementOrder(node) ? PlacementEffects(move, choice) : default,
                     Priority = choices.Count > 1 ? simulation.MoveValue(move) +
                         (refine ? simulation.AnalysisContinuationAdjustment(move) : 0) : 0
                 });
@@ -412,7 +420,7 @@ namespace WhiteCastle
 
         Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation,
             bool reviewReplies = false, bool reviewChallenger = false, long deadline = long.MaxValue,
-            bool includeFirstPlacement = false)
+            bool includeFirstPlacement = false, int verifyLine = -1, bool exploreLowerRank = false)
         {
             var trail = new List<Step>();
             var node = Replay(path, trail);
@@ -433,7 +441,9 @@ namespace WhiteCastle
                     node = FinishExpansion(focus, phase, node, compareTurn: true);
             }
 
-            if (forced == null || seekReply)
+            if (verifyLine >= 0 && VerificationCandidate(focus, options, verifyLine) is { } candidate)
+                node = VerifyLine(focus, candidate, options, seed, verifyLine, trail, cancellation, deadline);
+            else if (forced == null || seekReply)
             {
                 while (node.Kind != "terminal")
                 {
@@ -473,15 +483,18 @@ namespace WhiteCastle
                             if (deepReview) chosen = ReviewReply(node, options, competitive: true) ?? node.Reply.Next;
                         }
                         else if (deepReview && ownGoal == DuelGoal.WinRate && node.Seat == ownSeat &&
-                            (!node.ResourceOrGarden || HasSettlementCoverage(node, options.MinimumSamples)))
+                            (!node.ResourceOrGarden || HasSettlementCoverage(node, options)))
                             chosen = node == focus && forced == null
                                 ? ReviewRootAction(node, options, reviewChallenger)
                                 : node.Reply.Next;
                     }
-                    chosen ??= Select(node, options);
-                    if (forced == null && !seekReply && chosen.Visits < options.MinimumSamples)
+                    bool probePlacement = exploreLowerRank && node.Placement && UsesHierarchy(node, options);
+                    chosen ??= Select(node, options, probePlacement);
+                    if (probePlacement) exploreLowerRank = false;
+                    int minimum = MinimumFor(node, options);
+                    if (forced == null && !seekReply && chosen.Visits < minimum)
                         rolloutSeed = (int)(Mix(trialSalt ^ ((ulong)node.Id << 32) ^ Mix((ulong)chosen.Visits)) >> 33);
-                    bool warmup = chosen.Visits < options.MinimumSamples || chosen.Target == null;
+                    bool warmup = chosen.Visits < minimum || chosen.Target == null;
                     var parent = node;
                     var phase = simulation.State.phase;
                     trail.Add(new Step(node, chosen));
@@ -583,7 +596,9 @@ namespace WhiteCastle
         {
             double visits = node.Samples;
             if (node.Placement && UsesHierarchy(node, options)) visits /= options.MinimumSamples;
-            int width = node.ResourceOrGarden && node.Edges.Count <= 10 ? node.Edges.Count :
+            int width = node.Subaction && UsesHierarchy(node, options)
+                ? 2 + (int)Math.Sqrt(visits / options.SubactionMinimumSamples)
+                : node.ResourceOrGarden && node.Edges.Count <= 10 ? node.Edges.Count :
                 Math.Min(node.Edges.Count, 3 + (int)(1.6 * Math.Sqrt(visits)));
             var candidates = node.Edges.Where(edge => node.Allows(edge) && edge.Open).ToList();
             if (node.HasActiveFilter)
@@ -592,31 +607,41 @@ namespace WhiteCastle
             }
             else if (candidates.Count < width)
             {
-                var unopened = node.Edges.Where(edge => node.Allows(edge) && !edge.Open).OrderByDescending(edge => edge.OrderPriority)
-                    .Take(width - candidates.Count);
-                candidates.AddRange(unopened);
+                var unopened = node.Edges.Where(edge => node.Allows(edge) && !edge.Open).OrderByDescending(edge => edge.OrderPriority);
+                if (node.Placement && UsesHierarchy(node, options))
+                    AddDiversePlacements(node, candidates, unopened.ToList(), width);
+                else candidates.AddRange(unopened.Take(width - candidates.Count));
             }
             return candidates;
         }
 
-        Edge Select(Node node, TreeOptions options)
+        int MinimumFor(Node node, TreeOptions options) =>
+            node.Subaction && UsesHierarchy(node, options) ? options.SubactionMinimumSamples : options.MinimumSamples;
+
+        Edge Select(Node node, TreeOptions options, bool exploreLowerRank = false)
         {
             RestorePriorities(node);
             var candidates = SelectionCandidates(node, options);
             var least = LeastVisited(candidates);
-            if (least.Visits < options.MinimumSamples)
+            int minimum = MinimumFor(node, options);
+            if (least.Visits < minimum)
                 return least;
 
-            if (PrunesReplies(node))
+            if (ReducesExploration(node, options))
             {
-                var revisit = KeepCompetitiveReplies(candidates, options.MinimumSamples);
+                var revisit = KeepCompetitive(candidates, minimum, node.Seat == ownSeat);
                 if (revisit != null)
                 {
                     if (node.Samples % ReplyRevisitInterval == 0) return revisit;
                     least = LeastVisited(candidates);
                 }
             }
-            if ((NextRandom() >> 11) * (1.0 / (1UL << 53)) < options.ExplorationRate) return least;
+            if (exploreLowerRank)
+                return candidates.OrderBy(edge => edge.OrderPriority).Take((candidates.Count + 2) / 3)
+                    .OrderBy(edge => edge.Visits).First();
+            double exploration = node.Subaction && UsesHierarchy(node, options)
+                ? options.SubactionExplorationRate : options.ExplorationRate;
+            if ((NextRandom() >> 11) * (1.0 / (1UL << 53)) < exploration) return least;
 
             var endgame = GetSolvedEndgame(node);
             if (endgame?.Moves.Length > 0)
@@ -672,6 +697,9 @@ namespace WhiteCastle
             }
             return selected;
         }
+
+        bool ReducesExploration(Node node, TreeOptions options) =>
+            PrunesReplies(node) || node.Placement && UsesHierarchy(node, options);
 
         void RestorePriorities(Node node)
         {

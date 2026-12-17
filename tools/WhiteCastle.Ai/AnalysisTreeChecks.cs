@@ -38,12 +38,10 @@ internal sealed partial class CastleAnalysisTree
 
         var tree = NewTree();
         var root = tree.root;
-        int credit = 0;
-        bool challenger = false;
+        var budget = new SearchBudget();
         for (int i = 0; i < 128; i++)
         {
-            int seed = tree.NextTrial(options, ref credit, ref challenger, out bool review);
-            var sample = tree.TakeSample(null, options, seed, null, default, review, challenger);
+            var sample = tree.AutomaticSample(null, root, options, ref budget, default);
             if (sample.Leaf.Hand == 1 && sample.Leaf.Seat == tree.ownSeat &&
                 !sample.Trail.Any(step => step.Natural))
                 throw new InvalidOperationException("First placement stopped before its settlement.");
@@ -69,7 +67,82 @@ internal sealed partial class CastleAnalysisTree
         tree.SetClosed(root, opened[0], false);
         if (tree.SelectionCandidates(root, options).Count != 8)
             throw new InvalidOperationException("Reopening a placement must preserve existing samples.");
+        CheckSearchAllocation(NewTree(), options);
         Console.WriteLine("PASS hierarchical search: paired openings, first placement, sequential settlement, width and manual exploration.");
+    }
+
+    static void CheckSearchAllocation(CastleAnalysisTree tree, TreeOptions options)
+    {
+        var budget = new SearchBudget();
+        int reviews = 0, checks = 0, probes = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            tree.NextTrial(options, ref budget.ReviewCredit, ref budget.ReviewChallenger, out bool review);
+            if (review) { reviews++; continue; }
+            var slot = budget.Next(options.ReplyReviewPercent);
+            if (slot.VerifyLine >= 0) checks++;
+            if (slot.LowerRank) probes++;
+        }
+        if ((reviews, checks, probes) != (15, 15, 10))
+            throw new InvalidOperationException("Automatic search failed to separate its review and exploration budgets.");
+
+        var root = tree.root;
+        var wells = root.Edges.Where(edge => edge.Move.Second == 7).Take(3).ToArray();
+        if (wells.Length != 3 || wells.Any(edge => !edge.Effects.HasFlag(PlacementEffect.Well)))
+            throw new InvalidOperationException("Well placements must be recognized from the public board.");
+        for (int i = 0; i < wells.Length; i++) wells[i].SettlementPriority = 1000 - i;
+        var first = tree.SelectionCandidates(root, options);
+        if (first[0] != wells[0] || first[1] != wells[1] ||
+            (first[2].Effects & ~(first[0].Effects | first[1].Effects)) == 0)
+            throw new InvalidOperationException("The third placement must cover a new effect when possible.");
+
+        var board = tree.simulation.State;
+        board.placed = true;
+        board.tasks.Add(Catalog.Gain(Resource.Any, 2));
+        var sub = new Node(2, 1, tree.simulation);
+        tree.Prepare(sub);
+        if (!sub.Subaction || tree.MinimumFor(sub, options) != 4 || tree.SelectionCandidates(sub, options).Count != 2)
+            throw new InvalidOperationException("Resource allocations should start with two alternatives.");
+        sub.Samples = 4;
+        if (tree.SelectionCandidates(sub, options).Count != 3 ||
+            tree.SelectionCandidates(sub, new TreeOptions(subactionMinimumSamples: 8)).Count != 2 ||
+            tree.MinimumFor(sub, GameOptions) != 16)
+            throw new InvalidOperationException("Subaction expansion must use its local samples and separate minimum.");
+
+        // Restrict the fixture to three actions to test both directions and recovery.
+        foreach (var edge in root.Edges) edge.Closed = !first.Contains(edge);
+        root.Samples = 192;
+        for (int i = 0; i < first.Count; i++)
+        {
+            var edge = first[i];
+            edge.Visits = 64;
+            edge.Open = true;
+            edge.Target = new Node(3 + i, 1, tree.simulation);
+            edge.Target.Estimate = RefillSamples(Enumerable.Repeat(1, 64).ToArray());
+            edge.Target.Reply = new ReplyEstimate(.60 - .02 * i, 1, 64, 64);
+        }
+        foreach (int slot in new[] { 0, 1, 2, 3 })
+        {
+            root.Reply = tree.ChooseReply(root);
+            if (tree.VerificationCandidate(root, options, slot) != first[new[] { 0, 1, 0, 2 }[slot]])
+                throw new InvalidOperationException("Verification must rotate between the leader and its two challengers.");
+        }
+        if (tree.Select(root, options, exploreLowerRank: true) != first[2])
+            throw new InvalidOperationException("The lower-ranked placement probe ignored the last third.");
+        first[2].Target.Reply = new ReplyEstimate(.01, -5, 64, 64);
+        if (KeepCompetitive(first.ToList(), 16, maximize: true) != first[2] ||
+            tree.Select(root, options) != first[2])
+            throw new InvalidOperationException("A losing placement must be reduced and periodically revisited.");
+        root.Samples++;
+        if (tree.Select(root, options, exploreLowerRank: true) == first[2])
+            throw new InvalidOperationException("Lower-ranked exploration must respect reduced sampling.");
+        first[2].Target.Reply = new ReplyEstimate(.01, -5, 1, 1);
+        if (KeepCompetitive(first.ToList(), 16, maximize: true) != null)
+            throw new InvalidOperationException("Under-supported placements must stay eligible.");
+        first[2].Target.Reply = new ReplyEstimate(.58, 1, 64, 64);
+        if (KeepCompetitive(first.ToList(), 16, maximize: true) != null)
+            throw new InvalidOperationException("A recovered placement must rejoin the normal candidates.");
+        Console.WriteLine("PASS search allocation: action diversity, subaction budget, verification and reversible throttling.");
     }
 
     internal static void CheckRefillAverages(AiPreset preset)

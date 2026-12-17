@@ -205,11 +205,12 @@ namespace WhiteCastle
         // A review can probe the next eligible placement. It must not open
         // arbitrary placements faster than regular search, or wait for all of them.
         List<Edge> ReviewCandidates(Node node, TreeOptions options) =>
-            node.Placement && UsesHierarchy(node, options) ? SelectionCandidates(node, options) : node.Edges;
+            (node.Placement || node.Subaction) && UsesHierarchy(node, options)
+                ? SelectionCandidates(node, options) : node.Edges;
 
         bool HasReviewCoverage(Node node, TreeOptions options)
         {
-            int target = Math.Max(options.MinimumSamples, options.ReplyReviewSamples);
+            int target = Math.Max(MinimumFor(node, options), options.ReplyReviewSamples);
             foreach (var edge in ReviewCandidates(node, options))
                 if (node.Allows(edge) && edge.Visits < target) return false;
             return true;
@@ -217,11 +218,12 @@ namespace WhiteCastle
 
         Edge ReviewReply(Node node, TreeOptions options, bool competitive)
         {
-            double upper = competitive ? NodeReplyUpperBound(node, options.MinimumSamples) : 1;
+            int minimum = MinimumFor(node, options);
+            double upper = competitive ? NodeReplyUpperBound(node, minimum) : 1;
             Edge least = null;
             foreach (var edge in ReviewCandidates(node, options))
                 if (node.Allows(edge) && edge.Visits < options.ReplyReviewSamples &&
-                    ReplyLowerBound(edge, options.MinimumSamples) <= upper && (least == null || LessVisited(edge, least)))
+                    ReplyLowerBound(edge, minimum) <= upper && (least == null || LessVisited(edge, least)))
                     least = edge;
             return least;
         }
@@ -230,13 +232,14 @@ namespace WhiteCastle
         {
             var leader = node.Reply.Next;
             if (leader == null || !reviewChallenger) return leader;
-            double lower = ReplyLowerBound(leader, options.MinimumSamples);
+            int minimum = MinimumFor(node, options);
+            double lower = ReplyLowerBound(leader, minimum);
             Edge challenger = null;
             double highestUpper = double.NegativeInfinity;
             foreach (var edge in ReviewCandidates(node, options))
             {
                 if (!node.Allows(edge) || edge == leader || edge.Target?.Kind == "terminal" && edge.Visits > 0) continue;
-                double upper = ReplyBound(edge, options.MinimumSamples, upper: true);
+                double upper = ReplyBound(edge, minimum, upper: true);
                 if (upper < lower) continue;
                 if (challenger == null || upper > highestUpper || upper == highestUpper &&
                     LessVisited(edge, challenger))
@@ -248,16 +251,31 @@ namespace WhiteCastle
             return challenger ?? leader;
         }
 
-        static Edge KeepCompetitiveReplies(List<Edge> candidates, int minimumSamples)
+        static double CompetitiveBound(IEnumerable<Edge> candidates, int minimumSamples, bool maximize)
         {
-            double upper = BestReplyUpperBound(candidates, minimumSamples);
-            if (upper >= 1) return null;
+            double bound = maximize ? 0 : 1;
+            foreach (var edge in candidates)
+            {
+                double value = ReplyBound(edge, minimumSamples, upper: !maximize);
+                bound = maximize ? Math.Max(bound, value) : Math.Min(bound, value);
+            }
+            return bound;
+        }
+
+        static bool IsBehind(Edge edge, int minimumSamples, bool maximize, double bound) =>
+            maximize ? ReplyBound(edge, minimumSamples, upper: true) < bound :
+                ReplyLowerBound(edge, minimumSamples) > bound;
+
+        static Edge KeepCompetitive(List<Edge> candidates, int minimumSamples, bool maximize)
+        {
+            double bound = CompetitiveBound(candidates, minimumSamples, maximize);
+            if (maximize ? bound <= 0 : bound >= 1) return null;
             Edge revisit = null;
             int remaining = 0;
             for (int i = 0; i < candidates.Count; i++)
             {
                 var edge = candidates[i];
-                if (ReplyLowerBound(edge, minimumSamples) <= upper)
+                if (!IsBehind(edge, minimumSamples, maximize, bound))
                     candidates[remaining++] = edge;
                 else if (revisit == null || edge.Visits < revisit.Visits)
                     revisit = edge;
@@ -266,16 +284,8 @@ namespace WhiteCastle
             return revisit;
         }
 
-        static double BestReplyUpperBound(IEnumerable<Edge> candidates, int minimumSamples)
-        {
-            double upper = 1;
-            foreach (var edge in candidates)
-                upper = Math.Min(upper, ReplyBound(edge, minimumSamples, upper: true));
-            return upper;
-        }
-
         static double NodeReplyUpperBound(Node node, int minimumSamples) =>
-            BestReplyUpperBound(node.Edges.Where(node.Allows), minimumSamples);
+            CompetitiveBound(node.Edges.Where(node.Allows), minimumSamples, maximize: false);
 
         static double ReplyLowerBound(Edge edge, int minimumSamples) => ReplyBound(edge, minimumSamples, upper: false);
 

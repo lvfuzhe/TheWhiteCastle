@@ -173,9 +173,10 @@ namespace WhiteCastle
             while (parentLength > 0 && trail[parentLength].Node.Kind == "decision" &&
                 trail[parentLength].Node.Edges.Count == 1)
                 parentLength--;
-            int minimum = options?.MinimumSamples ?? 0;
-            double bestReplyUpper = options != null && PrunesReplies(node)
-                ? NodeReplyUpperBound(node, minimum) : 1;
+            int minimum = options == null ? 0 : MinimumFor(node, options);
+            bool maximize = node.Seat == ownSeat;
+            bool reduce = options != null && ReducesExploration(node, options);
+            double bound = reduce ? CompetitiveBound(node.Edges.Where(node.Allows), minimum, maximize) : 0;
             var solved = GetSolvedEndgame(node);
             var exact = solved == null ? null : new ExactEndgame(solved.WinRate, solved.Moves.Length == 0 ? null :
                 node.Edges.Find(edge => edge.Move.Equals(solved.Moves[0]))?.Label);
@@ -192,7 +193,7 @@ namespace WhiteCastle
                     .Select(edge => new TreeAction(edge.Link, edge.Id, edge.LineLabel, edge.Asset, edge.Visits,
                         edge.NaturalVisits, Result(edge), edge.Closed,
                         options == null ? null : DescribeReply(edge.Target, options, edge, node),
-                        node.Allows(edge) && bestReplyUpper < 1 && ReplyLowerBound(edge, minimum) > bestReplyUpper,
+                        reduce && node.Allows(edge) && IsBehind(edge, minimum, maximize, bound),
                         edge.Target?.RoundRoll == true, !edge.Closed && !node.Allows(edge))).ToArray(),
                 ViewStats(node.Estimate, "node", node.Samples), trail.Any(step => step.Edge.Closed), ownSeat,
                 options == null ? null : DescribeReply(node, options), exact, node.RoundRoll, roundRollOutcomes,
@@ -299,6 +300,7 @@ namespace WhiteCastle
             long nextReport = 0;
             int reviewCredit = 0;
             bool reviewChallenger = false;
+            var budget = new SearchBudget();
             try
             {
                 if (selected == null) ProveEndgame(focus, long.MaxValue, cancellation);
@@ -309,14 +311,14 @@ namespace WhiteCastle
                         completed += opening.Length;
                     else
                     {
-                        int seed = NextTrial(options, ref reviewCredit, ref reviewChallenger, out bool reviewReplies);
                         if (selected == null)
                         {
-                            Commit(TakeSample(path, options, seed, null, cancellation, reviewReplies, reviewChallenger));
+                            Commit(AutomaticSample(path, focus, options, ref budget, cancellation));
                             completed++;
                         }
                         else
                         {
+                            int seed = NextTrial(options, ref reviewCredit, ref reviewChallenger, out bool reviewReplies);
                             // Commit an entire paired batch so a stopped comparison keeps equal additions.
                             for (int i = 0; i < selected.Length; i++)
                                 batch[i] = TakeSample(path, options, seed, selected[i], cancellation, reviewReplies);

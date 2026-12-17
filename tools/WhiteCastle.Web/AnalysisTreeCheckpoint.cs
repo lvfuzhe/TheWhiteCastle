@@ -134,7 +134,11 @@ internal sealed partial class CastleAnalysisTree
                 if (edge?.Id != choice.id) throw new InvalidDataException("Incompatible legal move.");
                 var move = new CastleMove(choice);
                 node.Edges.Add(new Edge(edge.Link, choice.id, PositionEditor.ActionLabel(simulation.State, choice),
-                    choice.asset, move) { Placement = node.Placement ? PlacementOf(move) : null });
+                    choice.asset, move)
+                {
+                    Placement = node.Placement ? PlacementOf(move) : null,
+                    Effects = node.Placement && UsesSettlementOrder(node) ? PlacementEffects(move, choice) : default
+                });
             }
         }
         else if (!chance && edges.Length > 0) throw new InvalidDataException("Unexpected checkpoint links.");
