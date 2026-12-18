@@ -25,7 +25,7 @@ namespace WhiteCastle
         {
             // Keep the actual edges for replay. Every decision here shares the
             // placement's single terminal sample, including in paired comparisons.
-            for (int decisions = 0; decisions < Math.Min(8, remaining); decisions++)
+            for (int decisions = 0; decisions < Math.Min(line == null ? 8 : PlacementProbeActions, remaining); decisions++)
             {
                 CheckSampleBudget(cancellation, deadline);
                 node = FollowForced(node, trail, cancellation);
@@ -37,7 +37,7 @@ namespace WhiteCastle
                 int index = node.Depth - start.Depth;
                 Edge edge = null;
                 if (line != null && index < line.Commands.Length)
-                    edge = node.Edges.Find(e => e.Id == line.Commands[index] && node.Allows(e) && e.Visits == 0);
+                    edge = node.Edges.Find(e => e.Id == line.Commands[index] && node.Allows(e));
                 if (edge == null)
                 {
                     line = null;
@@ -171,6 +171,7 @@ namespace WhiteCastle
                 combineCardRewards: true, simplifyCourtierActions: simplifyCourtierActions,
                 collapseEquivalentCardChoices: collapseEquivalentCardChoices,
                 collapseEquivalentCourtierChoices: collapseEquivalentCourtierChoices);
+            placementProbe.LegacyCappedCardGains = simulation.LegacyCappedCardGains;
         }
 
         bool TryRankPlacement(CastleMove placement, long deadline, CancellationToken cancellation, out double value)

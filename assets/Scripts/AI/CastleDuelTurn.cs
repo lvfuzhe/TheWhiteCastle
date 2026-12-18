@@ -207,7 +207,7 @@ namespace WhiteCastle
                 best.Is("yard") && move.Is("yard") && best.First!=move.First;
         }
 
-        static bool Threshold(State state,Player player,int resource,int gained=1)
+        internal static bool Threshold(State state,Player player,int resource,int gained=1)
         {
             int after=player.resources[resource]+gained;
             switch ((Resource)resource)

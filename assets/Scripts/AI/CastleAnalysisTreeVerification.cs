@@ -8,14 +8,14 @@ namespace WhiteCastle
     internal sealed partial class CastleAnalysisTree
     {
         // Reply reviews retain their configured share. Divide up to 25% of
-        // all trials between line verification and lower-ranked placements.
+        // all trials between discovering turns and testing them locally.
         struct SearchBudget
         {
             public int ReviewCredit;
             public bool ReviewChallenger;
             int extraCredit, extraSlot, verification;
 
-            public (int VerifyLine, bool LowerRank) Next(int reviewPercent)
+            public (int Discover, bool Validate) Next(int reviewPercent)
             {
                 int available = 100 - reviewPercent;
                 if (available <= 0) return (-1, false);
@@ -34,10 +34,10 @@ namespace WhiteCastle
             CancellationToken cancellation)
         {
             int seed = NextTrial(options, ref budget.ReviewCredit, ref budget.ReviewChallenger, out bool review);
-            var (verify, lowerRank) = !review && UsesHierarchy(focus, options)
+            var (discover, validate) = !review && UsesHierarchy(focus, options)
                 ? budget.Next(options.ReplyReviewPercent) : (-1, false);
             return TakeSample(path, options, seed, null, cancellation, review, budget.ReviewChallenger,
-                verifyLine: verify, exploreLowerRank: lowerRank);
+                discovery: discover, validateTurn: validate);
         }
 
         Edge VerificationCandidate(Node focus, TreeOptions options, int index)
@@ -82,6 +82,18 @@ namespace WhiteCastle
                     continue;
                 }
                 if (decisions >= ReplyReviewDepth || !UsesHierarchy(node, options)) break;
+                if (decisions > 0 && node.Placement && NeedsDiscovery(node))
+                {
+                    RestorePriorities(node);
+                    var proposal = ScheduleTurn(node, true, cancellation, deadline, out var line);
+                    if (proposal != null)
+                    {
+                        trail.Add(new Step(node, proposal, hint: line));
+                        var next = Follow(node, proposal);
+                        return SampleSettlement(node, Phase.Playing, next, options, trail, cancellation, deadline,
+                            compareTurn: true, remaining: PlacementProbeActions, line: line);
+                    }
+                }
                 Edge edge = decisions == 0 ? candidate : node.Reply.Next;
                 if (decisions > 0 && checkCounter && node.Seat != ownSeat)
                 {

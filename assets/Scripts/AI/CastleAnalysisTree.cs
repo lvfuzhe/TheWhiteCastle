@@ -148,12 +148,14 @@ namespace WhiteCastle
             public readonly Node Node;
             public readonly Edge Edge;
             public readonly bool Natural;
+            public readonly TurnLine Hint;
 
-            public Step(Node node, Edge edge, bool natural = false)
+            public Step(Node node, Edge edge, bool natural = false, TurnLine hint = null)
             {
                 Node = node;
                 Edge = edge;
                 Natural = natural;
+                Hint = hint;
             }
         }
 
@@ -162,12 +164,14 @@ namespace WhiteCastle
             public readonly Node Leaf;
             public readonly List<Step> Trail;
             public readonly Stats Result;
+            public readonly bool TrackTurns;
 
-            public Sample(Node leaf, List<Step> trail, Stats result)
+            public Sample(Node leaf, List<Step> trail, Stats result, bool trackTurns)
             {
                 Leaf = leaf;
                 Trail = trail;
                 Result = result;
+                TrackTurns = trackTurns;
             }
         }
 
@@ -377,13 +381,14 @@ namespace WhiteCastle
             return node;
         }
 
-        Node FollowForced(Node node, List<Step> trail, CancellationToken cancellation = default, bool onlyLegal = false)
+        Node FollowForced(Node node, List<Step> trail, CancellationToken cancellation = default, bool onlyLegal = false,
+            bool stopAtPlacement = false)
         {
             while (node.Kind == "decision")
             {
                 cancellation.ThrowIfCancellationRequested();
                 Prepare(node);
-                if (onlyLegal && node.Edges.Count != 1) return node;
+                if (onlyLegal && node.Edges.Count != 1 || stopAtPlacement && node.Placement) return node;
                 var edge = node.OnlyAllowedEdge();
                 if (edge == null) return node;
                 trail.Add(new Step(node, edge));
@@ -395,6 +400,7 @@ namespace WhiteCastle
         void SetClosed(Node node, Edge edge, bool closed)
         {
             edge.Closed = closed;
+            if (!closed) ResetSurveys();
             if (node.PlacementFilter != null) node.UpdatePlacementFilter();
             closedBranchesByDepth.TryGetValue(node.Depth, out int count);
             count += closed ? 1 : -1;
@@ -424,7 +430,7 @@ namespace WhiteCastle
 
         Sample TakeSample(int[] path, TreeOptions options, int seed, Edge forced, CancellationToken cancellation,
             bool reviewReplies = false, bool reviewChallenger = false, long deadline = long.MaxValue,
-            bool includeFirstPlacement = false, int verifyLine = -1, bool exploreLowerRank = false)
+            bool includeFirstPlacement = false, int discovery = -1, bool validateTurn = false)
         {
             var trail = new List<Step>();
             var node = Replay(path, trail);
@@ -445,14 +451,19 @@ namespace WhiteCastle
                     node = FinishExpansion(focus, phase, node, compareTurn: true);
             }
 
-            if (verifyLine >= 0 && VerificationCandidate(focus, options, verifyLine) is { } candidate)
-                node = VerifyLine(focus, candidate, options, seed, verifyLine, trail, cancellation, deadline);
+            // A special trial is still a single real sample, starting at the requested focus.
+            bool discover = discovery >= 0;
+            if ((discover || validateTurn) && node.Hand == 0)
+                node = RouteOpening(node, trail, discover, options, cancellation, deadline);
+            if (discover && node == focus && (!node.Placement || !NeedsDiscovery(node)) &&
+                VerificationCandidate(focus, options, discovery) is { } candidate)
+                node = VerifyLine(focus, candidate, options, seed, discovery, trail, cancellation, deadline);
             else if (forced == null || seekReply)
             {
                 while (node.Kind != "terminal")
                 {
                     CheckSampleBudget(cancellation, deadline);
-                    node = FollowForced(node, trail, cancellation);
+                    node = FollowForced(node, trail, cancellation, stopAtPlacement: discover || validateTurn);
                     if (node.Kind == "terminal") break;
                     if (node.Kind == "chance")
                     {
@@ -492,18 +503,25 @@ namespace WhiteCastle
                                 ? ReviewRootAction(node, options, reviewChallenger)
                                 : node.Reply.Next;
                     }
-                    bool probePlacement = exploreLowerRank && node.Placement && UsesHierarchy(node, options);
                     TurnLine line = null;
+                    bool placement = node.Placement && UsesHierarchy(node, options);
+                    bool lowerRank = placement && validateTurn;
+                    if (placement && (discover || validateTurn))
+                    {
+                        RestorePriorities(node);
+                        chosen = ScheduleTurn(node, discover, cancellation, deadline, out line);
+                        // Fall back to the lower-ranked probe only once.
+                        validateTurn = false;
+                    }
                     if (chosen == null)
-                        chosen = Select(node, options, probePlacement, !seekReply && forced == null, out line);
-                    if (probePlacement) exploreLowerRank = false;
+                        chosen = Select(node, options, lowerRank, !seekReply && forced == null, out line);
                     int minimum = MinimumFor(node, options);
                     if (forced == null && !seekReply && chosen.Visits < minimum)
                         rolloutSeed = (int)(Mix(trialSalt ^ ((ulong)node.Id << 32) ^ Mix((ulong)chosen.Visits)) >> 33);
                     bool warmup = chosen.Visits < minimum || chosen.Target == null;
                     var parent = node;
                     var phase = simulation.State.phase;
-                    trail.Add(new Step(node, chosen));
+                    trail.Add(new Step(node, chosen, hint: line));
                     node = Follow(node, chosen);
                     if (seekReply)
                     {
@@ -513,7 +531,7 @@ namespace WhiteCastle
                             break;
                         }
                     }
-                    else if (warmup)
+                    else if (warmup || line != null)
                     {
                         node = FinishExpansion(parent, phase, node, line: line);
                         break;
@@ -544,14 +562,15 @@ namespace WhiteCastle
             simulation.Evaluate(utilities);
             var result = new Stats();
             result.Add(own, rival, own > rival || own == rival && simulation.State.order[0] == ownSeat, utilities);
-            return new Sample(node, trail, result);
+            return new Sample(node, trail, result, reuse);
 
             Node FinishExpansion(Node start, Phase phase, Node next, bool compareTurn = false, TurnLine line = null)
             {
                 bool hierarchical = UsesHierarchy(start, options);
                 int remaining = deepReview ? ReplyReviewDepth - reviewDecisions : int.MaxValue;
                 if (start.FinalDraft && (includeFirstPlacement || hierarchical))
-                    return FollowOpeningPlacement(next, start.Seat, options, trail, cancellation, deadline, remaining);
+                    return FollowOpeningPlacement(next, start.Seat, options, trail, cancellation, deadline, remaining,
+                        suggestTurn: !seekReply && forced == null);
                 return SampleSettlement(start, phase, next, options, trail, cancellation, deadline,
                     compareTurn || hierarchical && (phase == Phase.Playing || phase == Phase.Draft), remaining, line);
             }
@@ -568,6 +587,7 @@ namespace WhiteCastle
                 step.Edge.Open = true;
                 if (step.Natural) step.Edge.NaturalVisits++;
             }
+            if (sample.TrackTurns) RecordTurnResults(sample);
             RefreshAncestors(sample.Leaf, sample.Trail);
         }
 

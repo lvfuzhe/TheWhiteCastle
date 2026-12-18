@@ -10,6 +10,7 @@ internal sealed partial class CastleAnalysisTree
             new(game.State, preset, DuelGoal.WinRate, opponent, 75, 917,
                 simplifyCourtierActions: true, collapseEquivalentCardChoices: true);
 
+        CheckAutomaticDraft(NewTree(), options);
         for (int chooser = 0; chooser < 2; chooser++)
         {
             var draft = NewTree();
@@ -69,6 +70,8 @@ internal sealed partial class CastleAnalysisTree
             throw new InvalidOperationException("Reopening a placement must preserve existing samples.");
         CheckForcedReply(NewTree());
         CheckScoreReuse(NewTree());
+        CheckTurnTrials(NewTree(), NewTree(), options);
+        CheckAlternateTurn(tree, NewTree(), options);
         CheckTurnLines(tree, NewTree());
         CheckSearchAllocation(NewTree(), options);
         Console.WriteLine("PASS hierarchical search: paired openings, first placement, sequential settlement, width and manual exploration.");
@@ -118,6 +121,101 @@ internal sealed partial class CastleAnalysisTree
             throw new InvalidOperationException("Rollouts did not exercise the follow-up scores.");
     }
 
+    static void CheckAutomaticDraft(CastleAnalysisTree tree, TreeOptions options)
+    {
+        var budget = new SearchBudget();
+        var opening = tree.OpeningChoices(tree.root);
+        while (tree.root.Samples < 256)
+        {
+            if (tree.TrySampleOpeningBatch(null, tree.root, options, opening, int.MaxValue, long.MaxValue, default))
+                continue;
+            tree.Commit(tree.AutomaticSample(null, tree.root, options, ref budget, default));
+        }
+        if (tree.root.Samples != 256 || tree.root.Edges.Sum(e => e.Visits) != 256 ||
+            tree.surveyed.Count < 2 || tree.borrowedTurns == 0 || tree.verifiedTurns == 0 ||
+            !tree.turnTrials.Any(pair => pair.Value.Any(t => t.Played > 0 && t.Line.Origin != pair.Key.Id)))
+            throw new InvalidOperationException("Automatic opening coverage must settle and validate borrowed turns.");
+        if (tree.turnSets.Values.Any(set => set.Lines.Count > 2 ||
+                set.Lines.Select(line => line.Commands[0]).Distinct().Count() != set.Lines.Count) ||
+            tree.turnLines.Values.Any(lines => lines.Count > TurnsPerPlacement))
+            throw new InvalidOperationException("Turn proposals must be diverse and bounded.");
+    }
+
+    static void CheckTurnTrials(CastleAnalysisTree source, CastleAnalysisTree tree, TreeOptions options)
+    {
+        var root = tree.root;
+        var before = source.positionKeys.ReadPublic(source.simulation.State);
+        var random = source.randomState;
+        source.DiscoverTurns(source.root, default, long.MaxValue);
+        if (source.root.Samples != 0 || source.positions.Count != 1 || source.randomState != random ||
+            !before.Equals(source.positionKeys.ReadPublic(source.simulation.State)))
+            throw new InvalidOperationException("Scratch discovery changed the live board, tree or trial stream.");
+
+        var window = tree.SelectionCandidates(root, options);
+        var outside = root.Edges.First(e => e.Placement.HasValue && !window.Contains(e) &&
+            source.turnLines.TryGetValue(TurnKey(root, e), out var lines) && lines.Any(l => l.Gain > 0));
+        var found = source.turnLines[TurnKey(root, outside)].First(l => l.Gain > 0);
+        var hint = new TurnLine { Commands = found.Commands, Origin = root.Id + 1, Gain = found.Gain };
+        tree.RememberLine(root, outside, hint);
+        // Two higher scored but illegal foreign suggestions must not starve
+        // the next legal one or modify the board while being checked.
+        foreach (var id in new[] { "yard:99", "garden:99" })
+            tree.RememberLine(root, outside, new TurnLine
+                { Commands = [outside.Id, id], Origin = root.Id + 1, Gain = hint.Gain + 100 });
+        for (int i = 0; i < 4; i++)
+        {
+            var sample = tree.TakeSample(null, options, 123 + i, null, default, validateTurn: true);
+            if (sample.Trail[0].Edge != outside || !MatchesTurn(sample.Trail, 0, hint) ||
+                root.Samples != i || outside.Visits != i || hint.Played != i)
+                throw new InvalidOperationException("A turn trial must cross the window without importing any visits.");
+            tree.Commit(sample);
+        }
+        if (!AlreadyPlayed(outside, hint) || tree.borrowedTurns != 4 || tree.verifiedTurns != 1 ||
+            tree.turnTrials[root].Single().Played != 4 || hint.Played != 4 || root.Samples != 4)
+            throw new InvalidOperationException("Only a committed full turn should count towards local verification.");
+
+        var trial = new TurnTrial { Played = 4 };
+        if (trial.Pending(.5)) throw new InvalidOperationException("A losing line should pause at four trials.");
+        trial.Won = 3;
+        if (!trial.Pending(.5)) throw new InvalidOperationException("Competitive lines must advance to 16.");
+        trial.Played = 16;
+        if (trial.Pending(.5)) throw new InvalidOperationException("A losing line should pause at 16 trials.");
+        trial.Won = 12;
+        if (!trial.Pending(.5)) throw new InvalidOperationException("Competitive lines must advance to 64.");
+        trial.Played = trial.Won = 64;
+        if (trial.Pending(.5)) throw new InvalidOperationException("Dedicated trials must stop at 64.");
+
+        Console.WriteLine("PASS automatic turns: draft coverage, isolated discovery, outside-window replay and staged validation.");
+    }
+
+    static void CheckAlternateTurn(CastleAnalysisTree source, CastleAnalysisTree tree, TreeOptions options)
+    {
+        var root = tree.root;
+        var edge = root.Edges.First(e => e.Placement.HasValue &&
+            source.turnLines.TryGetValue(TurnKey(root, e), out var pool) && pool.Count(l => l.Gain > 0) >= 2);
+        var lines = source.turnLines[TurnKey(root, edge)].Where(l => l.Gain > 0).Take(2)
+            .Select(l => new TurnLine { Commands = l.Commands, Origin = root.Id + 1, Gain = l.Gain }).ToArray();
+        // Both trials share the placement, but only the first settlement has
+        // visits. The second suggestion must traverse the visited prefix.
+        tree.AddTrial(root, edge, lines[0]);
+        tree.Commit(tree.TakeSample(null, options, 23, null, default, validateTurn: true));
+        tree.RememberLine(root, edge, lines[1]);
+        tree.Replay(null, []);
+        if (edge.Visits != 1 || !AlreadyPlayed(edge, lines[0]) || AlreadyPlayed(edge, lines[1]) ||
+            tree.TryTurnLine(root, [edge], out var hint, validate: true) != edge || hint != lines[1])
+            throw new InvalidOperationException("A new settlement must remain eligible on a visited placement.");
+        tree.AddTrial(root, edge, hint);
+        var next = tree.TakeSample(null, options, 24, null, default, validateTurn: true);
+        if (!MatchesTurn(next.Trail, 0, hint)) throw new InvalidOperationException("Lost the new settlement after a visited prefix.");
+        tree.Commit(next);
+        if (tree.turnTrials[root].Any(t => t.Played != 1) || edge.Visits != 2 || tree.borrowedTurns != 2)
+            throw new InvalidOperationException("Distinct settlements must not share local trial counts.");
+        var disabled = new SearchBudget();
+        for (int i = 0; i < 8; i++) tree.Commit(tree.AutomaticSample(null, root, GameOptions, ref disabled, default));
+        if (tree.turnTrials[root].Any(t => t.Played != 1) || tree.borrowedTurns != 2 || tree.surveyed.Count != 0)
+            throw new InvalidOperationException("Disabled hierarchy must leave turn validation untouched.");
+    }
+
     static void CheckTurnLines(CastleAnalysisTree tree, CastleAnalysisTree other)
     {
         var root = tree.root;
@@ -129,7 +227,9 @@ internal sealed partial class CastleAnalysisTree
         int checkedLines = 0, checkedClosures = 0;
         foreach (var edge in root.Edges.Where(e => e.Placement.HasValue))
         {
-            if (!tree.turnLines.TryGetValue(TurnKey(root, edge), out var line) || line.Origin != root.Id) continue;
+            if (!tree.turnLines.TryGetValue(TurnKey(root, edge), out var lines)) continue;
+            var line = lines.FirstOrDefault(l => l.Origin == root.Id && AlreadyPlayed(edge, l));
+            if (line == null) continue;
             if (!tree.EvaluateTurn(root, edge, line, before, out double gain) || gain != line.Gain)
                 throw new InvalidOperationException("The recorded turn failed legal replay or changed the acting margin.");
             var extra = new TurnLine { Commands = [.. line.Commands, "confirm"] };
@@ -149,8 +249,8 @@ internal sealed partial class CastleAnalysisTree
                 tree.SetClosed(child, next, false);
                 checkedClosures++;
             }
-            other.turnLines[TurnKey(root, edge)] = new TurnLine
-                { Origin = root.Id + 1, Commands = line.Commands, Gain = line.Gain };
+            other.RememberLine(root, edge, new TurnLine
+                { Origin = root.Id + 1, Commands = line.Commands, Gain = line.Gain });
             checkedLines++;
         }
         if (checkedLines == 0 || checkedClosures == 0 || !key.Equals(tree.positionKeys.ReadPublic(tree.simulation.State)))
@@ -214,8 +314,8 @@ internal sealed partial class CastleAnalysisTree
             tree.NextTrial(options, ref budget.ReviewCredit, ref budget.ReviewChallenger, out bool review);
             if (review) { reviews++; continue; }
             var slot = budget.Next(options.ReplyReviewPercent);
-            if (slot.VerifyLine >= 0) checks++;
-            if (slot.LowerRank) probes++;
+            if (slot.Discover >= 0) checks++;
+            if (slot.Validate) probes++;
         }
         if ((reviews, checks, probes) != (15, 15, 10))
             throw new InvalidOperationException("Automatic search failed to separate its review and exploration budgets.");

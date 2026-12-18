@@ -38,7 +38,7 @@ namespace WhiteCastle
         }
 
         Node FollowOpeningPlacement(Node node, int seat, TreeOptions options, List<Step> trail,
-            CancellationToken cancellation, long deadline, int remaining)
+            CancellationToken cancellation, long deadline, int remaining, bool suggestTurn)
         {
             while (remaining > 0 && node.Kind == "decision" && node.Seat == seat &&
                 (simulation.State.phase == Phase.Draft || AtFirstPlacement()))
@@ -46,8 +46,8 @@ namespace WhiteCastle
                 CheckSampleBudget(cancellation, deadline);
                 Prepare(node);
                 RefinePlacementOrder(node, cancellation, deadline);
-                var edge = Select(node, options);
-                trail.Add(new Step(node, edge));
+                var edge = Select(node, options, false, suggestTurn, out var line);
+                trail.Add(new Step(node, edge, hint: line));
                 remaining--;
                 var parent = node;
                 node = Follow(node, edge);
@@ -55,7 +55,7 @@ namespace WhiteCastle
                 {
                     if (UsesHierarchy(parent, options))
                         return SampleSettlement(parent, Phase.Playing, node, options, trail, cancellation, deadline,
-                            compareTurn: true, remaining: remaining);
+                            compareTurn: true, remaining: remaining, line: line);
                     break;
                 }
             }

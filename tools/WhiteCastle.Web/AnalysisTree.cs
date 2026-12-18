@@ -26,7 +26,7 @@ namespace WhiteCastle.Web
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
         int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position, string[] PlacementFilter,
-        bool PathFiltered, bool CanFilterPlacements, TreeColumnView[] Ancestors);
+        bool PathFiltered, bool CanFilterPlacements, TreeColumnView[] Ancestors, long BorrowedTurns, long VerifiedTurns);
 }
 
 namespace WhiteCastle
@@ -125,6 +125,7 @@ namespace WhiteCastle
                 throw new InvalidOperationException("请选择当前节点已开启的主行动，每个动作只能选一次。");
             var filter = placements.Length == 0 ? null : placements.Select(edge => edge.Placement.Value).ToHashSet();
             var scope = (node.Hand, node.Seat);
+            ResetSurveys();
             if (filter == null) placementFilters.Remove(scope);
             else placementFilters[scope] = filter;
 
@@ -201,7 +202,7 @@ namespace WhiteCastle
                     revision.Value, BridgeBeforePlacement(trail, rootBridgeBeforePlacement)) : null,
                 node.PlacementFilter == null ? null : node.Edges.Where(node.MatchesFilter).Select(edge => edge.Id).ToArray(),
                 trail.Any(step => !step.Edge.Closed && !step.Node.Allows(step.Edge)), node.Placement,
-                revision.HasValue ? DescribeAncestors(path, trail) : null);
+                revision.HasValue ? DescribeAncestors(path, trail) : null, borrowedTurns, verifiedTurns);
         }
 
         static IEnumerable<Edge> VisibleEdges(Node node) => node.Edges.Where(edge =>

@@ -6,16 +6,20 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleAnalysisTree
     {
-        // A turn is a hint for opening a new branch. No search statistics travel
-        // with it. Endpoints distinguish the two sides even for equal die faces.
+        // Shared evidence only orders proposals. It never enters Stats or ReplyEstimate.
+        // Match bridge endpoints even when equal dice have different rule IDs.
         sealed class TurnLine
         {
             public int Origin;
             public string[] Commands;
-            public double Gain;
+            public double Gain, Bonus;
+            public long Played, Won;
+            public double Priority => Gain + Bonus + 2 * (Won - .5 * Played) / (Played + 16);
         }
 
-        readonly Dictionary<(int Hand, int Seat, int Endpoint, int Value, int Space), TurnLine> turnLines = new();
+        const int TurnsPerPlacement = 4;
+        long borrowedTurns, verifiedTurns;
+        readonly Dictionary<(int Hand, int Seat, int Endpoint, int Value, int Space), List<TurnLine>> turnLines = new();
         readonly Dictionary<CastlePosition, double> turnMargins = new();
 
         static (int, int, int, int, int) TurnKey(Node start, Edge edge)
@@ -57,6 +61,12 @@ namespace WhiteCastle
                 var main = trail[first].Edge;
                 if (!main.Placement.HasValue || start.Hand > 16 || end.Depth - start.Depth > PlacementProbeActions)
                     continue;
+                // The hint was already scored and stored on the scratch board.
+                if (trail[first].Hint is { } hint && MatchesTurn(trail, first, hint))
+                {
+                    last = first;
+                    continue;
+                }
 
                 CheckSampleBudget(cancellation, deadline);
                 PreparePlacementProbe();
@@ -82,9 +92,7 @@ namespace WhiteCastle
                 }
                 if (!TurnEnded(start)) continue;
                 double gain = ActingMargin(placementProbe, start.Seat) - before;
-                var key = TurnKey(start, main);
-                if (!turnLines.TryGetValue(key, out var previous) || gain > previous.Gain)
-                    turnLines[key] = new TurnLine { Origin = start.Id, Commands = commands.ToArray(), Gain = gain };
+                RememberLine(start, main, new TurnLine { Origin = start.Id, Commands = commands.ToArray(), Gain = gain });
                 last = first;
 
                 bool Apply(CastleMove move)
@@ -97,48 +105,137 @@ namespace WhiteCastle
             }
         }
 
-        // Only consider unopened legal candidates. The foreign score nominates
-        // up to two lines; their ranking is recomputed from this board.
-        Edge TryTurnLine(Node node, List<Edge> candidates, out TurnLine selected)
+        void RememberLine(Node node, Edge edge, TurnLine line)
+        {
+            var key = TurnKey(node, edge);
+            if (!turnLines.TryGetValue(key, out var pool))
+                turnLines.Add(key, pool = new List<TurnLine>(TurnsPerPlacement));
+            int weakest = 0;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var old = pool[i];
+                if (old.Commands.AsSpan(1).SequenceEqual(line.Commands.AsSpan(1)))
+                {
+                    old.Gain = Math.Max(old.Gain, line.Gain);
+                    old.Bonus = Math.Max(old.Bonus, line.Bonus);
+                    return;
+                }
+                if (old.Priority < pool[weakest].Priority) weakest = i;
+            }
+            if (pool.Count < TurnsPerPlacement) pool.Add(line);
+            else if (line.Priority > pool[weakest].Priority) pool[weakest] = line;
+        }
+
+        // A highly ranked line may be unaffordable here. Keep a few backups
+        // so two invalid lines cannot repeatedly block the rest of the pool.
+        readonly (Edge Edge, TurnLine Line)[] turnShortlist = new (Edge, TurnLine)[8];
+
+        Edge TryTurnLine(Node node, List<Edge> candidates, out TurnLine selected, bool validate = false)
         {
             selected = null;
             if (turnLines.Count == 0) return null;
-            Edge first = null, second = null;
-            TurnLine leader = null, other = null;
+            int count = 0;
             foreach (var edge in candidates)
             {
-                if (edge.Visits != 0 || !edge.Placement.HasValue || !node.Allows(edge) ||
-                    !turnLines.TryGetValue(TurnKey(node, edge), out var line) || line.Origin == node.Id) continue;
-                if (leader == null || line.Gain > leader.Gain)
+                if ((!validate && edge.Visits != 0) || !edge.Placement.HasValue || !node.Allows(edge) ||
+                    !turnLines.TryGetValue(TurnKey(node, edge), out var pool)) continue;
+                foreach (var line in pool)
                 {
-                    second = first;
-                    other = leader;
-                    first = edge;
-                    leader = line;
-                }
-                else if (other == null || line.Gain > other.Gain)
-                {
-                    second = edge;
-                    other = line;
+                    if (line.Origin == node.Id || validate && AlreadyPlayed(edge, line)) continue;
+                    int at = count;
+                    while (at > 0 && turnShortlist[at - 1].Line.Priority < line.Priority) at--;
+                    if (at == turnShortlist.Length) continue;
+                    count = Math.Min(turnShortlist.Length, count + 1);
+                    for (int i = count - 1; i > at; i--) turnShortlist[i] = turnShortlist[i - 1];
+                    turnShortlist[at] = (edge, line);
                 }
             }
-            if (first == null) return null;
-
+            if (count == 0) return null;
             double before = ActingMargin(simulation, node.Seat);
             double best = 0;
             Edge result = null;
-            if (EvaluateTurn(node, first, leader, before, out double gain) && gain > best)
+            for (int i = 0, legal = 0; i < count && legal < 2; i++)
             {
+                var (edge, line) = turnShortlist[i];
+                if (!EvaluateTurn(node, edge, line, before, out double gain)) continue;
+                legal++;
+                if (gain <= best) continue;
                 best = gain;
-                result = first;
-                selected = leader;
-            }
-            if (second != null && EvaluateTurn(node, second, other, before, out gain) && gain > best)
-            {
-                result = second;
-                selected = other;
+                result = edge;
+                selected = line;
             }
             return result;
+        }
+
+        static bool AlreadyPlayed(Edge edge, TurnLine line, int minimum = 1)
+        {
+            // A visited prefix is insufficient. Every command, including folded
+            // rewards, must have been reached through the same settlement.
+            int index = 1;
+            while (edge != null && edge.Visits >= minimum)
+            {
+                if (edge.ForcedMoves != null)
+                    foreach (var move in edge.ForcedMoves)
+                    {
+                        if (index == line.Commands.Length) return true;
+                        if (move.Id != line.Commands[index++]) return false;
+                    }
+                if (index == line.Commands.Length) return true;
+                string id = line.Commands[index++];
+                edge = edge.Target.Edges.Find(e => e.Id == id);
+            }
+            return false;
+        }
+
+        // Credit only complete, committed trails. A prefix, a cancelled rollout,
+        // or a probe on the scratch board cannot supply a win or a local visit.
+        void RecordTurnResults(Sample sample)
+        {
+            var trail = sample.Trail;
+            for (int i = 0; i < trail.Count; i++)
+            {
+                var step = trail[i];
+                if (!step.Edge.Placement.HasValue || step.Node.Hand > 16) continue;
+                bool won = (sample.Result.Wins == 1) == (step.Node.Seat == ownSeat);
+                if (step.Hint != null && step.Hint.Origin != step.Node.Id && MatchesTurn(trail, i, step.Hint))
+                    borrowedTurns++;
+                if (turnLines.TryGetValue(TurnKey(step.Node, step.Edge), out var pool))
+                    foreach (var line in pool)
+                        if (MatchesTurn(trail, i, line))
+                        {
+                            line.Played++;
+                            if (won) line.Won++;
+                            break;
+                        }
+                if (turnTrials.TryGetValue(step.Node, out var trials))
+                    foreach (var trial in trials)
+                        if (trial.Edge == step.Edge && MatchesTurn(trail, i, trial.Line))
+                        {
+                            trial.Played++;
+                            if (trial.Played == InitialTurnSamples) verifiedTurns++;
+                            if (won) trial.Won++;
+                            break;
+                        }
+            }
+        }
+
+        static bool MatchesTurn(List<Step> trail, int start, TurnLine line)
+        {
+            int index = 0;
+            for (int i = start; i < trail.Count; i++)
+            {
+                var edge = trail[i].Edge;
+                if (index != 0 && edge.Id != line.Commands[index]) return false;
+                index++;
+                if (edge.ForcedMoves != null)
+                    foreach (var move in edge.ForcedMoves)
+                    {
+                        if (index == line.Commands.Length) return true;
+                        if (move.Id != line.Commands[index++]) return false;
+                    }
+                if (index == line.Commands.Length) return true;
+            }
+            return false;
         }
 
         bool EvaluateTurn(Node node, Edge placement, TurnLine line, double before, out double gain)
@@ -151,10 +248,7 @@ namespace WhiteCastle
             for (int i = 1; i < line.Commands.Length; i++)
             {
                 if (TurnEnded(node)) return false;
-                int depth = node.Depth + i;
-                if (closedBranchesByDepth.ContainsKey(depth) &&
-                    positions.TryGetValue((depth, positionKeys.ReadPublic(placementProbe.State)), out var existing) &&
-                    existing.Prepared && !existing.Edges.Exists(e => e.Id == line.Commands[i] && existing.Allows(e))) return false;
+                if (!AllowedSettlement(node.Depth + i, line.Commands[i])) return false;
                 placementProbe.FillAnalysisChoices(placementChoices, prioritizeParallelIncome);
                 var choice = placementChoices.Find(c => c.id == line.Commands[i]);
                 if (choice == null) return false;

@@ -35,7 +35,7 @@ namespace WhiteCastle
         // Destination prices for rooms and outside spaces use this player's
         // inventory and the board rewards. Die faces, occupancy and affordability
         // are checked separately by PublicSupply for each proposed placement.
-        internal CastlePosition ReadSupply(State state, int seat)
+        internal CastlePosition ReadSupply(State state, int seat, bool includePlacements = false)
         {
             fields.Clear();
             fields.Add(state.round);
@@ -62,6 +62,21 @@ namespace WhiteCastle
             Add(player.warriors);
             fields.Add(player.actionCard);
             AddEffects(player.lantern);
+            // Turn proposals can ignore the other player's inventory, but not
+            // the actual dice, their endpoints, or the costs on occupied spaces.
+            if (includePlacements)
+            {
+                fields.Add(state.rightBridgeMask);
+                AddDice(state.bridge);
+                Add(state.favorOwners);
+                foreach (var space in state.spaces)
+                {
+                    fields.Add(space.id);
+                    fields.Add(space.owner);
+                    fields.Add(space.value);
+                    AddDice(space.dice);
+                }
+            }
             return new CastlePosition(fields);
         }
 

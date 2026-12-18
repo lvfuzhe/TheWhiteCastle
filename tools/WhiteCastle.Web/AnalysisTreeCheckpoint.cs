@@ -212,6 +212,42 @@ internal sealed partial class CastleAnalysisTree
                     filter.Add(placement);
                 }
         }
+        // Use the existing restoration board while it is available. The archive
+        // has edge visits, not joint turn outcomes, so rebuild proposals only.
+        if (node.Placement && node.Samples >= InitialTurnSamples && edges.Length > 0 && UsesSettlementOrder(node))
+        {
+            simulation.State.CopyFrom(buffers[depth]);
+            RestoreTurnHints(node);
+        }
         return node;
+    }
+
+    void RestoreTurnHints(Node node)
+    {
+        foreach (var placement in node.Edges)
+        {
+            if (!placement.Placement.HasValue || placement.Closed || placement.Visits < InitialTurnSamples) continue;
+            var commands = new List<string>();
+            var edge = placement;
+            while (edge != null && commands.Count < PlacementProbeActions)
+            {
+                commands.Add(edge.Id);
+                if (edge.ForcedMoves != null)
+                    foreach (var move in edge.ForcedMoves) commands.Add(move.Id);
+                var next = edge.Target;
+                if (next.Kind != "decision" || next.Hand != node.Hand || next.Seat != node.Seat || next.Placement)
+                {
+                    if (commands.Count > PlacementProbeActions) break;
+                    var line = new TurnLine { Origin = node.Id, Commands = commands.ToArray() };
+                    if (EvaluateTurn(node, placement, line, ActingMargin(simulation, node.Seat), out line.Gain))
+                        RememberLine(node, placement, line);
+                    break;
+                }
+                edge = null;
+                foreach (var choice in next.Edges)
+                    if (choice.Visits > 0 && next.Allows(choice) && (edge == null || choice.Visits > edge.Visits))
+                        edge = choice;
+            }
+        }
     }
 }

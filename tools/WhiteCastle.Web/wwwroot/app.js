@@ -486,6 +486,7 @@ function showTree(next) {
     ? [...actionRows].filter(([, row]) => row.selected?.checked).map(([id]) => id)
     : next.placementFilter ?? [];
   currentTree = next;
+  showTurnReuse();
   if (next.position && (!samePath || position?.revision !== next.position.revision)) showPosition(next.position, false);
   if (next.ancestors) renderTreeColumns(treeColumns, currentColumn, next.ancestors, next, navigateTree, formatter.format);
   const heading = byId('current-tree-heading');
@@ -734,6 +735,7 @@ function setStatus(state) {
 
 function resetAnalysis() {
   currentTree = undefined;
+  showTurnReuse();
   rootSamples = 0;
   setWorkspacePanelAvailable('roll-editor', false);
   for (const column of treeColumns.querySelectorAll('.ancestor-tree-column')) column.remove();
@@ -1094,6 +1096,13 @@ function subactionSetting(id) {
   return input.disabled && (!Number.isFinite(value) || !input.validity.valid) ? Number(input.defaultValue) : value;
 }
 
+function showTurnReuse() {
+  const label = byId('turn-reuse');
+  label.hidden = byId('search-budget').hidden || currentTree?.borrowedTurns == null;
+  if (!label.hidden) label.textContent = '本次建树或载入后 · 跨分支完整执行 ' + formatter.format(currentTree.borrowedTurns) +
+    ' 次 · 本地达到 4 次采样的动作包 ' + formatter.format(currentTree.verifiedTurns) + ' 个';
+}
+
 function updateSearchBudget(held) {
   const hierarchy = byId('hierarchical-search');
   const eligible = ownStrategy.value === 'win-rate' && opponentStrategy.value === 'win-rate';
@@ -1105,11 +1114,12 @@ function updateSearchBudget(held) {
   const review = byId('reply-review-percent');
   const label = byId('search-budget');
   label.hidden = !active || !review.validity.valid;
+  showTurnReuse();
   if (label.hidden) return;
   const remaining = 100 - review.valueAsNumber;
   const extra = Math.min(25, remaining);
   label.textContent = '自动搜索预算 · 常规 ' + (remaining - extra) + '% · 应手复查 ' + review.valueAsNumber +
-    '% · 路线验证 ' + (extra * 3 / 5) + '% · 低排名探索 ' + (extra * 2 / 5) + '%';
+    '% · 开局与动作包探索 ' + (extra * 3 / 5) + '% · 动作包验证 ' + (extra * 2 / 5) + '%';
 }
 
 function replyOptions() {
