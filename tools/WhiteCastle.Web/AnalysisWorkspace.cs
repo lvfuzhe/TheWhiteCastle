@@ -9,7 +9,7 @@ sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Sam
 sealed record TerminalResult(string Id, long Samples, double? Own, double? Opponent, double? Margin,
     double? WinRate, double? MarginDeviation, double? MarginConfidence = null);
 sealed record AnalysisFrame(string Status = "running", long Iterations = 0, string Error = null, TreeView Tree = null,
-    long Completed = 0, long? Target = null);
+    long Completed = 0, long? Target = null, long? MemoryLimitMiB = null);
 
 sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configurations, SearchArchives archives)
 {
@@ -343,7 +343,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
     };
 
     ChannelReader<AnalysisFrame> StartJob(Guid id, CancellationToken disconnected,
-        Action<Action<AnalysisFrame>, CancellationToken> run)
+        Func<Action<AnalysisFrame>, CancellationToken, AnalysisFrame> run)
     {
         var frames = Channel.CreateBounded<AnalysisFrame>(new BoundedChannelOptions(1)
         {
@@ -358,18 +358,17 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
         return frames.Reader;
     }
 
-    void RunJob(Action<Action<AnalysisFrame>, CancellationToken> run, ChannelWriter<AnalysisFrame> writer,
+    void RunJob(Func<Action<AnalysisFrame>, CancellationToken, AnalysisFrame> run, ChannelWriter<AnalysisFrame> writer,
         CancellationTokenSource cancellation)
     {
         var latest = new AnalysisFrame();
         try
         {
-            run(frame =>
+            latest = run(frame =>
             {
                 latest = frame;
                 writer.TryWrite(latest);
             }, cancellation.Token);
-            latest = latest with { Status = cancellation.IsCancellationRequested ? "stopped" : "complete" };
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

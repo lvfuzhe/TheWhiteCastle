@@ -19,7 +19,7 @@ const formatter = new Intl.NumberFormat('zh-CN');
 const configurationTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 
 let catalog, position, editPosition, edits;
-let tab = 'board', dirty = false, busy = false, searchId, connected = false, stopping = false;
+let tab = 'board', dirty = false, busy = false, activeSearch;
 let actionRows = new Map();
 let configurations = [];
 let searchArchives = [];
@@ -311,7 +311,7 @@ function markDirty() {
 }
 
 function updateControls() {
-  const held = busy || Boolean(searchId);
+  const held = busy || Boolean(activeSearch);
   fields.disabled = held || !position?.editable;
   byId('apply').disabled = held || !position?.editable || !dirty;
   byId('discard-edits').hidden = !dirty;
@@ -338,7 +338,7 @@ function updateControls() {
   const canSearch = currentTree ? currentTree.kind !== 'terminal' && pathEnabled : Boolean(position?.actions.length);
   byId('start').disabled = locked || !canSearch;
   byId('start').textContent = depth ? '集中搜索当前节点' : (rootSamples ? '继续根节点搜索' : '开始搜索');
-  byId('stop').disabled = !connected || stopping;
+  byId('stop').disabled = !activeSearch || activeSearch.stopping || activeSearch.finished;
   ownStrategy.disabled = opponentStrategy.disabled = locked;
   byId('tree-root').disabled = locked || !depth;
   byId('tree-up').hidden = !depth;
@@ -693,7 +693,8 @@ function branchError(message = '') {
 }
 
 async function requestTree(path = [], fold = false) {
-  return (await request('/api/tree', analysisPayload({ path, fold, options: replyOptions() }))).json();
+  const payload = analysisPayload({ path, fold, options: replyOptions() });
+  return (await request('/api/tree', payload, AbortSignal.timeout(10000))).json();
 }
 
 function navigateTree(path, fold = false) {
@@ -729,6 +730,7 @@ function setStatus(state) {
   status.dataset.state = state;
   status.textContent = {
     idle: '待开始', running: analysisMode === 'compare' ? '采样中' : '搜索中',
+    waiting: '等待搜索进度…', 'memory-limit': '内存保护 · 已停止',
     stopping: '正在停止', stopped: '已停止', complete: '已完成', error: '分析中断'
   }[state];
 }
@@ -761,9 +763,9 @@ function notice(message = '', tone = 'error') {
   node.hidden = !message;
 }
 
-async function request(path, payload) {
-  const response = await fetch(path, payload === undefined ? {} : {
-    method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' }
+async function request(path, payload, signal) {
+  const response = await fetch(path, payload === undefined ? { signal } : {
+    signal, method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' }
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
@@ -794,7 +796,7 @@ async function showNewPosition(next) {
 }
 
 async function runWorkspaceRequest(action, showError = error => notice(error.message)) {
-  if (busy || searchId) return;
+  if (busy || activeSearch) return;
   busy = true;
   notice();
   updateControls();
@@ -1144,63 +1146,77 @@ function validateSearchOptions() {
 }
 
 async function runAnalysis(mode, settings) {
-  if (searchId || busy || dirty || !validateSearchOptions()) return;
+  if (activeSearch || busy || dirty || !validateSearchOptions()) return;
   analysisMode = mode;
-  searchId = crypto.randomUUID();
-  const payload = analysisPayload({ id: searchId, ...settings, options: searchOptions() });
+  const job = { id: crypto.randomUUID(), controller: new AbortController(), stopping: false, finished: false };
+  const payload = analysisPayload({ id: job.id, ...settings, options: searchOptions() });
+  activeSearch = job;
   notice();
+  byId('comparison-progress').textContent = comparisonHelp;
   setStatus('running');
   updateControls();
-  let final = false;
+  let progressTimer;
+  function waitForProgress() {
+    clearTimeout(progressTimer);
+    progressTimer = setTimeout(() => {
+      if (!job.stopping && !job.finished) setStatus('waiting');
+    }, 5000);
+  }
   try {
-    const response = await request('/api/' + mode, payload);
-    byId('comparison-progress').textContent = comparisonHelp;
-    connected = true;
-    updateControls();
+    waitForProgress();
+    const response = await request('/api/' + mode, payload, job.controller.signal);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let pending = '';
-    while (true) {
+    while (!job.finished) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) throw new Error('分析连接已断开。');
       pending += value;
       const lines = pending.split('\n');
       pending = lines.pop();
       for (const line of lines) {
         const frame = JSON.parse(line);
-        final = frame.status !== 'running';
+        job.finished = frame.status !== 'running';
         if (frame.tree) showTree(frame.tree);
         if (frame.target != null) byId('comparison-progress').textContent = '本次追加 ' + formatter.format(frame.completed)
           + ' / ' + formatter.format(frame.target) + ' 个终局样本';
-        setStatus(stopping && !final ? 'stopping' : frame.status);
+        setStatus(job.stopping && !job.finished ? 'stopping' : frame.status);
         if (frame.error) notice(frame.error);
+        if (frame.status === 'memory-limit') {
+          notice('分析服务已达到 ' + formatter.format(frame.memoryLimitMiB) +
+            ' MiB 内存保护阈值，已停止采样并保留结果。可先保存搜索，再将要分析的节点存为局面并载入，开始新搜索。', 'pending');
+        }
+        if (job.finished) {
+          if (!frame.error && currentTree?.path.length) {
+            showTree(await requestTree(currentTree.path));
+          }
+          break;
+        }
+        waitForProgress();
       }
     }
-    if (!final) throw new Error('分析连接已断开。');
-    if (currentTree?.path.length) showTree(await requestTree(currentTree.path));
   } catch (error) {
     setStatus('error');
-    notice(error.message);
+    notice(job.controller.signal.aborted ? '未收到停止确认，已断开分析连接。页面保留最后收到的结果。' : error.message);
   } finally {
-    searchId = undefined;
-    connected = false;
-    stopping = false;
+    clearTimeout(progressTimer);
+    clearTimeout(job.stopTimer);
+    job.controller.abort();
+    activeSearch = undefined;
     updateControls();
   }
 }
 byId('stop').addEventListener('click', async () => {
-  const id = searchId;
-  stopping = true;
+  const job = activeSearch;
+  if (!job || job.stopping || job.finished) return;
+  job.stopping = true;
   setStatus('stopping');
   updateControls();
+  // Disconnecting the stream also cancels the server job if the stop request stalls.
+  job.stopTimer = setTimeout(() => job.controller.abort(), 5000);
   try {
-    await request('/api/search/stop', { id, revision: position.revision });
-  } catch (error) {
-    if (searchId === id) {
-      stopping = false;
-      setStatus('running');
-      notice(error.message);
-      updateControls();
-    }
+    await request('/api/search/stop', { id: job.id, revision: position.revision }, job.controller.signal);
+  } catch {
+    job.controller.abort();
   }
 });
 
