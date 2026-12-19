@@ -1691,8 +1691,8 @@ namespace WhiteCastle
 
                     point = Down(card);
                     Move(point, Vector2.right * (limit + 1f));
-                    if (!point.dragging || point.eligibleForClick || rect.anchoredPosition.x <= 0f)
-                        throw new Exception($"Crossing the hold limit at {limit + 1f} px did not start a board drag.");
+                    if (!point.dragging || point.eligibleForClick || rect.anchoredPosition != Vector2.zero)
+                        throw new Exception($"Crossing the hold limit at {limit + 1f} px must cancel the tap without moving the board.");
                     Move(point, Vector2.left * (limit + 1f));
                     Wait(0.55f);
                     Up(point);
@@ -1745,7 +1745,9 @@ namespace WhiteCastle
         static void ValidateTouchContacts(MultiTouchManager manager)
         {
             var module = UnityEngine.EventSystems.EventSystem.current.GetComponent<UnityEngine.EventSystems.StandaloneInputModule>();
-            if (manager == null || module.inputOverride != manager || !Input.multiTouchEnabled || Input.simulateMouseWithTouches)
+            // Hosts without a touchscreen still exercise the real input module with synthetic samples.
+            if (!Input.touchSupported) Debug.Log("No touchscreen detected. Testing simulated contacts only.");
+            if (manager == null || module.inputOverride != manager || (Input.touchSupported && !Input.multiTouchEnabled) || Input.simulateMouseWithTouches)
                 throw new InvalidOperationException("The UI must receive ten direct touch contacts without mouse emulation.");
             var collect = typeof(MultiTouchManager).GetMethod("CollectFrame",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
@@ -1915,15 +1917,33 @@ namespace WhiteCastle
             if(seat.localScale.x>=sizes[1].x*.25f || !seatGesture.IsPlacementValid())
                 throw new Exception("Smoke: screen edge did not stop enlargement");
             var center=RectTransformUtility.WorldToScreenPoint(UiEventCamera,seat.position);
-            var single=TestFinger(102,center);
-            seatGesture.OnPointerDown(single);seatGesture.OnBeginDrag(single);
-            single.position=center+new Vector2(20000,20000);seatGesture.OnDrag(single);seatGesture.OnEndDrag(single);
+            yield return PanBoard(seatGesture, center, new Vector2(20000,20000));
             if(!seatGesture.IsPlacementValid()) throw new Exception("Smoke: drag escaped bounds after pinching");
             ResetTableLayout();
             if(JsonUtility.ToJson(Game.State)!=state || Recording.frames.Count!=frames)
                 throw new Exception("Smoke: board transformations changed gameplay or history");
             Debug.Log("WHITE_CASTLE_BOARD_GESTURES_OK: independent pinch, rotation, bounds, collision and settings reset");
         }
+        IEnumerator PanBoard(TabletopBoardGesture gesture, Vector2 start, Vector2 delta, TabletopBoardGesture relay = null)
+        {
+            var target = relay == null ? gesture : relay;
+            var a = TestFinger(102, start - Vector2.right * 24);
+            var b = TestFinger(103, start + Vector2.right * 24);
+            target.OnPointerDown(a);
+            gesture.OnPointerDown(b);
+            target.OnBeginDrag(a);
+            gesture.OnBeginDrag(b);
+            a.position += delta;
+            b.position += delta;
+            gesture.OnDrag(b);
+            target.OnDrag(a);
+            yield return new WaitForEndOfFrame();
+            target.OnPointerUp(a);
+            gesture.OnPointerUp(b);
+            if (a.eligibleForClick || b.eligibleForClick)
+                throw new Exception("Smoke: two-finger pan leaked a click");
+        }
+
         IEnumerator SmokeBoardContact()
         {
             var area = Rect(table, "ContactTest", Vector2.zero, table.rect.size);
@@ -1933,17 +1953,29 @@ namespace WhiteCastle
             gesture.Configure();
             gesture.SetBlockers(new[] { obstacle });
 
-            void Drag(Vector2 delta)
+            IEnumerator Drag(Vector2 delta)
             {
-                var pointer = TestFinger(102, RectTransformUtility.WorldToScreenPoint(UiEventCamera, moving.position));
-                gesture.OnPointerDown(pointer);
-                gesture.OnBeginDrag(pointer);
-                pointer.position = RectTransformUtility.WorldToScreenPoint(UiEventCamera, moving.position + area.TransformVector(delta));
-                gesture.OnDrag(pointer);
-                gesture.OnEndDrag(pointer);
+                var start = RectTransformUtility.WorldToScreenPoint(UiEventCamera, moving.position);
+                var end = RectTransformUtility.WorldToScreenPoint(UiEventCamera, moving.position + area.TransformVector(delta));
+                return PanBoard(gesture, start, end - start);
             }
 
-            Drag(new Vector2(-24, 0));
+            var solo = TestFinger(102, RectTransformUtility.WorldToScreenPoint(UiEventCamera, moving.position));
+            gesture.OnPointerDown(solo);
+            var duplicate = TestFinger(solo.pointerId, solo.position + Vector2.right * 60);
+            gesture.OnPointerDown(duplicate);
+            if (!solo.eligibleForClick || duplicate.eligibleForClick)
+                throw new Exception("Smoke: a repeated touch ID must not start a pair");
+            gesture.OnPointerUp(duplicate);
+            gesture.OnBeginDrag(solo);
+            solo.position += Vector2.left * 80;
+            gesture.OnDrag(solo);
+            yield return new WaitForEndOfFrame();
+            gesture.OnPointerUp(solo);
+            if (moving.anchoredPosition != Vector2.zero || solo.eligibleForClick)
+                throw new Exception("Smoke: a single swipe moved the board or retained its click");
+
+            yield return Drag(new Vector2(-24, 0));
             if (Vector2.Distance(moving.anchoredPosition, new Vector2(-24, 0)) > .05f || !gesture.IsPlacementValid())
                 throw new Exception("Smoke: a board inside the clearance margin must drag away at its current size");
 
@@ -1952,7 +1984,7 @@ namespace WhiteCastle
             Vector2 normal = obstacle.right;
             Vector2 tangent = obstacle.up;
             obstacle.anchoredPosition = normal * 206.1f;
-            Drag(normal * 80 + tangent * 40);
+            yield return Drag(normal * 80 + tangent * 40);
             if (Mathf.Abs(Vector2.Dot(moving.anchoredPosition, tangent) - 40) > .05f || !gesture.IsPlacementValid())
                 throw new Exception("Smoke: a diagonal drag must slide along the neighboring board");
 
@@ -1969,7 +2001,7 @@ namespace WhiteCastle
             yield return Pinch(gesture, 1.5f, 0f);
             if (moving.localScale.x > 1.005f || !gesture.IsPlacementValid())
                 throw new Exception("Smoke: growth must stop at the neighboring board");
-            Drag(new Vector2(-30, 0));
+            yield return Drag(new Vector2(-30, 0));
             yield return Pinch(gesture, 1.2f, 0f);
             if (moving.localScale.x < 1.19f || !gesture.IsPlacementValid())
                 throw new Exception("Smoke: dragging away must make room to grow again");
@@ -1983,12 +2015,28 @@ namespace WhiteCastle
             second.position = RectTransformUtility.WorldToScreenPoint(UiEventCamera, center + area.TransformVector(new Vector3(40,0)));
             yield return new WaitForEndOfFrame();
             gesture.OnPointerUp(first);
-            if (moving.anchoredPosition != Vector2.zero || Mathf.Abs(moving.localScale.x - .75f) > .001f)
-                throw new Exception("Smoke: lifting one finger changed the last pinch transform");
+            if (Vector2.Distance(moving.anchoredPosition, new Vector2(-20,0)) > .05f || Mathf.Abs(moving.localScale.x - .75f) > .001f)
+                throw new Exception("Smoke: pinch did not follow the midpoint and distance together");
+            var stopped = moving.anchoredPosition;
             second.position = RectTransformUtility.WorldToScreenPoint(UiEventCamera, center + area.TransformVector(new Vector3(16,0)));
-            gesture.OnDrag(second); gesture.OnEndDrag(second);
-            if (Vector2.Distance(moving.anchoredPosition, new Vector2(-24,0)) > .05f || second.eligibleForClick || second.useDragThreshold)
-                throw new Exception("Smoke: the remaining finger did not continue dragging the board without a click");
+            gesture.OnDrag(second);
+            yield return new WaitForEndOfFrame();
+            if (moving.anchoredPosition != stopped || second.eligibleForClick || second.useDragThreshold)
+                throw new Exception("Smoke: remaining contact moved the board or regained a click");
+            var replacement = TestFinger(105, second.position - Vector2.right * 48);
+            gesture.OnPointerDown(replacement);
+            yield return new WaitForEndOfFrame();
+            if (moving.anchoredPosition != stopped || Mathf.Abs(moving.localScale.x - .75f) > .001f)
+                throw new Exception("Smoke: replacing a finger caused a jump");
+            var shift = RectTransformUtility.WorldToScreenPoint(UiEventCamera, center + area.TransformVector(new Vector3(-24,0)))
+                - RectTransformUtility.WorldToScreenPoint(UiEventCamera, center);
+            second.position += shift;
+            replacement.position += shift;
+            yield return new WaitForEndOfFrame();
+            gesture.OnPointerUp(second);
+            gesture.OnPointerUp(replacement);
+            if (Vector2.Distance(moving.anchoredPosition, stopped + new Vector2(-24,0)) > .05f || replacement.eligibleForClick)
+                throw new Exception("Smoke: a new pair could not pan from its own midpoint");
 
             Destroy(area.gameObject);
             Debug.Log("WHITE_CASTLE_BOARD_CONTACT_OK");

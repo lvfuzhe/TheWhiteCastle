@@ -19,7 +19,7 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
     private Vector2 placementPivot;
     private Rect placementBounds;
     private RectTransform board, parentRect;
-    private Vector2 defaultPosition, lastDragPosition, lastPinchVector;
+    private Vector2 defaultPosition, lastMousePosition, lastMidpoint, lastPinchVector;
     private Quaternion defaultRotation;
     private Vector3 defaultScale;
     private bool inputSuspended;
@@ -69,56 +69,81 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
 
     public void OnInitializePotentialDrag(PointerEventData e) { e.useDragThreshold = Receiver.pointers.Count < 2; }
     public void OnPointerDown(PointerEventData e) { Receiver.BeginPointer(e); }
-    public void OnPointerUp(PointerEventData e) { Receiver.EndPointer(e); }
+    public void OnPointerUp(PointerEventData e)
+    {
+        // A fast swipe can arrive as down + up without a UGUI drag frame.
+        if (e.eligibleForClick && e.pointerPress != null && Receiver.pointers.Contains(e))
+        {
+            var threshold = EventSystem.current.pixelDragThreshold;
+            if (TryGetComponent<TabletopLongPress>(out var hold) && hold.IsAvailable
+                ? !hold.WithinTolerance(e.position)
+                : (e.position - e.pressPosition).sqrMagnitude > threshold * threshold)
+                e.eligibleForClick = false;
+        }
+        Receiver.EndPointer(e);
+    }
     public void OnBeginDrag(PointerEventData e)
     {
-        // Buttons and their drag relay share the same object, so UGUI does not
-        // cancel this click automatically when pointerPress == pointerDrag.
+        // A swipe on a button cancels the tap even when it cannot move the board.
         e.eligibleForClick = false;
     }
-    public void OnDrag(PointerEventData e) { Receiver.Drag(e); }
+    public void OnDrag(PointerEventData e)
+    {
+        if (e.pointerId < 0) Receiver.DragMouse(e);
+    }
     public void OnEndDrag(PointerEventData e) { Receiver.EndPointer(e); }
 
     private void BeginPointer(PointerEventData e)
     {
         if (inputSuspended) { e.eligibleForClick = false; return; }
         if (e.button != PointerEventData.InputButton.Left || pointers.Contains(e)) return;
-        pointers.Add(e);
-        if (pointers.Count == 1)
+        // Never pair a mouse with a touch, or let a third finger replace the active pair.
+        if (pointers.Count != 0 && pointers[0].pointerId < 0 && e.pointerId >= 0) CancelPointers();
+        if (pointers.Count >= 2 || (pointers.Count == 1 &&
+            (e.pointerId < 0 || e.pointerId == pointers[0].pointerId)))
         {
-            lastDragPosition = e.position;
+            e.eligibleForClick = false;
+            e.useDragThreshold = false;
             return;
         }
+        pointers.Add(e);
+        if (e.pointerId < 0) lastMousePosition = e.position;
+        if (pointers.Count != 2) return;
         foreach (var pointer in pointers)
         {
             pointer.eligibleForClick = false;
             pointer.useDragThreshold = false;
         }
-        if (pointers.Count == 2) lastPinchVector = GetPinchVector();
+        ReadPair(out lastMidpoint, out lastPinchVector);
     }
 
-    private void Drag(PointerEventData e)
+    private void DragMouse(PointerEventData e)
     {
         if (inputSuspended || pointers.Count != 1 || pointers[0] != e) return;
-        var previous = lastDragPosition;
-        lastDragPosition = e.position;
-        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, e.position, e.pressEventCamera, out var currentLocal)
-            || !RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, previous, e.pressEventCamera, out var previousLocal))
-            return;
-        MoveBoard(currentLocal - previousLocal);
+        var previous = lastMousePosition;
+        lastMousePosition = e.position;
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, e.position, e.pressEventCamera, out var currentLocal)
+            && RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, previous, e.pressEventCamera, out var previousLocal))
+            MoveBoard(currentLocal - previousLocal);
     }
 
     private void LateUpdate()
     {
-        if (pointers.Count < 2) return;
-        // Sample both positions after the EventSystem has processed the whole touch frame.
+        if (pointers.Count != 2) return;
+        // Sample once after both UGUI events. Equal motion pans without twisting or zooming.
         var previous = lastPinchVector;
-        var current = GetPinchVector();
-        lastPinchVector = current;
-        if (current == previous || current.sqrMagnitude < 64f || previous.sqrMagnitude < 64f) return;
+        var center = lastMidpoint;
+        ReadPair(out lastMidpoint, out lastPinchVector);
+        var current = lastPinchVector;
+        if (current.sqrMagnitude < 64f || previous.sqrMagnitude < 64f) return;
 
+        var delta = lastMidpoint - center;
+        if (current == previous && delta == Vector2.zero) return;
         var requestedScale = Mathf.Max(defaultScale.x * MinimumScale, board.localScale.x * (current.magnitude / previous.magnitude));
-        TransformBoard(Vector2.SignedAngle(previous, current), requestedScale);
+        var angle = Mathf.Atan2(previous.x * current.y - previous.y * current.x, Vector2.Dot(previous, current)) * Mathf.Rad2Deg;
+        if (requestedScale < board.localScale.x) TransformBoard(0f, requestedScale);
+        MoveBoard(delta);
+        TransformBoard(angle, requestedScale);
     }
 
     private void MoveBoard(Vector2 delta)
@@ -297,21 +322,23 @@ public sealed class TabletopBoardGesture : MonoBehaviour, IPointerDownHandler, I
     }
     private void EndPointer(PointerEventData e)
     {
-        int index = pointers.IndexOf(e);
-        if (index < 0) return;
-        pointers.RemoveAt(index);
-        if (pointers.Count == 1) lastDragPosition = pointers[0].position;
-        else if (index < 2 && pointers.Count >= 2) lastPinchVector = GetPinchVector();
+        // The remaining contact stays consumed. A new down samples both positions afresh.
+        pointers.Remove(e);
     }
 
-    private Vector2 GetPinchVector()
+    private void ReadPair(out Vector2 midpoint, out Vector2 vector)
     {
         var first = pointers[0];
         var second = pointers[1];
-        return RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, first.position, first.pressEventCamera, out var a)
-            && RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, second.position, second.pressEventCamera, out var b)
-            ? b - a : Vector2.zero;
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, first.position, first.pressEventCamera, out var a)
+            && RectTransformUtility.ScreenPointToLocalPointInRectangle(parentRect, second.position, second.pressEventCamera, out var b))
+        {
+            midpoint = (a + b) * .5f;
+            vector = b - a;
+        }
+        else midpoint = vector = Vector2.zero;
     }
+
     public bool IsPlacementValid()
     {
         if (board == null || !board.gameObject.activeInHierarchy) return true;
