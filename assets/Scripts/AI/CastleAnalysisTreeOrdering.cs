@@ -28,7 +28,8 @@ namespace WhiteCastle
             for (int decisions = 0; decisions < Math.Min(line == null ? 8 : PlacementProbeActions, remaining); decisions++)
             {
                 CheckSampleBudget(cancellation, deadline);
-                node = FollowForced(node, trail, cancellation);
+                node = FollowForced(node, trail, cancellation,
+                    forRollout: node.Hand != start.Hand || node.Seat != start.Seat);
                 if (node.Kind != "decision" || node.Hand != start.Hand || node.Seat != start.Seat ||
                     simulation.State.phase != phase || !(compareTurn || node.ResourceOrGarden)) break;
 

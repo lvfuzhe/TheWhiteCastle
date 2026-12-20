@@ -22,6 +22,7 @@ static class Checks
     public static void Run()
     {
         CheckCore();
+        CheckPositionKeys();
         CheckPublicDuelSearch();
         CheckHeuristicModes();
         CheckHybridReward();
@@ -1819,6 +1820,17 @@ static class Checks
             rules.Choices().Any(choice => choice.id == "confirm") && rules.Choices().Any(choice => choice.id == coin.Id),
             "Making room did not settle the seals automatically or preserve exchanges before confirmation.");
         Console.WriteLine("PASS action mask and trades: equal dice, lone endpoint, consecutive exchanges, deployment and seal overflow.");
+    }
+
+    static void CheckPositionKeys()
+    {
+        var buffer = new byte[64];
+        var first = new CastlePosition([-1, int.MinValue, 126, 127, 16383], buffer);
+        var second = new CastlePosition([int.MaxValue, 0, 126, 127, 16383], buffer);
+        Require(first.GetHashCode() == second.GetHashCode() && !first.Equals(second),
+            "Distinct compressed positions with the same hash must remain separate.");
+        Require(first.Equals(new CastlePosition([-1, int.MinValue, 126, 127, 16383], buffer)),
+            "Reusing the position buffer changed an existing key.");
     }
 
     static void CheckExchangeDeferral()

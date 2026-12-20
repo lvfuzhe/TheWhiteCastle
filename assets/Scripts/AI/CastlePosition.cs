@@ -6,14 +6,26 @@ namespace WhiteCastle
     // An exact key for rules and evaluation, independent of presentation labels.
     internal sealed class CastlePosition : IEquatable<CastlePosition>
     {
-        readonly int[] fields;
+        readonly byte[] fields;
         readonly int hash;
 
-        internal CastlePosition(List<int> fields)
+        internal CastlePosition(List<int> fields, byte[] buffer)
         {
-            this.fields = fields.ToArray();
-            int value = 17;
-            foreach (int field in this.fields) value = unchecked(value * 31 + field);
+            // Most board fields are -1 or small nonnegative integers. Bias by
+            // one and use a self-delimiting encoding, retaining all 32 bits.
+            int value = 17, length = 0;
+            foreach (int field in fields)
+            {
+                value = unchecked(value * 31 + field);
+                uint part = unchecked((uint)field + 1);
+                while (part >= 128)
+                {
+                    buffer[length++] = (byte)((part & 127) | 128);
+                    part >>= 7;
+                }
+                buffer[length++] = (byte)part;
+            }
+            this.fields = buffer.AsSpan(0, length).ToArray();
             hash = value;
         }
 
@@ -26,7 +38,14 @@ namespace WhiteCastle
     internal sealed class CastlePositionKeys
     {
         readonly List<int> fields = new List<int>(320);
+        byte[] buffer = Array.Empty<byte>();
         readonly Dictionary<string, int> effectKinds = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        CastlePosition Snapshot()
+        {
+            if (buffer.Length < 5 * fields.Count) buffer = new byte[5 * fields.Capacity];
+            return new CastlePosition(fields, buffer);
+        }
 
         internal CastlePosition Read(State state, bool includeHidden) => Read(state,includeHidden,-1);
 
@@ -77,7 +96,7 @@ namespace WhiteCastle
                     AddDice(space.dice);
                 }
             }
-            return new CastlePosition(fields);
+            return Snapshot();
         }
 
         internal CastlePosition ReadFinalReplyBoard(State state, int responder) => ReadReplyBoard(state,responder,replay:false);
@@ -124,7 +143,7 @@ namespace WhiteCastle
             for (int slot = 0; slot < state.favorOwners.Length; slot++)
                 if (state.favorOwners[slot] >= 0) occupiedFavors |= 1 << slot;
             fields.Add(occupiedFavors);
-            return new CastlePosition(fields);
+            return Snapshot();
         }
 
         internal CastlePosition ReadLastHand(State state) => Read(state,includeHidden:true,state.active);
@@ -194,7 +213,7 @@ namespace WhiteCastle
                 Add(state.stewardDeck);
                 Add(state.diplomatDeck);
             }
-            return new CastlePosition(fields);
+            return Snapshot();
         }
 
         void Add(IReadOnlyList<int> values)

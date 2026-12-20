@@ -69,12 +69,57 @@ internal sealed partial class CastleAnalysisTree
         if (tree.SelectionCandidates(root, options).Count != 8)
             throw new InvalidOperationException("Reopening a placement must preserve existing samples.");
         CheckForcedReply(NewTree());
+        CheckDeferredPlacements(NewTree(), NewTree(), options);
         CheckScoreReuse(NewTree());
         CheckTurnTrials(NewTree(), NewTree(), options);
         CheckAlternateTurn(tree, NewTree(), options);
         CheckTurnLines(tree, NewTree());
         CheckSearchAllocation(NewTree(), options);
         Console.WriteLine("PASS hierarchical search: paired openings, first placement, sequential settlement, width and manual exploration.");
+    }
+
+    static void CheckDeferredPlacements(CastleAnalysisTree tree, CastleAnalysisTree eager, TreeOptions options)
+    {
+        var budget = new SearchBudget();
+        var eagerBudget = new SearchBudget();
+        Sample deferred = default;
+        for (int i = 0; i < 64; i++)
+        {
+            var sample = tree.AutomaticSample(null, tree.root, options, ref budget, default);
+            var baseline = eager.AutomaticSample(null, eager.root, options, ref eagerBudget, default);
+            tree.Commit(sample);
+            eager.Commit(baseline);
+            eager.Replay(baseline.Trail.Select(step => step.Edge.Link).ToArray(), new());
+            if (!sample.Trail.Select(step => step.Edge.Id).SequenceEqual(baseline.Trail.Select(step => step.Edge.Id)) ||
+                !sample.Result.Equals(baseline.Result))
+                throw new InvalidOperationException("Opening a leaf changed subsequent seeded simulations.");
+            if (sample.Leaf.DeferredPlacements != null) deferred = sample;
+        }
+
+        var leaf = deferred.Leaf;
+        if (leaf?.DeferredPlacements == null || leaf.Prepared || leaf.Edges.Count != 0)
+            throw new InvalidOperationException("A rollout leaf retained its unvisited placement branches.");
+        var placements = leaf.DeferredPlacements;
+        var selected = placements.First(p => p.HasValue);
+        var scope = (leaf.Hand, leaf.Seat);
+        leaf.PlacementFilter = tree.placementFilters[scope] = new() { selected.Value };
+        leaf.UpdatePlacementFilter();
+        tree.RefreshAncestors(new HashSet<Node> { leaf });
+        int allowed = leaf.DeferredChoiceCount;
+        if (!leaf.HasActiveFilter || allowed != placements.Count(p => p == selected) || leaf.Estimate.Weight != 0)
+            throw new InvalidOperationException("A placement filter did not exclude earlier unfiltered rollouts.");
+
+        var path = deferred.Trail.Select(step => step.Edge.Link).ToArray();
+        if (tree.Replay(path, new()) != leaf || leaf.DeferredPlacements != null ||
+            !leaf.Edges.Select(e => e.Placement).SequenceEqual(placements) || leaf.Edges.Count(leaf.Allows) != allowed)
+            throw new InvalidOperationException("Expansion changed legal choices or bypassed a placement filter.");
+        tree.placementFilters.Remove(scope);
+        leaf.PlacementFilter = null;
+        leaf.UpdatePlacementFilter();
+        tree.RefreshAncestors(new HashSet<Node> { leaf });
+        if (leaf.Estimate.Weight != leaf.Samples || tree.root.Samples != 64)
+            throw new InvalidOperationException("Expanding and unfiltering a leaf lost its samples.");
+        Console.WriteLine("PASS deferred placements: seeded trails, filter coverage and expansion.");
     }
 
     static void CheckScoreReuse(CastleAnalysisTree tree)
@@ -279,7 +324,7 @@ internal sealed partial class CastleAnalysisTree
         var settlement = new Node(2, 1, tree.simulation) { Direct = RefillSamples([5, 5, 5, 5]) };
         placement.Target = settlement;
         placement.Visits = 2;
-        settlement.Parents.Add(root);
+        settlement.AddParent(root);
         var child = new Node(3, 2, tree.simulation) { Direct = RefillSamples([-3, -3, -3, 1]) };
         tree.RefreshEstimate(child);
         var selected = new Edge(101, "selected", null) { Target = child, Visits = 4 };

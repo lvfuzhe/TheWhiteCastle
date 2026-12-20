@@ -41,6 +41,7 @@ namespace WhiteCastle
         readonly bool trackRefillMarginRange;
         readonly Func<State, Choice, string> actionLabel;
         readonly Func<State, int, string> chanceLabel;
+        readonly HashSet<string> actionText;
         readonly CastlePositionKeys positionKeys = new();
         readonly Dictionary<(int Depth, CastlePosition Position), Node> positions = new();
         readonly Dictionary<int, int> closedBranchesByDepth = new();
@@ -61,9 +62,13 @@ namespace WhiteCastle
             public readonly string Kind;
             public readonly bool FinalDraft, ResourceOrGarden, RoundRoll, RoomRefill, Placement, Subaction;
             public readonly List<Edge> Edges = new();
-            public readonly HashSet<Node> Parents = new();
+            public Node Parent;
+            public HashSet<Node> OtherParents;
             public Dictionary<CastlePosition, Edge> Outcomes;
             public HashSet<(int Color, int Value, int Space)> PlacementFilter;
+            // A rollout can end at the next placement without taking any of its
+            // actions. Keep only the data needed for filters and reply coverage.
+            public (int Color, int Value, int Space)?[] DeferredPlacements;
             public bool HasActiveFilter;
             public Stats Direct, Estimate;
             public ReplyEstimate Reply;
@@ -91,6 +96,13 @@ namespace WhiteCastle
                 RoomRefill = Kind == "chance" && !RoundRoll;
             }
 
+            public void AddParent(Node parent)
+            {
+                // Only transpositions need a collection.
+                if (Parent == null) Parent = parent;
+                else if (Parent != parent) (OtherParents ??= new HashSet<Node>()).Add(parent);
+            }
+
             public bool Allows(Edge edge) => !edge.Closed &&
                 (!HasActiveFilter || MatchesFilter(edge));
 
@@ -109,8 +121,16 @@ namespace WhiteCastle
             public bool MatchesFilter(Edge edge) =>
                 edge.Placement is { } placement && PlacementFilter?.Contains(placement) == true;
 
+            public int DeferredChoiceCount => DeferredPlacements == null ? 0 :
+                HasActiveFilter ? DeferredPlacements.Count(MatchesPlacement) : DeferredPlacements.Length;
+
+            bool MatchesPlacement((int Color, int Value, int Space)? placement) =>
+                placement.HasValue && PlacementFilter.Contains(placement.Value);
+
             public void UpdatePlacementFilter() =>
-                HasActiveFilter = PlacementFilter != null && Edges.Exists(edge => !edge.Closed && MatchesFilter(edge));
+                HasActiveFilter = PlacementFilter != null && (DeferredPlacements != null
+                    ? Array.Exists(DeferredPlacements, MatchesPlacement)
+                    : Edges.Exists(edge => !edge.Closed && MatchesFilter(edge)));
         }
 
         sealed class Edge
@@ -236,6 +256,7 @@ namespace WhiteCastle
             this.collapseEquivalentCourtierChoices = collapseEquivalentCourtierChoices;
             this.trackRefillMarginRange = trackRefillMarginRange;
             this.actionLabel = actionLabel;
+            if (actionLabel != null) actionText = new HashSet<string>(StringComparer.Ordinal);
             this.chanceLabel = chanceLabel;
             randomState = seed;
             trialSalt = salt;
@@ -273,23 +294,62 @@ namespace WhiteCastle
             return node;
         }
 
-        void Prepare(Node node)
+        // Scope shared immutable strings to this tree. Never intern generated
+        // descriptions for the lifetime of the web process.
+        string ShareText(string text)
+        {
+            if (text == null || actionText == null) return text;
+            if (actionText.TryGetValue(text, out var previous)) return previous;
+            if (actionText.Count < 8192) actionText.Add(text);
+            return text;
+        }
+
+        Edge DecisionEdge(Node node, int link, Choice choice)
+        {
+            choice.id = ShareText(choice.id);
+            var move = new CastleMove(choice);
+            return new Edge(link, move.Id, ShareText(actionLabel?.Invoke(simulation.State, choice)), ShareText(choice.asset), move)
+            {
+                Placement = node.Placement ? PlacementOf(move) : null,
+                Effects = node.Placement && UsesSettlementOrder(node) ? PlacementEffects(move, choice) : default
+            };
+        }
+
+        void DeferPlacements(Node node)
+        {
+            node.DeferredPlacements = new (int, int, int)?[choices.Count];
+            for (int i = 0; i < choices.Count; i++)
+                node.DeferredPlacements[i] = PlacementOf(new CastleMove(choices[i]));
+        }
+
+        void Prepare(Node node, bool forRollout = false)
         {
             if (node.Prepared) return;
-            node.Prepared = true;
-            if (node.Kind != "decision") return;
+            if (node.Kind != "decision")
+            {
+                node.Prepared = true;
+                return;
+            }
+            // A matching filter or a single legal choice must still be followed
+            // in the tree. Browsing and selection always materialize every move.
+            bool defer = forRollout && node.Placement && !placementFilters.ContainsKey((node.Hand, node.Seat));
+            if (defer && node.DeferredPlacements != null) return;
             simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
+            if (defer && choices.Count > 1)
+            {
+                DeferPlacements(node);
+                return;
+            }
+            node.Prepared = true;
+            node.DeferredPlacements = null;
+            node.Edges.Capacity = choices.Count;
             bool refine = choices.Count > 1 && simulation.HasAnalysisContinuation();
             foreach (var choice in choices)
             {
-                var move = new CastleMove(choice);
-                node.Edges.Add(new Edge(++nextLink, choice.id, actionLabel?.Invoke(simulation.State, choice), choice.asset, move)
-                {
-                    Placement = node.Placement ? PlacementOf(move) : null,
-                    Effects = node.Placement && UsesSettlementOrder(node) ? PlacementEffects(move, choice) : default,
-                    Priority = choices.Count > 1 ? simulation.MoveValue(move) +
-                        (refine ? simulation.AnalysisContinuationAdjustment(move) : 0) : 0
-                });
+                var edge = DecisionEdge(node, ++nextLink, choice);
+                if (choices.Count > 1) edge.Priority = simulation.MoveValue(edge.Move) +
+                    (refine ? simulation.AnalysisContinuationAdjustment(edge.Move) : 0);
+                node.Edges.Add(edge);
             }
             if (node.Placement && placementFilters.TryGetValue((node.Hand, node.Seat), out var filter))
             {
@@ -328,7 +388,7 @@ namespace WhiteCastle
         {
             int folded = FoldInto(edge);
             edge.Target = FindNode(parent.Depth + 1 + folded, folded == 0 ? outcome : null);
-            edge.Target.Parents.Add(parent);
+            edge.Target.AddParent(parent);
         }
 
         int FoldInto(Edge edge, int? savedLength = null)
@@ -343,8 +403,9 @@ namespace WhiteCastle
                 simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
                 if (choices.Count != 1) break;
                 var choice = choices[0];
+                choice.id = ShareText(choice.id);
                 var move = new CastleMove(choice);
-                string label = actionLabel?.Invoke(simulation.State, choice);
+                string label = ShareText(actionLabel?.Invoke(simulation.State, choice));
                 (forced ??= new List<CastleMove>()).Add(move);
                 if (actionLabel != null) (labels ??= new List<string> { edge.Label }).Add(label);
                 if (simulation.PlayerToMove != ownSeat)
@@ -360,7 +421,7 @@ namespace WhiteCastle
             if (length > 0)
             {
                 edge.ForcedMoves = forced.ToArray();
-                if (labels != null) edge.LineLabel = string.Join(" → ", labels);
+                if (labels != null) edge.LineLabel = ShareText(string.Join(" → ", labels));
             }
             return length;
         }
@@ -382,12 +443,13 @@ namespace WhiteCastle
         }
 
         Node FollowForced(Node node, List<Step> trail, CancellationToken cancellation = default, bool onlyLegal = false,
-            bool stopAtPlacement = false)
+            bool stopAtPlacement = false, bool forRollout = false)
         {
             while (node.Kind == "decision")
             {
                 cancellation.ThrowIfCancellationRequested();
-                Prepare(node);
+                Prepare(node, forRollout);
+                if (!node.Prepared) return node;
                 if (onlyLegal && node.Edges.Count != 1 || stopAtPlacement && node.Placement) return node;
                 var edge = node.OnlyAllowedEdge();
                 if (edge == null) return node;
@@ -539,7 +601,7 @@ namespace WhiteCastle
                 }
             }
 
-            node = FollowForced(node, trail, cancellation);
+            node = FollowForced(node, trail, cancellation, forRollout: true);
             // Record the chosen edge at public events and filtered decisions before starting the rollout.
             while (node.Kind == "chance" || node.HasActiveFilter)
             {
@@ -550,7 +612,7 @@ namespace WhiteCastle
                 trail.Add(new Step(node, edge, natural: chance));
                 var next = chance ? edge.Target : Follow(node, edge);
                 if (!chance && UsesHierarchy(node, options)) next = FinishExpansion(node, phase, next);
-                node = FollowForced(next, trail, cancellation);
+                node = FollowForced(next, trail, cancellation, forRollout: true);
             }
             bool reuse = UsesHierarchy(focus, options);
             if (reuse) RememberTurns(trail, cancellation, deadline);
@@ -604,8 +666,13 @@ namespace WhiteCastle
         {
             var pending = new Queue<Node>(affected);
             while (pending.Count > 0)
-                foreach (var parent in pending.Dequeue().Parents)
+            {
+                var current = pending.Dequeue();
+                if (current.Parent != null && affected.Add(current.Parent)) pending.Enqueue(current.Parent);
+                if (current.OtherParents == null) continue;
+                foreach (var parent in current.OtherParents)
                     if (affected.Add(parent)) pending.Enqueue(parent);
+            }
 
             foreach (var node in affected.OrderByDescending(node => node.Depth)) RefreshEstimate(node);
         }

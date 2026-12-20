@@ -108,6 +108,14 @@ internal sealed partial class CastleAnalysisTree
 
         var edges = saved.Edges ?? throw new InvalidDataException("Missing checkpoint links.");
         bool chance = node.Kind == "chance";
+        // Reconstruct the legal placement summary from the replayed board. No
+        // action links were allocated at this leaf when the archive was saved.
+        if (node.Placement && !node.Prepared && node.Samples > 0)
+        {
+            if (edges.Length != 0) throw new InvalidDataException("Unexpected placement links.");
+            simulation.FillAnalysisChoices(choices, prioritizeParallelIncome);
+            DeferPlacements(node);
+        }
         if (node.Kind == "decision" && node.Prepared)
         {
             // Preserve both orders at previously expanded decisions, including on subsequent saves.
@@ -126,19 +134,14 @@ internal sealed partial class CastleAnalysisTree
             }
             if (choices.Count != edges.Length) throw new InvalidDataException("Incompatible legal moves.");
             node.RestorePriorities = true;
+            node.Edges.Capacity = edges.Length;
             // Build all moves before recursion, which reuses the choices buffer.
             for (int i = 0; i < edges.Length; i++)
             {
                 var choice = choices[i];
                 var edge = edges[i];
                 if (edge?.Id != choice.id) throw new InvalidDataException("Incompatible legal move.");
-                var move = new CastleMove(choice);
-                node.Edges.Add(new Edge(edge.Link, choice.id, PositionEditor.ActionLabel(simulation.State, choice),
-                    choice.asset, move)
-                {
-                    Placement = node.Placement ? PlacementOf(move) : null,
-                    Effects = node.Placement && UsesSettlementOrder(node) ? PlacementEffects(move, choice) : default
-                });
+                node.Edges.Add(DecisionEdge(node, edge.Link, choice));
             }
         }
         else if (!chance && edges.Length > 0) throw new InvalidDataException("Unexpected checkpoint links.");
@@ -193,7 +196,7 @@ internal sealed partial class CastleAnalysisTree
                 edge.Target = RestoreNode(entry.Target, depth + 1 + folded, source, nodes, links, buffers);
                 if (chance && !node.Outcomes.TryAdd(outcome, edge))
                     throw new InvalidDataException("Duplicate chance outcome.");
-                edge.Target.Parents.Add(node);
+                edge.Target.AddParent(node);
             }
         }
         if (remaining < 0 || node.Direct.Weight != remaining || node.Direct.SampleWeightSquared != remaining)

@@ -132,7 +132,7 @@ namespace WhiteCastle
             var affected = new HashSet<Node>();
             foreach (var candidate in positions.Values)
             {
-                if (!candidate.Placement || !candidate.Prepared || (candidate.Hand, candidate.Seat) != scope) continue;
+                if (!candidate.Placement || (candidate.Hand, candidate.Seat) != scope) continue;
                 candidate.PlacementFilter = filter;
                 candidate.UpdatePlacementFilter();
                 affected.Add(candidate);
@@ -392,9 +392,9 @@ namespace WhiteCastle
                     stopsAtRoundRoll = true;
                     canNavigate = false;
                 }
-                if (coverageAtReply == null && node.Kind == "decision" && node.Seat != ownSeat && node.Prepared)
+                if (coverageAtReply == null && node.Kind == "decision" && node.Seat != ownSeat)
                 {
-                    int total = 0, covered = 0;
+                    int total = node.DeferredChoiceCount, covered = 0;
                     foreach (var edge in node.Edges)
                     {
                         if (!node.Allows(edge)) continue;
