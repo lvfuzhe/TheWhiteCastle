@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>双人局面分析 · 姬路城</title>
-  <link rel="stylesheet" href="/style.css?v=9">
-  <script src="/app.js?v=17" type="module"></script>
+  <link rel="stylesheet" href="/style.css?v=10">
+  <script defer src="/memory.js"></script>
+  <script src="/app.js?v=18" type="module"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <span class="brand">姬路城</span>
       <span class="product">对局工具</span>
-      <span id="memory" title="分析服务进程的驻留内存">服务内存 —</span>
+      <span id="memory" class="service-memory" title="分析服务进程的驻留内存">服务内存 —</span>
     </div>
   </header>
   <main>
@@ -109,6 +110,7 @@
         <div class="analysis-head">
           <div class="analysis-title">
             <h2>弱 AI 搜索</h2>
+            <span class="service-memory" title="分析服务进程的驻留内存">服务内存 —</span>
             <span class="search-status" id="search-status" role="status">待开始</span>
           </div>
           <div class="strategy-controls">

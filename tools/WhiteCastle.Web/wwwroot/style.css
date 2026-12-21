@@ -159,7 +159,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 }
 .analysis-head { padding: 12px 17px 9px; }
 .analysis-title, .search-controls { display: flex; align-items: center; gap: 8px; }
-.analysis-title { justify-content: space-between; }
+.analysis-title { flex-wrap: wrap; justify-content: space-between; }
 .strategy-controls { margin-top: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .strategy-controls span { color: #d5d2c1; }
 .strategy-controls select { color: #faf5e9; border-color: #646b5d; background: #343a31; font-size: .83rem; }
@@ -289,4 +289,5 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
   .action .branch-buttons { justify-content: start; flex-wrap: wrap; }
 }
 
-#memory { margin-left: auto; font-size: .82rem; font-variant-numeric: tabular-nums; }
+#memory { margin-left: auto; }
+.service-memory { white-space: nowrap; font-size: .82rem; font-variant-numeric: tabular-nums; }
