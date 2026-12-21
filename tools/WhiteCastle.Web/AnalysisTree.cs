@@ -287,16 +287,6 @@ namespace WhiteCastle
         AnalysisFrame Frame(int[] path, TreeOptions options, long completed, long? target)
             => new(Iterations: root.Samples, Tree: View(path, options: options), Completed: completed, Target: target);
 
-        // The web workspace retains the entire tree between requests. Leave room for
-        // the browser, temporary simulations and a second copy during save/restore.
-        static readonly long SearchMemoryLimit = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 4;
-
-        static bool SearchMemoryLimitReached()
-        {
-            var info = GC.GetGCMemoryInfo();
-            return SearchMemoryLimit > 0 && info.HeapSizeBytes - info.FragmentedBytes >= SearchMemoryLimit;
-        }
-
         public AnalysisFrame Run(int[] path, TreeOptions options, string[] actions, int samples,
             Action<AnalysisFrame> report, CancellationToken cancellation)
         {
@@ -312,19 +302,8 @@ namespace WhiteCastle
             int reviewCredit = 0;
             bool reviewChallenger = false;
             var budget = new SearchBudget();
-            AnalysisFrame MemoryStop() => Frame(path, options, completed, target) with
-            {
-                Status = "memory-limit", MemoryLimitMiB = SearchMemoryLimit / (1024 * 1024)
-            };
             try
             {
-                if (SearchMemoryLimitReached())
-                {
-                    // The last GC may still count a discarded tree. Recheck once
-                    // on restart, never force a collection in the sampling loop.
-                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
-                    if (SearchMemoryLimitReached()) return MemoryStop();
-                }
                 if (selected == null) ProveEndgame(focus, long.MaxValue, cancellation);
                 while (!target.HasValue || completed < target.Value)
                 {
@@ -350,7 +329,6 @@ namespace WhiteCastle
                     }
                     if (completed == target || focus.Kind == "terminal") break;
                     if (Stopwatch.GetTimestamp() < nextReport) continue;
-                    if (SearchMemoryLimitReached()) return MemoryStop();
                     report(Frame(path, options, completed, target));
                     nextReport = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 4;
                 }

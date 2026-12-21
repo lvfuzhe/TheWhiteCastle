@@ -730,7 +730,7 @@ function setStatus(state) {
   status.dataset.state = state;
   status.textContent = {
     idle: '待开始', running: analysisMode === 'compare' ? '采样中' : '搜索中',
-    waiting: '等待搜索进度…', 'memory-limit': '内存保护 · 已停止',
+    waiting: '等待搜索进度…',
     stopping: '正在停止', stopped: '已停止', complete: '已完成', error: '分析中断'
   }[state];
 }
@@ -1181,10 +1181,6 @@ async function runAnalysis(mode, settings) {
           + ' / ' + formatter.format(frame.target) + ' 个终局样本';
         setStatus(job.stopping && !job.finished ? 'stopping' : frame.status);
         if (frame.error) notice(frame.error);
-        if (frame.status === 'memory-limit') {
-          notice('分析服务已达到 ' + formatter.format(frame.memoryLimitMiB) +
-            ' MiB 内存保护阈值，已停止采样并保留结果。可先保存搜索，再将要分析的节点存为局面并载入，开始新搜索。', 'pending');
-        }
         if (job.finished) {
           if (!frame.error && currentTree?.path.length) {
             showTree(await requestTree(currentTree.path));
@@ -1252,3 +1248,19 @@ try {
   busy = false;
   updateControls();
 }
+
+async function refreshMemory() {
+  const label = byId('memory');
+  try {
+    const response = await fetch('/api/memory', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error();
+    const { workingSetBytes } = await response.json();
+    const mib = workingSetBytes / 1048576;
+    label.textContent = '服务内存 ' + (mib >= 1024 ? (mib / 1024).toFixed(2) + ' GiB' : Math.round(mib) + ' MiB');
+  } catch {
+    label.textContent = '服务内存 —';
+  } finally {
+    setTimeout(refreshMemory, 1000);
+  }
+}
+refreshMemory();

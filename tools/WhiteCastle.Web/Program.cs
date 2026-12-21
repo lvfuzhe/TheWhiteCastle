@@ -44,6 +44,7 @@ var boardArt = Path.Combine(assets, "original", "img");
 app.MapGet("/art/board/main.jpg", () => Results.File(Path.Combine(boardArt, "twc-main-board.jpg"), "image/jpeg"));
 app.MapGet("/art/board/round.png", () => Results.File(Path.Combine(boardArt, "twc-round-marker.png"), "image/png"));
 
+app.MapGet("/api/memory", () => new { workingSetBytes = Environment.WorkingSet });
 app.MapGet("/api/catalog", () => PositionEditor.CatalogView());
 app.MapGet("/api/position", (AnalysisWorkspace workspace) => workspace.View());
 app.MapPost("/api/setup", (SetupRequest request, AnalysisWorkspace workspace) =>

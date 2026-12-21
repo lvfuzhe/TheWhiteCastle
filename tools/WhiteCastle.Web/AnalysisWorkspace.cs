@@ -9,7 +9,7 @@ sealed record ComparisonRequest(int Revision, Guid Id, string[] Actions, int Sam
 sealed record TerminalResult(string Id, long Samples, double? Own, double? Opponent, double? Margin,
     double? WinRate, double? MarginDeviation, double? MarginConfidence = null);
 sealed record AnalysisFrame(string Status = "running", long Iterations = 0, string Error = null, TreeView Tree = null,
-    long Completed = 0, long? Target = null, long? MemoryLimitMiB = null);
+    long Completed = 0, long? Target = null);
 
 sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configurations, SearchArchives archives)
 {

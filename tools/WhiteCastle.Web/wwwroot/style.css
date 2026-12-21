@@ -288,3 +288,5 @@ fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
   .action { grid-template-columns: minmax(0, 1fr); }
   .action .branch-buttons { justify-content: start; flex-wrap: wrap; }
 }
+
+#memory { margin-left: auto; font-size: .82rem; font-variant-numeric: tabular-nums; }
