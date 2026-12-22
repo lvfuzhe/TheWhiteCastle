@@ -23,6 +23,18 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
     DuelGoal treeOwn, treeOpponent;
     int treeRevision = -1;
 
+    // Called under gate after a successful position change, while search is idle.
+    void ReplacePositionTree(CastleAnalysisTree replacement)
+    {
+        bool hadTree = tree != null;
+        tree = replacement;
+        treeRevision = replacement == null ? -1 : revision;
+
+        // Large searches can leave generations of nodes resident between positions.
+        if (hadTree)
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
     public PositionView View()
     {
         lock (gate) return PositionEditor.View(rules, revision, bridgeBeforePlacement);
@@ -35,7 +47,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             RequireIdle();
             rules = PositionEditor.Generate(request.Seed, request.Hand);
             bridgeBeforePlacement = null;
-            tree = null;
+            ReplacePositionTree(null);
             return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
         }
     }
@@ -60,7 +72,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             var (source, _) = PositionAt(edits.Path);
             rules = PositionEditor.Apply(source, edits);
             bridgeBeforePlacement = null;
-            tree = null;
+            ReplacePositionTree(null);
             return PositionEditor.View(rules, ++revision, bridgeBeforePlacement);
         }
     }
@@ -78,7 +90,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
             var view = PositionEditor.View(imported, revision + 1, null);
             rules = imported;
             bridgeBeforePlacement = null;
-            tree = null;
+            ReplacePositionTree(null);
             revision++;
             return new BgaImportResult(table, seed, view);
         }
@@ -130,7 +142,7 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                 rules = restored;
                 bridgeBeforePlacement = saved.BridgeBeforePlacement;
                 revision++;
-                tree = null;
+                ReplacePositionTree(null);
                 return new LoadedConfiguration(view, saved.Setup);
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or NullReferenceException or KeyNotFoundException)
@@ -182,8 +194,8 @@ sealed class AnalysisWorkspace(AiPreset preset, AnalysisConfigurations configura
                     rootBridgeBeforePlacement: saved.BridgeBeforePlacement);
                 rules = restored;
                 bridgeBeforePlacement = saved.BridgeBeforePlacement;
-                treeRevision = ++revision;
-                tree = restoredTree;
+                revision++;
+                ReplacePositionTree(restoredTree);
                 treeOwn = ownGoal;
                 treeOpponent = opponentGoal;
                 return new LoadedSearch(view.Position, saved.Setup, settings, view);
