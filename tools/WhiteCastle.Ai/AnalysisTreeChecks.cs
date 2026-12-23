@@ -362,7 +362,7 @@ internal sealed partial class CastleAnalysisTree
             if (slot.Discover >= 0) checks++;
             if (slot.Validate) probes++;
         }
-        if ((reviews, checks, probes) != (15, 15, 10))
+        if ((reviews, checks, probes) != (15, 10, 25))
             throw new InvalidOperationException("Automatic search failed to separate its review and exploration budgets.");
 
         var root = tree.root;

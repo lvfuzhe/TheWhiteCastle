@@ -517,7 +517,11 @@ namespace WhiteCastle
             bool discover = discovery >= 0;
             if ((discover || validateTurn) && node.Hand == 0)
                 node = RouteOpening(node, trail, discover, options, cancellation, deadline);
-            if (discover && node == focus && (!node.Placement || !NeedsDiscovery(node)) &&
+            if (validateTurn && node.Hand > 0 && node.Reply.Next != null && !node.Reply.IsExact &&
+                (node.Reply.Samples < Math.Max(FinalTurnSamples, options.MinimumSamples) || !node.Reply.HasReply) &&
+                HasSettlementCoverage(node, options))
+                node = VerifyPrincipalLine(node, options, seed, trail, cancellation, deadline);
+            else if (discover && node == focus && (!node.Placement || !NeedsDiscovery(node)) &&
                 VerificationCandidate(focus, options, discovery) is { } candidate)
                 node = VerifyLine(focus, candidate, options, seed, discovery, trail, cancellation, deadline);
             else if (forced == null || seekReply)

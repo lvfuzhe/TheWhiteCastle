@@ -15,8 +15,8 @@ namespace WhiteCastle.Web
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
         ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false, double? UnexpandedRollWeight = null,
-        double? EffectiveSamples = null, double? RefillMarginMin = null, double? RefillMarginMax = null);
-    sealed record ExactEndgame(double WinRate, string Action);
+        double? EffectiveSamples = null, double? RefillMarginMin = null, double? RefillMarginMax = null, bool Exact = false);
+    sealed record ExactEndgame(double WinRate, string Action, double Margin);
     sealed record GardenSettlement(int Round, bool Complete, bool FromRoot, int BeforeMargin, int Own, int Opponent,
         int OwnCourtiers, int OpponentCourtiers);
     sealed record TreeColumnBranch(int Link, string Id, string Label, string Asset, long Visits, long NaturalVisits,
@@ -26,7 +26,7 @@ namespace WhiteCastle.Web
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
         int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position, string[] PlacementFilter,
-        bool PathFiltered, bool CanFilterPlacements, TreeColumnView[] Ancestors, long BorrowedTurns, long VerifiedTurns);
+        bool PathFiltered, bool CanFilterPlacements, TreeColumnView[] Ancestors, long BorrowedTurns, long VerifiedTurns, bool ProofPending = false);
 }
 
 namespace WhiteCastle
@@ -60,7 +60,14 @@ namespace WhiteCastle
             var node = Replay(path, trail);
             // Uncompressed archives can still contain single-action decision nodes.
             if (fold) node = FollowForced(node, trail, onlyLegal: true);
-            return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
+            bool pending = false;
+            if (revision.HasValue && options != null)
+            {
+                var current = trail.Select(s => s.Edge.Link).ToArray();
+                pending = AdvanceProofs(node, current, 40, default);
+                node = Replay(current, new());
+            }
+            return Describe(node, trail, options, revision, rootBridgeBeforePlacement) with { ProofPending = pending };
         }
 
         public TreeView SetBranchClosed(int[] path, string id, bool closed, TreeOptions options,
@@ -91,6 +98,7 @@ namespace WhiteCastle
                             candidate.Target is { Estimate.Weight: > 0 } target ? target.Estimate.Margin : double.NegativeInfinity)
                         .SkipWhile(candidate => candidate != edge).Skip(1).ToArray();
                 }
+                InvalidateProofs();
                 bool changed = false;
                 foreach (var candidate in targets)
                 {
@@ -104,10 +112,11 @@ namespace WhiteCastle
             {
                 if (closed && node.Edges.All(candidate => candidate.Closed || candidate == edge))
                     throw new InvalidOperationException("至少保留一个开启的动作分支。");
+                InvalidateProofs();
                 SetClosed(node, edge, closed);
                 RefreshAncestors(new HashSet<Node> { node });
             }
-            return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
+            return View(path, options: options, revision: revision, rootBridgeBeforePlacement: rootBridgeBeforePlacement);
         }
 
         public TreeView SetPlacementFilter(int[] path, string[] actions, TreeOptions options,
@@ -125,6 +134,7 @@ namespace WhiteCastle
                 throw new InvalidOperationException("请选择当前节点已开启的主行动，每个动作只能选一次。");
             var filter = placements.Length == 0 ? null : placements.Select(edge => edge.Placement.Value).ToHashSet();
             var scope = (node.Hand, node.Seat);
+            InvalidateProofs();
             ResetSurveys();
             if (filter == null) placementFilters.Remove(scope);
             else placementFilters[scope] = filter;
@@ -138,7 +148,7 @@ namespace WhiteCastle
                 affected.Add(candidate);
             }
             RefreshAncestors(affected);
-            return Describe(node, trail, options, revision, rootBridgeBeforePlacement);
+            return View(path, options: options, revision: revision, rootBridgeBeforePlacement: rootBridgeBeforePlacement);
         }
 
         internal (State State, int[] BridgeBeforePlacement) CopyPosition(int[] path, int[] rootBridgeBeforePlacement)
@@ -178,9 +188,8 @@ namespace WhiteCastle
             bool maximize = node.Seat == ownSeat;
             bool reduce = options != null && ReducesExploration(node, options);
             double bound = reduce ? CompetitiveBound(node.Edges.Where(node.Allows), minimum, maximize) : 0;
-            var solved = GetSolvedEndgame(node);
-            var exact = solved == null ? null : new ExactEndgame(solved.WinRate, solved.Moves.Length == 0 ? null :
-                node.Edges.Find(edge => edge.Move.Equals(solved.Moves[0]))?.Label);
+            var exact = node.Reply.IsExact ? new ExactEndgame(node.Reply.WinRate.Value,
+                node.Reply.Next?.Label, node.Reply.Margin.Value) : null;
             var visibleEdges = VisibleEdges(node);
             int? roundRollOutcomes = node.RoundRoll ? visibleEdges.Count() : null;
             if (roundRollOutcomes > RoundRollPreviewLimit)
@@ -304,10 +313,15 @@ namespace WhiteCastle
             var budget = new SearchBudget();
             try
             {
-                if (selected == null) ProveEndgame(focus, long.MaxValue, cancellation);
+                long nextProof = 0;
                 while (!target.HasValue || completed < target.Value)
                 {
                     cancellation.ThrowIfCancellationRequested();
+                    if (Stopwatch.GetTimestamp() >= nextProof)
+                    {
+                        AdvanceProofs(focus, path, 30, cancellation);
+                        nextProof = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 5;
+                    }
                     if (TrySampleOpeningBatch(path, focus, options, opening, int.MaxValue, long.MaxValue, cancellation))
                         completed += opening.Length;
                     else
@@ -344,11 +358,11 @@ namespace WhiteCastle
         BestReply DescribeReply(Node node, TreeOptions options, Edge action = null, Node parent = null)
         {
             if (action?.Closed == true) return null;
-            if (node == null || action?.Visits == 0) return new(null, null, true, [], [], null, false);
+            if (node == null || action?.Visits == 0 && !node.Reply.IsExact) return new(null, null, true, [], [], null, false);
             var estimate = parent?.Kind == "decision" && action != null ? DecisionReply(parent, action) : node.Reply;
             long coverage = action == null ? estimate.Coverage : Coverage(action);
             double samples = action == null ? estimate.Samples : ReplySamples(parent, action);
-            bool exactTerminal = estimate.Coverage == long.MaxValue;
+            bool exact = estimate.IsExact;
             bool rollWeighted = node.RoundRoll || estimate.UnexpandedRollWeight.HasValue;
             // Send a suffix so the browser can join it to the visible path, including at shared nodes.
             var path = new List<int>();
@@ -395,17 +409,17 @@ namespace WhiteCastle
                 node = next.Target;
             }
 
-            bool showEstimate = estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal" ||
+            bool showEstimate = exact || estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal" ||
                 estimate.UnexpandedRollWeight.HasValue || estimate.RefillMarginRange.HasValue ||
                 parent != null && (parent.RoundRoll || parent.RoomRefill);
             double? winRate = showEstimate ? estimate.WinRate : null;
-            bool pending = winRate == null || !exactTerminal &&
-                (samples < Math.Max(options.MinimumSamples, MinimumReliableReplySamples) ||
+            bool pending = winRate == null || !exact &&
+                (!estimate.HasReply || samples < Math.Max(options.MinimumSamples, FinalTurnSamples) ||
                     !rollWeighted && coverage < options.MinimumSamples);
             return new(winRate, showEstimate ? estimate.Margin : null, pending, path.ToArray(), moves.ToArray(),
-                opponentMove, sampledOutcome, coverageAtReply, stopsAtRoundRoll, estimate.UnexpandedRollWeight,
-                showEstimate && !exactTerminal ? samples : null,
-                estimate.RefillMarginRange?.Min, estimate.RefillMarginRange?.Max);
+                opponentMove, sampledOutcome, exact ? null : coverageAtReply, stopsAtRoundRoll, estimate.UnexpandedRollWeight,
+                showEstimate && !exact && double.IsFinite(samples) ? samples : null,
+                estimate.RefillMarginRange?.Min, estimate.RefillMarginRange?.Max, exact);
         }
 
         static TerminalResult ViewStats(Stats stats, string id, long samples)

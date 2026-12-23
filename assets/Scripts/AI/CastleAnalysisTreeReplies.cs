@@ -10,8 +10,12 @@ namespace WhiteCastle
         const int MinimumReliableReplySamples = 16;
         const int ReplyReviewDepth = 12;
 
+        readonly Dictionary<Node, ReplyEstimate> provenReplies = new();
+
         readonly struct ReplyEstimate
         {
+            public bool IsExact => Coverage == long.MaxValue && WinRate.HasValue;
+            public readonly bool ProvenLine;
             public readonly double? WinRate;
             public readonly double? Margin;
             public readonly long Coverage;
@@ -23,7 +27,7 @@ namespace WhiteCastle
 
             public ReplyEstimate(double? winRate, double? margin, long coverage, double samples,
                 Edge next = null, bool hasReply = false, double? unexpandedRollWeight = null,
-                (double Min, double Max)? refillMarginRange = null)
+                (double Min, double Max)? refillMarginRange = null, bool provenLine = false)
             {
                 WinRate = winRate;
                 Margin = margin;
@@ -33,10 +37,11 @@ namespace WhiteCastle
                 HasReply = hasReply;
                 UnexpandedRollWeight = unexpandedRollWeight;
                 RefillMarginRange = refillMarginRange;
+                ProvenLine = provenLine || coverage == long.MaxValue && winRate.HasValue;
             }
         }
 
-        ReplyEstimate EstimateReply(Node node) => node.Kind switch
+        ReplyEstimate EstimateReply(Node node) => provenReplies.TryGetValue(node, out var proof) ? proof : node.Kind switch
         {
             "terminal" => FromSamples(node, long.MaxValue),
             "chance" => AverageOutcomes(node),
@@ -48,8 +53,8 @@ namespace WhiteCastle
                 ? new(node.Estimate.Wins / node.Estimate.Weight, node.Estimate.Margin, coverage, node.Estimate.EffectiveSamples)
                 : new(null, null, coverage, 0);
 
-        static long Coverage(Edge edge) => edge.Visits == 0 ? 0 :
-            edge.Target.Kind == "terminal" ? long.MaxValue : Math.Min(edge.Visits, edge.Target.Reply.Coverage);
+        static long Coverage(Edge edge) => edge.Target?.Reply.IsExact == true ? long.MaxValue :
+            edge.Visits == 0 ? 0 : Math.Min(edge.Visits, edge.Target.Reply.Coverage);
 
         static double ReplySamples(Node parent, Edge edge)
         {
@@ -69,7 +74,7 @@ namespace WhiteCastle
             {
                 if (!node.Allows(edge)) continue;
                 coverage = Math.Min(coverage, Coverage(edge));
-                if (edge.Visits == 0) continue;
+                if (edge.Visits == 0 && edge.Target?.Reply.IsExact != true) continue;
                 var candidate = DecisionReply(node, edge);
                 if (candidate.WinRate is not double rate) continue;
                 if (chosen != null)
@@ -86,7 +91,7 @@ namespace WhiteCastle
 
             return new(best.WinRate, best.Margin, coverage, ReplySamples(node, chosen), chosen,
                 !maximize || best.HasReply || chosen.ForcedOpponent, best.UnexpandedRollWeight,
-                best.RefillMarginRange);
+                best.RefillMarginRange, best.ProvenLine);
         }
 
         static ReplyEstimate DecisionReply(Node node, Edge edge)
@@ -96,7 +101,7 @@ namespace WhiteCastle
             // A forced step adds no choice. Blending at each step would wash out
             // the same continuation repeatedly along a locked line.
             if (node.OnlyAllowedEdge() == edge) return reply;
-            if (target.Kind == "terminal" || reply.Coverage == long.MaxValue ||
+            if (target.Kind == "terminal" || reply.ProvenLine || target.Estimate.Weight == 0 ||
                 reply.WinRate is not double rate || reply.Margin is not double margin)
                 return reply;
 
@@ -301,6 +306,7 @@ namespace WhiteCastle
 
         static double ReplyBound(Edge edge, int minimumSamples, bool upper)
         {
+            if (!edge.Closed && edge.Target?.Reply.IsExact == true) return edge.Target.Reply.WinRate.Value;
             if (!edge.Closed && edge.Visits >= minimumSamples && edge.Target.Estimate.Weight > 0 &&
                 edge.Target.Reply.WinRate is double rate)
             {

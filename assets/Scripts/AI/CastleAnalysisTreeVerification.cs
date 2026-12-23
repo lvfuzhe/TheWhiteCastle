@@ -7,23 +7,25 @@ namespace WhiteCastle
 {
     internal sealed partial class CastleAnalysisTree
     {
-        // Reply reviews retain their configured share. Divide up to 25% of
-        // all trials between discovering turns and testing them locally.
+        // Reviews keep their requested share. Split up to 35 percentage
+        // points between principal-line verification and new turn discovery.
         struct SearchBudget
         {
             public int ReviewCredit;
             public bool ReviewChallenger;
-            int extraCredit, extraSlot, verification;
+            int extraCredit, discoveryCredit, verification;
 
             public (int Discover, bool Validate) Next(int reviewPercent)
             {
                 int available = 100 - reviewPercent;
                 if (available <= 0) return (-1, false);
-                extraCredit += Math.Min(25, available);
+                int extra = Math.Min(35, available);
+                extraCredit += extra;
                 if (extraCredit < available) return (-1, false);
                 extraCredit -= available;
-                extraSlot = (extraSlot + 1) % 5;
-                if (extraSlot == 2 || extraSlot == 4) return (-1, true);
+                discoveryCredit += (extra * 2 + 3) / 7;
+                if (discoveryCredit < extra) return (-1, true);
+                discoveryCredit -= extra;
                 int index = verification;
                 verification = (verification + 1) % 4;
                 return (index, false);
@@ -38,6 +40,42 @@ namespace WhiteCastle
                 ? budget.Next(options.ReplyReviewPercent) : (-1, false);
             return TakeSample(path, options, seed, null, cancellation, review, budget.ReviewChallenger,
                 discovery: discover, validateTurn: validate);
+        }
+
+        // Follow the selected decisions to their least-supported suffix.
+        // At a fresh decision, actually try a move before starting a rollout.
+        Node VerifyPrincipalLine(Node node, TreeOptions options, int seed, List<Step> trail,
+            CancellationToken cancellation, long deadline)
+        {
+            for (int i = 0; i < ReplyReviewDepth; i++)
+            {
+                CheckSampleBudget(cancellation, deadline);
+                node = FollowForced(node, trail, cancellation);
+                if (node.Kind == "terminal" || node.Reply.IsExact) break;
+                if (node.Kind == "chance")
+                {
+                    var outcome = SampleChance(node, ChanceSeed(seed));
+                    trail.Add(new Step(node, outcome, natural: true));
+                    node = outcome.Target;
+                    continue;
+                }
+                var edge = node.Reply.Next;
+                if (edge == null)
+                {
+                    var probe = Select(node, options);
+                    trail.Add(new Step(node, probe));
+                    return Follow(node, probe);
+                }
+                // Check an unexplored counter once the recommended move has
+                // local support. Deeper unsampled decisions still need a turn.
+                if (node.Seat != ownSeat && edge.Visits >= options.ReplyReviewSamples &&
+                    ReviewReply(node, options, competitive: true) is { } counter)
+                    edge = counter;
+                trail.Add(new Step(node, edge));
+                node = Follow(node, edge);
+                if (edge.Visits == 0) break;
+            }
+            return node;
         }
 
         Edge VerificationCandidate(Node focus, TreeOptions options, int index)

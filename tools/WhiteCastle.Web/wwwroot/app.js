@@ -467,7 +467,31 @@ function renderActions(previousSelections = []) {
   }
 }
 
+let proofTimer;
+
+function scheduleProof(tree) {
+  clearTimeout(proofTimer);
+  if (!tree?.proofPending || activeSearch) return;
+  proofTimer = setTimeout(async () => {
+    if (tree !== currentTree || dirty || activeSearch) return;
+    if (busy) return scheduleProof(tree);
+    try {
+      const next = await requestTree(tree.path);
+      if (tree === currentTree && !activeSearch && !busy && !dirty) showTree(next);
+      else if (tree === currentTree) scheduleProof(tree);
+    } catch (error) {
+      if (tree === currentTree && !busy && !activeSearch) branchError(error.message);
+    }
+  }, 90);
+}
+
+function showReplyStatus(element, reply, exact = reply?.exact) {
+  element.dataset.state = exact ? 'exact' : reply?.pending ? 'pending' : 'sampled';
+  element.textContent = exact ? '精确求解' : reply?.pending ? '待验证' : '采样估计';
+}
+
 function showTree(next) {
+  scheduleProof(next);
   branchError();
   // A running service may still be serving the previous response format.
   if (next.roundRoll ?? (next.kind === 'chance' && next.actions[0]?.label.startsWith(roundRollLabel))) {
@@ -513,18 +537,19 @@ function showTree(next) {
     : next.path.length ? (next.hand ? '第 ' + next.hand + ' 手' : '开局选牌') + ' · ' + seatNames[next.seat] + '行动' : '当前局面';
   byId('tree-info').textContent = summary + ' · ' + formatter.format(next.samples) + ' 个终局样本'
     + (next.result.own === null ? '' : ' · 终局均分 ' + next.result.own.toFixed(1) + ' / ' + next.result.opponent.toFixed(1))
+    + (next.proofPending ? ' · 正在求解末两手' : '')
     + (next.pathClosed ? ' · 路径经过已关闭分支' : next.pathFiltered ? ' · 路径经过筛选外的主行动' : '');
   showGardenSettlement(next);
   const rollWeighted = next.roundRoll || isRollWeighted(next.reply);
   const exact = next.exact;
   byId('tree-reply').hidden = !next.reply;
-  byId('tree-reply-label').textContent = rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
+  byId('tree-reply-label').textContent = exact ? '最佳应手胜率' : rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
   byId('tree-reply-seat').textContent = seatNames[next.ownSeat] ?? '';
   byId('tree-reply-value').textContent = formatReplyWinRate(exact?.winRate ?? next.reply?.winRate);
-  byId('tree-reply-status').textContent = exact ? '精确求解' : next.reply?.pending ? '待验证' : '';
+  showReplyStatus(byId('tree-reply-status'), next.reply, Boolean(exact));
   byId('tree-reply-coverage').textContent = exact ? exact.action ?? '' : formatReplyCoverage(next.reply);
   byId('tree-reply-margin-label').textContent = rollWeighted ? '掷骰前加权终局分差 '
-    : exact ? '模拟应手终局分差 ' : '预计终局分差 ';
+    : exact ? '终局分差 ' : '预计终局分差 ';
   byId('tree-reply-margin').textContent = formatReplyMargin(next.reply);
   byId('visit-label').textContent = next.roundRollOutcomes > next.actions.length
     ? '显示抽样最多的 ' + formatter.format(next.actions.length) + ' 种骰点，共 ' + formatter.format(next.roundRollOutcomes) + ' 种'
@@ -595,6 +620,8 @@ function formatMargin(margin) {
 
 function formatReplyMargin(reply) {
   if (reply?.refillMarginMin == null || reply.refillMarginMax == null) return formatMargin(reply?.margin);
+  if (reply.exact) return formatMargin(reply.margin) + '（补牌 ' + formatMargin(reply.refillMarginMin)
+    + ' ~ ' + formatMargin(reply.refillMarginMax) + '）';
   return formatMargin(reply.refillMarginMin) + ' ~ ' + formatMargin(reply.refillMarginMax);
 }
 
@@ -620,7 +647,7 @@ function showGardenSettlement(tree) {
 
 function formatReplyCoverage(reply) {
   const details = [];
-  if (reply?.refillMarginMin != null) details.push('分差范围按已采样的补牌估计');
+  if (!reply?.exact && reply?.refillMarginMin != null) details.push('分差范围按已采样的补牌估计');
   if (reply?.effectiveSamples != null)
     details.push(formatter.format(Math.round(reply.effectiveSamples)) + ' 个应手有效样本');
   const coverage = reply?.coverage;
@@ -641,12 +668,12 @@ function showReply(row, reply) {
   row.panel.hidden = !reply;
   if (!reply) return;
   const rollWeighted = !currentTree.roundRoll && isRollWeighted(reply);
-  const scope = currentTree.roundRoll ? '该骰点下的估计胜率' : rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
+  const scope = reply.exact ? '最佳应手胜率' : currentTree.roundRoll ? '该骰点下的估计胜率' : rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
   row.scope.textContent = scope + '（' + seatNames[currentTree.ownSeat] + '） ';
-  row.marginLabel.textContent = rollWeighted ? '掷骰前加权终局分差 ' : '预计终局分差 ';
+  row.marginLabel.textContent = reply.exact ? '终局分差 ' : rollWeighted ? '掷骰前加权终局分差 ' : '预计终局分差 ';
   row.value.textContent = formatReplyWinRate(reply.winRate);
   row.margin.textContent = formatReplyMargin(reply);
-  row.status.textContent = reply.pending ? '待验证' : '';
+  showReplyStatus(row.status, reply);
   row.coverage.textContent = formatReplyCoverage(reply);
   const rollIndex = reply.stopsAtRoundRoll === undefined ? reply.moves.findIndex(move => move.startsWith(roundRollLabel)) : -1;
   const moves = rollIndex < 0 ? reply.moves : reply.moves.slice(0, rollIndex);
@@ -1119,9 +1146,10 @@ function updateSearchBudget(held) {
   showTurnReuse();
   if (label.hidden) return;
   const remaining = 100 - review.valueAsNumber;
-  const extra = Math.min(25, remaining);
+  const extra = Math.min(35, remaining);
+  const discovery = Math.round(extra * 2 / 7);
   label.textContent = '自动搜索预算 · 常规 ' + (remaining - extra) + '% · 应手复查 ' + review.valueAsNumber +
-    '% · 开局与动作包探索 ' + (extra * 3 / 5) + '% · 动作包验证 ' + (extra * 2 / 5) + '%';
+    '% · 最佳路线验证 ' + (extra - discovery) + '% · 新路线探索 ' + discovery + '%';
 }
 
 function replyOptions() {
@@ -1182,7 +1210,7 @@ async function runAnalysis(mode, settings) {
         setStatus(job.stopping && !job.finished ? 'stopping' : frame.status);
         if (frame.error) notice(frame.error);
         if (job.finished) {
-          if (!frame.error && currentTree?.path.length) {
+          if (!frame.error && currentTree) {
             showTree(await requestTree(currentTree.path));
           }
           break;
@@ -1198,6 +1226,7 @@ async function runAnalysis(mode, settings) {
     clearTimeout(job.stopTimer);
     job.controller.abort();
     activeSearch = undefined;
+    scheduleProof(currentTree);
     updateControls();
   }
 }

@@ -5,6 +5,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="WhiteCastle.Web.Tests" />
     <Compile Include="../../assets/Scripts/Rules/*.cs" />
     <Compile Include="../../assets/Scripts/AI/*.cs" />
     <EmbeddedResource Include="../../assets/Resources/AI/weak-2p.json" LogicalName="weak-2p.json" />

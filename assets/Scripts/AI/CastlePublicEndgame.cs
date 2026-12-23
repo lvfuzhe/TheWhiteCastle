@@ -5,7 +5,7 @@ using System.Threading;
 
 namespace WhiteCastle
 {
-    internal sealed class CastlePublicEndgame
+    internal sealed partial class CastlePublicEndgame
     {
         const int CacheCapacity = 131072;
         const double RoundingAllowance = 1e-12;
