@@ -15,7 +15,9 @@ namespace WhiteCastle.Web
     sealed record ReplyCoverage(int Covered, int Total, int Target, bool Conditional);
     sealed record BestReply(double? WinRate, double? Margin, bool Pending, int[] Path, string[] Moves, string OpponentMove, bool SampledOutcome,
         ReplyCoverage Coverage = null, bool StopsAtRoundRoll = false, double? UnexpandedRollWeight = null,
-        double? EffectiveSamples = null, double? RefillMarginMin = null, double? RefillMarginMax = null, bool Exact = false);
+        double? EffectiveSamples = null, double? RefillMarginMin = null, double? RefillMarginMax = null, bool Exact = false,
+        string Confidence = null);
+    sealed record Recommendations(string Leader, string Trusted, string[] Packages);
     sealed record ExactEndgame(double WinRate, string Action, double Margin);
     sealed record GardenSettlement(int Round, bool Complete, bool FromRoot, int BeforeMargin, int Own, int Opponent,
         int OwnCourtiers, int OpponentCourtiers);
@@ -26,7 +28,8 @@ namespace WhiteCastle.Web
         long RootSamples, long Samples, long OutgoingVisits, long NaturalVisits, TreeAction[] Actions,
         TerminalResult Result, bool PathClosed, int OwnSeat, BestReply Reply, ExactEndgame Exact, bool RoundRoll,
         int? RoundRollOutcomes, GardenSettlement Settlement, PositionView Position, string[] PlacementFilter,
-        bool PathFiltered, bool CanFilterPlacements, TreeColumnView[] Ancestors, long BorrowedTurns, long VerifiedTurns, bool ProofPending = false);
+        bool PathFiltered, bool CanFilterPlacements, TreeColumnView[] Ancestors, long BorrowedTurns, long VerifiedTurns, bool ProofPending = false,
+        Recommendations Recommendations = null, int RestoredTrials = 0);
 }
 
 namespace WhiteCastle
@@ -37,6 +40,7 @@ namespace WhiteCastle
     {
         const int RoundRollPreviewLimit = 50;
         CastleSimulation settlementReplay;
+        int restoredTrials;
 
         public CastleAnalysisTree(State state, AiPreset preset, DuelGoal ownGoal, DuelGoal opponentGoal,
             bool prepareRoot = true, bool prioritizeParallelIncome = true, bool simplifyCourtierActions = true,
@@ -106,7 +110,7 @@ namespace WhiteCastle
                     SetClosed(node, candidate, true);
                     changed = true;
                 }
-                if (changed) RefreshAncestors(new HashSet<Node> { node });
+                if (changed) RefreshAncestors(new HashSet<Node> { node }, restrictionsChanged: true);
             }
             else if (edge.Closed != closed)
             {
@@ -114,7 +118,7 @@ namespace WhiteCastle
                     throw new InvalidOperationException("至少保留一个开启的动作分支。");
                 InvalidateProofs();
                 SetClosed(node, edge, closed);
-                RefreshAncestors(new HashSet<Node> { node });
+                RefreshAncestors(new HashSet<Node> { node }, restrictionsChanged: true);
             }
             return View(path, options: options, revision: revision, rootBridgeBeforePlacement: rootBridgeBeforePlacement);
         }
@@ -147,7 +151,7 @@ namespace WhiteCastle
                 candidate.UpdatePlacementFilter();
                 affected.Add(candidate);
             }
-            RefreshAncestors(affected);
+            RefreshAncestors(affected, restrictionsChanged: true);
             return View(path, options: options, revision: revision, rootBridgeBeforePlacement: rootBridgeBeforePlacement);
         }
 
@@ -211,7 +215,8 @@ namespace WhiteCastle
                     revision.Value, BridgeBeforePlacement(trail, rootBridgeBeforePlacement)) : null,
                 node.PlacementFilter == null ? null : node.Edges.Where(node.MatchesFilter).Select(edge => edge.Id).ToArray(),
                 trail.Any(step => !step.Edge.Closed && !step.Node.Allows(step.Edge)), node.Placement,
-                revision.HasValue ? DescribeAncestors(path, trail) : null, borrowedTurns, verifiedTurns);
+                revision.HasValue ? DescribeAncestors(path, trail) : null, borrowedTurns, verifiedTurns,
+                Recommendations: Recommend(node, options), RestoredTrials: restoredTrials);
         }
 
         static IEnumerable<Edge> VisibleEdges(Node node) => node.Edges.Where(edge =>
@@ -359,6 +364,7 @@ namespace WhiteCastle
         {
             if (action?.Closed == true) return null;
             if (node == null || action?.Visits == 0 && !node.Reply.IsExact) return new(null, null, true, [], [], null, false);
+            var start = node;
             var estimate = parent?.Kind == "decision" && action != null ? DecisionReply(parent, action) : node.Reply;
             long coverage = action == null ? estimate.Coverage : Coverage(action);
             double samples = action == null ? estimate.Samples : ReplySamples(parent, action);
@@ -409,17 +415,39 @@ namespace WhiteCastle
                 node = next.Target;
             }
 
-            bool showEstimate = exact || estimate.HasReply || action?.ForcedOpponentMove != null || node.Kind == "terminal" ||
+            bool showEstimate = exact || estimate.HasReply || parent?.Kind == "decision" && parent.Seat != ownSeat ||
+                action?.ForcedOpponentMove != null || node.Kind == "terminal" ||
                 estimate.UnexpandedRollWeight.HasValue || estimate.RefillMarginRange.HasValue ||
                 parent != null && (parent.RoundRoll || parent.RoomRefill);
             double? winRate = showEstimate ? estimate.WinRate : null;
             bool pending = winRate == null || !exact &&
                 (!estimate.HasReply || samples < Math.Max(options.MinimumSamples, FinalTurnSamples) ||
                     !rollWeighted && coverage < options.MinimumSamples);
+            string confidence = null;
+            var decision = parent ?? start;
+            var selected = action ?? estimate.Next;
+            if (decision.Kind == "decision" && UsesHierarchy(decision, options) && selected != null)
+            {
+                var grade = ConfidenceOf(decision, selected, options.MinimumSamples);
+                // A solved action alone is insufficient to prove the entire decision.
+                if (!exact && grade == Confidence.Exact) grade = Confidence.Trusted;
+                pending = !exact && (winRate == null || grade < Confidence.Trusted);
+                confidence = grade.ToString();
+            }
             return new(winRate, showEstimate ? estimate.Margin : null, pending, path.ToArray(), moves.ToArray(),
                 opponentMove, sampledOutcome, exact ? null : coverageAtReply, stopsAtRoundRoll, estimate.UnexpandedRollWeight,
                 showEstimate && !exact && double.IsFinite(samples) ? samples : null,
-                estimate.RefillMarginRange?.Min, estimate.RefillMarginRange?.Max, exact);
+                estimate.RefillMarginRange?.Min, estimate.RefillMarginRange?.Max, exact, confidence);
+        }
+
+        Recommendations Recommend(Node node, TreeOptions options)
+        {
+            if (options == null || node.Kind != "decision" || !UsesHierarchy(node, options) || node.Reply.Next == null)
+                return null;
+            var leader = node.Reply.Next;
+            var trusted = node.Reply.IsExact ? leader : RankedAction(node, true, options.MinimumSamples);
+            replyBooks.TryGetValue(node, out var book);
+            return new(leader.Id, trusted?.Id, book?.Lines.Select(line => line?.Commands[0]).ToArray());
         }
 
         static TerminalResult ViewStats(Stats stats, string id, long samples)

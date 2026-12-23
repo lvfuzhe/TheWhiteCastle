@@ -28,7 +28,8 @@ var endgame = Solve(tree, well.Link);
 var parent = tree.View([], options: options);
 var result = parent.Actions.Single(a => a.Link == well.Link).Reply;
 if (endgame.Hand != 17 || endgame.Reply is not { Exact: true, Pending: false } ||
-    !result.Exact || result.Margin != endgame.Reply.Margin || result.WinRate != endgame.Reply.WinRate ||
+    !result.Exact || result.Confidence != "Exact" || parent.Recommendations?.Trusted != well.Id ||
+    result.Margin != endgame.Reply.Margin || result.WinRate != endgame.Reply.WinRate ||
     parent.Reply.Exact || parent.RootSamples != 0 || parent.Actions.Any(a => a.Visits != 0))
     throw new Exception("A proof must reach the parent action without proving its unexamined siblings or adding visits.");
 if (endgame.Actions.Any(a => !a.Reply.Exact) || result.Path.Length < 2 ||
@@ -84,3 +85,52 @@ var refill = Solve(new CastleAnalysisTree(state, preset, DuelGoal.WinRate, DuelG
 if (refill.Reply is not { Exact: true, WinRate: .5, Margin: -.5, RefillMarginMin: -1, RefillMarginMax: 0, Path.Length: 1 })
     throw new Exception($"Unexpected weighted public refill {refill.Reply}");
 Console.WriteLine("PASS weighted refills and reveal boundary.");
+
+// Round-trip both the tree and the independent local trial counters.
+var midgame = PositionEditor.Generate(42, 13).State;
+var search = new CastleAnalysisTree(midgame, preset, DuelGoal.WinRate, DuelGoal.WinRate, 75, 675,
+    actionLabel: PositionEditor.ActionLabel, simplifyCourtierActions: true, collapseEquivalentCardChoices: true,
+    trackRefillMarginRange: true);
+using var limit = new CancellationTokenSource();
+var before = search.Run([], options, null, 0, frame =>
+{
+    if (frame.Completed >= 512) limit.Cancel();
+}, limit.Token).Tree;
+var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { IncludeFields = true, IgnoreReadOnlyProperties = true };
+var saved = JsonSerializer.Deserialize<CastleAnalysisTree.Checkpoint>(
+    JsonSerializer.Serialize(search.CaptureCheckpoint(), json), json);
+var local = saved.Nodes.SelectMany(n => n.Packages?.Trials ?? []).ToArray();
+if (local.Length == 0 || before.Recommendations?.Packages is not { Length: 3 } ||
+    !before.Recommendations.Packages.Any(id => id != null) || before.Reply.Confidence == null)
+    throw new Exception("Missing sampled proposals, confidence or local evidence.");
+
+CastleAnalysisTree Reload(CastleAnalysisTree.Checkpoint snapshot) =>
+    CastleAnalysisTree.Restore(midgame, preset, DuelGoal.WinRate, DuelGoal.WinRate, snapshot);
+var reloaded = Reload(saved);
+var after = reloaded.View([], options: options);
+if (after.RestoredTrials != local.Length || after.RootSamples != before.RootSamples ||
+    after.BorrowedTurns != 0 || after.VerifiedTurns != 0 ||
+    after.Recommendations?.Leader != before.Recommendations.Leader ||
+    after.Recommendations?.Trusted != before.Recommendations.Trusted ||
+    !after.Recommendations.Packages.SequenceEqual(before.Recommendations.Packages) ||
+    after.Reply.Confidence != before.Reply.Confidence || after.Reply.Margin != before.Reply.Margin ||
+    !after.Actions.Select(a => a.Visits).SequenceEqual(before.Actions.Select(a => a.Visits)))
+    throw new Exception("Reloading changed recommendations, local evidence or real visits.");
+var closed = reloaded.SetBranchClosed([], after.Recommendations.Leader, true, options);
+if (closed.Recommendations?.Leader == after.Recommendations.Leader ||
+    closed.Recommendations?.Packages?.Contains(after.Recommendations.Leader) == true)
+    throw new Exception("A closed recommendation remained eligible.");
+var legacy = Reload(saved with { Nodes = saved.Nodes.Select(n => n with { Packages = null }).ToArray() })
+    .View([], options: options);
+if (legacy.RestoredTrials != 0 || legacy.RootSamples != before.RootSamples ||
+    legacy.Recommendations?.Leader != before.Recommendations.Leader || legacy.Recommendations.Packages == null)
+    throw new Exception("A legacy checkpoint did not rebuild the recommendations.");
+var trials = saved.Nodes.First(n => n.Packages?.Trials.Length > 0).Packages.Trials;
+trials[0] = trials[0] with { Played = int.MaxValue };
+try
+{
+    Reload(saved);
+    throw new Exception("Accepted more local trial samples than recorded visits.");
+}
+catch (InvalidDataException) { }
+Console.WriteLine("PASS recommendations, package round-trip, legacy recovery and trial validation.");

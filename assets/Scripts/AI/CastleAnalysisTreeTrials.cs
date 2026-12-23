@@ -17,17 +17,17 @@ namespace WhiteCastle
             public TurnLine Line;
             public int Played, Won;
             public bool Validated;
-            int target = InitialTurnSamples;
+            public int Target = InitialTurnSamples;
 
             // Compare the local acting player's results with this node only.
             // Between checkpoints, finish the current stage. Ordinary search
             // can still revisit any line, even after it loses dedicated trials.
-            public bool Pending(double baseline) => Played < target ||
+            public bool Pending(double baseline) => Played < Target ||
                 Played < FinalTurnSamples && (Won + 1.0) / (Played + 2) + .5 / Math.Sqrt(Played) >= baseline;
 
             public void StartStage()
             {
-                if (Played >= target) target = Played < IntermediateTurnSamples ? IntermediateTurnSamples : FinalTurnSamples;
+                if (Played >= Target) Target = Played < IntermediateTurnSamples ? IntermediateTurnSamples : FinalTurnSamples;
             }
         }
 

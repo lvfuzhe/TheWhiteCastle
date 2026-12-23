@@ -20,7 +20,8 @@ internal sealed partial class CastleAnalysisTree
     internal sealed record PlacementFilterCheckpoint(int Hand, int Seat, PlacementCheckpoint[] Actions);
     internal sealed record PlacementCheckpoint(int Color, int Value, int Space);
     internal sealed record NodeCheckpoint(bool Prepared, long Samples, Stats Direct, EdgeCheckpoint[] Edges,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[] OpponentFilter = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[] OpponentFilter = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PackageCheckpoint Packages = null);
     internal sealed record EdgeCheckpoint(int Link, string Id, int Target, long Visits, long NaturalVisits,
         double Priority, int ChanceSeed, bool Closed = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FoldedMoves = 0,
@@ -33,7 +34,7 @@ internal sealed partial class CastleAnalysisTree
             nodes[node.Id - 1] = new NodeCheckpoint(node.Prepared, node.Samples, node.Direct,
                 node.Edges.Select(edge => new EdgeCheckpoint(edge.Link, edge.Id, edge.Target?.Id ?? 0, edge.Visits,
                     edge.NaturalVisits, edge.Priority, edge.ChanceSeed, edge.Closed,
-                    edge.ForcedMoves?.Length ?? 0, edge.RoundDice)).ToArray());
+                    edge.ForcedMoves?.Length ?? 0, edge.RoundDice)).ToArray(), Packages: CapturePackages(node));
         var filters = placementFilters.Count == 0 ? null : placementFilters.Select(entry =>
             new PlacementFilterCheckpoint(entry.Key.Hand, entry.Key.Seat, entry.Value.Select(action =>
                 new PlacementCheckpoint(action.Color, action.Value, action.Space)).ToArray())).ToArray();
@@ -85,6 +86,7 @@ internal sealed partial class CastleAnalysisTree
                 node.UpdatePlacementFilter();
             }
             tree.RefreshEstimate(node);
+            tree.RestoreBook(node, checkpoint.Nodes[node.Id - 1].Packages);
         }
         return tree;
     }
@@ -215,11 +217,12 @@ internal sealed partial class CastleAnalysisTree
                     filter.Add(placement);
                 }
         }
-        // Use the existing restoration board while it is available. The archive
-        // has edge visits, not joint turn outcomes, so rebuild proposals only.
+        // The current board is only available here. Apply placement filters
+        // after all legacy filters have been merged, before publishing hints.
         if (node.Placement && node.Samples >= InitialTurnSamples && edges.Length > 0 && UsesSettlementOrder(node))
         {
             simulation.State.CopyFrom(buffers[depth]);
+            if (saved.Packages != null) RestoreTrials(node, saved.Packages, nodes.Length);
             RestoreTurnHints(node);
         }
         return node;
@@ -236,9 +239,14 @@ internal sealed partial class CastleAnalysisTree
             {
                 commands.Add(edge.Id);
                 if (edge.ForcedMoves != null)
-                    foreach (var move in edge.ForcedMoves) commands.Add(move.Id);
+                    foreach (var move in edge.ForcedMoves)
+                    {
+                        commands.Add(move.Id);
+                        if (move.Is("confirm")) break;
+                    }
                 var next = edge.Target;
-                if (next.Kind != "decision" || next.Hand != node.Hand || next.Seat != node.Seat || next.Placement)
+                if (commands[^1] == "confirm" || next.Kind != "decision" || next.Hand != node.Hand ||
+                    next.Seat != node.Seat || next.Placement)
                 {
                     if (commands.Count > PlacementProbeActions) break;
                     var line = new TurnLine { Origin = node.Id, Commands = commands.ToArray() };

@@ -485,9 +485,35 @@ function scheduleProof(tree) {
   }, 90);
 }
 
+const replyGrades = { New: '新候选', Preliminary: '初步估计', Trusted: '可信', Stable: '稳定' };
+const packageLabels = ['主选包', '挑战包', '备选包'];
+
 function showReplyStatus(element, reply, exact = reply?.exact) {
-  element.dataset.state = exact ? 'exact' : reply?.pending ? 'pending' : 'sampled';
-  element.textContent = exact ? '精确求解' : reply?.pending ? '待验证' : '采样估计';
+  const grade = replyGrades[reply?.confidence];
+  element.title = exact || !grade ? '' : reply.confidence === 'Stable'
+    ? '同一整手持续领先，至少 256 个有效样本，且通过两批复查。'
+    : '可信需至少 64 个有效样本、满足主动作最低样本设置，且已实际比较对方应手。';
+  element.dataset.state = exact ? 'exact' : grade ? reply.confidence : reply?.pending ? 'pending' : 'sampled';
+  element.textContent = exact ? '精确求解' : grade ?? (reply?.pending ? '待验证' : '采样估计');
+  if (grade && reply.pending && !exact) element.textContent += ' · 待验证';
+}
+
+function showRecommendations(tree, byAction) {
+  const status = byId('tree-recommendations');
+  const leader = byAction.get(tree.recommendations?.leader);
+  const trusted = byAction.get(tree.recommendations?.trusted);
+  status.hidden = !leader;
+  if (!leader) return;
+  const actor = seatNames[tree.seat] + '行动 · ';
+  if (trusted === leader) {
+    status.textContent = actor + '当前领先 · 可信推荐 · ' + leader.label;
+    return;
+  }
+  const alternative = trusted
+    ? '可信推荐 · ' + trusted.label + '（' + seatNames[tree.ownSeat] + '胜率 ' +
+      formatReplyWinRate(trusted.reply.winRate) + '，分差 ' + formatReplyMargin(trusted.reply) + '）'
+    : '暂无可信推荐';
+  status.textContent = actor + '当前领先 · ' + leader.label + '　' + alternative;
 }
 
 function showTree(next) {
@@ -546,7 +572,7 @@ function showTree(next) {
   byId('tree-reply-label').textContent = exact ? '最佳应手胜率' : rollWeighted ? '掷骰前加权胜率' : '最佳应手下的估计胜率';
   byId('tree-reply-seat').textContent = seatNames[next.ownSeat] ?? '';
   byId('tree-reply-value').textContent = formatReplyWinRate(exact?.winRate ?? next.reply?.winRate);
-  showReplyStatus(byId('tree-reply-status'), next.reply, Boolean(exact));
+  showReplyStatus(byId('tree-reply-status'), next.reply, Boolean(exact || next.reply?.exact));
   byId('tree-reply-coverage').textContent = exact ? exact.action ?? '' : formatReplyCoverage(next.reply);
   byId('tree-reply-margin-label').textContent = rollWeighted ? '掷骰前加权终局分差 '
     : exact ? '终局分差 ' : '预计终局分差 ';
@@ -555,6 +581,7 @@ function showTree(next) {
     ? '显示抽样最多的 ' + formatter.format(next.actions.length) + ' 种骰点，共 ' + formatter.format(next.roundRollOutcomes) + ' 种'
     : chance ? '随机占比按自然抽样频率计算' : '访问占比按本节点开启的分支计算';
   const byAction = new Map(next.actions.map(action => [action.id, action]));
+  showRecommendations(next, byAction);
   const total = chance ? next.naturalVisits : next.outgoingVisits;
   for (const [id, row] of actionRows) {
     const action = byAction.get(id);
@@ -586,6 +613,8 @@ function showTree(next) {
     ] : [];
     row.terminalValues.forEach((value, i) => { value.textContent = values[i] ?? '—'; });
     showReply(row.reply, action?.reply);
+    const slot = next.recommendations?.packages?.indexOf(id);
+    if (slot >= 0 && action?.reply) row.reply.status.textContent += ' · ' + packageLabels[slot];
   }
   orderRows();
   updateControls();
@@ -777,6 +806,7 @@ function resetAnalysis() {
   byId('tree-info').textContent = '点击动作旁的「深入」浏览后续节点。';
   byId('tree-settlement').hidden = true;
   byId('tree-reply').hidden = true;
+  byId('tree-recommendations').hidden = true;
   byId('visit-label').textContent = '访问占比按本节点开启的分支计算';
   byId('comparison-progress').textContent = comparisonHelp;
   setStatus('idle');
@@ -1129,7 +1159,8 @@ function showTurnReuse() {
   const label = byId('turn-reuse');
   label.hidden = byId('search-budget').hidden || currentTree?.borrowedTurns == null;
   if (!label.hidden) label.textContent = '本次建树或载入后 · 跨分支完整执行 ' + formatter.format(currentTree.borrowedTurns) +
-    ' 次 · 本地达到 4 次采样的动作包 ' + formatter.format(currentTree.verifiedTurns) + ' 个';
+    ' 次 · 本地达到 4 次采样的动作包 ' + formatter.format(currentTree.verifiedTurns) + ' 个' +
+    (currentTree.restoredTrials ? ' · 从存档恢复 ' + formatter.format(currentTree.restoredTrials) + ' 个已复验动作包' : '');
 }
 
 function updateSearchBudget(held) {

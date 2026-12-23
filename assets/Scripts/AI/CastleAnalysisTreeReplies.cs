@@ -22,12 +22,13 @@ namespace WhiteCastle
             public readonly double Samples;
             public readonly Edge Next;
             public readonly bool HasReply;
+            public readonly int TestedSeats;
             public readonly double? UnexpandedRollWeight;
             public readonly (double Min, double Max)? RefillMarginRange;
 
             public ReplyEstimate(double? winRate, double? margin, long coverage, double samples,
                 Edge next = null, bool hasReply = false, double? unexpandedRollWeight = null,
-                (double Min, double Max)? refillMarginRange = null, bool provenLine = false)
+                (double Min, double Max)? refillMarginRange = null, bool provenLine = false, int testedSeats = 0)
             {
                 WinRate = winRate;
                 Margin = margin;
@@ -35,6 +36,7 @@ namespace WhiteCastle
                 Samples = samples;
                 Next = next;
                 HasReply = hasReply;
+                TestedSeats = coverage == long.MaxValue && winRate.HasValue ? 3 : testedSeats;
                 UnexpandedRollWeight = unexpandedRollWeight;
                 RefillMarginRange = refillMarginRange;
                 ProvenLine = provenLine || coverage == long.MaxValue && winRate.HasValue;
@@ -69,29 +71,42 @@ namespace WhiteCastle
             bool preferMargin = (maximize ? ownGoal : opponentGoal) == DuelGoal.WinRate;
             long coverage = long.MaxValue;
             ReplyEstimate best = default;
+            int tested = 0, choices = node.DeferredChoiceCount;
             Edge chosen = null;
             foreach (var edge in node.Edges)
             {
                 if (!node.Allows(edge)) continue;
+                choices++;
                 coverage = Math.Min(coverage, Coverage(edge));
                 if (edge.Visits == 0 && edge.Target?.Reply.IsExact != true) continue;
                 var candidate = DecisionReply(node, edge);
-                if (candidate.WinRate is not double rate) continue;
-                if (chosen != null)
-                {
-                    int comparison = maximize ? rate.CompareTo(best.WinRate.Value) : best.WinRate.Value.CompareTo(rate);
-                    if (comparison == 0 && preferMargin) comparison = CompareReplyMargins(candidate, best, maximize);
-                    if (comparison < 0 || comparison == 0 && edge.Visits <= chosen.Visits) continue;
-                }
+                if (!candidate.WinRate.HasValue) continue;
+                if (candidate.IsExact || edge.Visits >= (node.Placement ? MinimumReliableReplySamples : InitialTurnSamples))
+                    tested++;
+                if (chosen != null && !BetterReply(edge, candidate, chosen, best, maximize, preferMargin)) continue;
                 chosen = edge;
                 best = candidate;
             }
 
             if (chosen == null) return FromSamples(node, 0);
 
+            // A comparison farther down the line cannot certify a skipped reply.
+            // Forced steps leave the first real decision for that seat intact.
+            int testedSeats = best.TestedSeats;
+            if (choices > 1)
+                testedSeats = tested >= 2 ? testedSeats | (1 << node.Seat) : testedSeats & ~(1 << node.Seat);
             return new(best.WinRate, best.Margin, coverage, ReplySamples(node, chosen), chosen,
                 !maximize || best.HasReply || chosen.ForcedOpponent, best.UnexpandedRollWeight,
-                best.RefillMarginRange, best.ProvenLine);
+                best.RefillMarginRange, best.ProvenLine, testedSeats);
+        }
+
+        static bool BetterReply(Edge edge, ReplyEstimate candidate, Edge chosen, ReplyEstimate best,
+            bool maximize, bool preferMargin)
+        {
+            int comparison = candidate.WinRate.Value.CompareTo(best.WinRate.Value);
+            if (!maximize) comparison = -comparison;
+            if (comparison == 0 && preferMargin) comparison = CompareReplyMargins(candidate, best, maximize);
+            return comparison > 0 || comparison == 0 && edge.Visits > chosen.Visits;
         }
 
         static ReplyEstimate DecisionReply(Node node, Edge edge)
@@ -129,7 +144,7 @@ namespace WhiteCastle
             }
             return new(rate, margin,
                 reply.Coverage, reply.Samples, reply.Next, reply.HasReply, reply.UnexpandedRollWeight,
-                refillMarginRange: reply.RefillMarginRange);
+                refillMarginRange: reply.RefillMarginRange, testedSeats: reply.TestedSeats);
         }
 
         static int CompareReplyMargins(ReplyEstimate candidate, ReplyEstimate incumbent, bool maximize)
@@ -154,11 +169,13 @@ namespace WhiteCastle
             long draws = 0, coverage = long.MaxValue;
             Edge representative = null;
             bool hasReply = false;
+            int testedSeats = 3;
             bool includesRoundRoll = node.RoundRoll;
             foreach (var edge in node.Edges)
             {
                 if (edge.NaturalVisits == 0) continue;
                 var outcome = edge.Target.Reply;
+                testedSeats &= outcome.TestedSeats;
                 if (outcome.WinRate is not double rate || outcome.Margin is not double scoreMargin)
                 {
                     coverage = 0;
@@ -204,7 +221,7 @@ namespace WhiteCastle
             if (hasRange) refillMarginRange = refill ? (min, max) : ((margin + min) / draws, (margin + max) / draws);
             return new(wins / draws, margin / draws, Math.Min(coverage, draws),
                 draws * (double)draws / squaredWeights, representative, hasReply,
-                includesRoundRoll ? unexpandedRolls / draws : null, refillMarginRange);
+                includesRoundRoll ? unexpandedRolls / draws : null, refillMarginRange, testedSeats: testedSeats);
         }
 
         double ReplyUtility(Node node, Edge edge)

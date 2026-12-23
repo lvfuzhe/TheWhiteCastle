@@ -75,6 +75,7 @@ internal sealed partial class CastleAnalysisTree
         CheckAlternateTurn(tree, NewTree(), options);
         CheckTurnLines(tree, NewTree());
         CheckSearchAllocation(NewTree(), options);
+        CheckReplyPackages(NewTree(), options);
         Console.WriteLine("PASS hierarchical search: paired openings, first placement, sequential settlement, width and manual exploration.");
     }
 
@@ -348,6 +349,81 @@ internal sealed partial class CastleAnalysisTree
         tree.RefreshEstimate(root);
         if (root.Reply.Samples != placement.Visits || root.Reply.WinRate <= settlement.Reply.WinRate)
             throw new InvalidOperationException("Clearing the placement filter must restore comparison across placements.");
+    }
+
+    static void CheckReplyPackages(CastleAnalysisTree tree, TreeOptions options)
+    {
+        var root = tree.root;
+        var moves = root.Edges.Take(3).ToArray();
+        foreach (var edge in root.Edges) edge.Closed = !moves.Contains(edge);
+        root.Samples = 900;
+        var board = tree.simulation.State;
+        board.active = 1 - root.Seat;
+        board.turn++;
+        int other = 1 << board.active;
+        for (int i = 0; i < moves.Length; i++)
+        {
+            var edge = moves[i];
+            edge.Target = new Node(2 + i, 1, tree.simulation);
+            edge.Open = true;
+            edge.Visits = 300;
+            edge.Target.Reply = new ReplyEstimate(.7 - .1 * i, 2 - i, 0, i == 0 ? 12 : 128, testedSeats: other);
+        }
+        void Refresh()
+        {
+            root.Reply = tree.ChooseReply(root);
+            tree.UpdateBook(root);
+        }
+        Refresh();
+        var book = tree.replyBooks[root];
+        var leader = moves[0];
+        if (root.Reply.Next != leader || Grade(root, leader) != Confidence.New ||
+            !book.Lines.Select(l => l.Commands[0]).SequenceEqual(new[] { moves[1].Id, leader.Id, moves[2].Id }) ||
+            tree.CounterMove(root, options) != null)
+            throw new InvalidOperationException("A weak leader displaced a trusted package or a sampled alternative was rechecked.");
+        leader.Target.Reply = new ReplyEstimate(.7, 2, 0, 256, testedSeats: 1 << root.Seat);
+        if (Grade(root, leader) != Confidence.Preliminary)
+            throw new InvalidOperationException("The acting player's own comparisons cannot certify the opponent's response.");
+        leader.Target.Reply = new ReplyEstimate(.7, 2, 0, 256, testedSeats: other);
+        moves[2].Target.Reply = new ReplyEstimate(.5, 0, 0, 3);
+        Refresh();
+        if (tree.CounterMove(root, options) != moves[2] || book.Lines[0].Confidence != Confidence.Trusted)
+            throw new InvalidOperationException("A heavily visited counter with thin continuation evidence was missed.");
+        var trail = new List<Step> { new(root, leader) };
+        tree.RecordReviews(trail);
+        tree.RecordReviews(trail);
+        if (tree.ConfidenceOf(root, leader, 16) != Confidence.Trusted)
+            throw new InvalidOperationException("Stability needs independent batches of visits.");
+        leader.Visits += 64;
+        tree.RecordReviews(trail);
+        Refresh();
+        if (book.Lines[0].Confidence != Confidence.Stable)
+            throw new InvalidOperationException("Repeated verification of the same leading line was lost.");
+
+        var opponent = leader.Target;
+        opponent.Samples = 300;
+        board.active = root.Seat;
+        board.turn++;
+        foreach (var move in moves)
+            opponent.Edges.Add(new Edge(100 + opponent.Edges.Count, move.Id, null, move: move.Move)
+            {
+                Placement = move.Placement, Visits = 100, Open = true,
+                Target = new Node(5 + opponent.Edges.Count, 2, tree.simulation)
+                {
+                    Reply = new ReplyEstimate(.8 - .1 * opponent.Edges.Count, 1, 0, 100, testedSeats: 3)
+                }
+            });
+        opponent.Reply = tree.ChooseReply(opponent);
+        tree.UpdateBook(opponent);
+        if (tree.replyBooks[opponent].Lines[0].Commands[0] != moves[2].Id ||
+            Grade(opponent, opponent.Reply.Next) != Confidence.Trusted)
+            throw new InvalidOperationException("Opponent packages must minimize our win rate.");
+        opponent.Edges[0].Visits = opponent.Edges[1].Visits = 1;
+        opponent.Reply = tree.ChooseReply(opponent);
+        Refresh();
+        if (Grade(root, leader) != Confidence.Preliminary || book.Reviews != 0)
+            throw new InvalidOperationException("A deeper comparison masked an untested immediate reply.");
+        Console.WriteLine("PASS reply packages for both seats, challenges, evidence and stability.");
     }
 
     static void CheckSearchAllocation(CastleAnalysisTree tree, TreeOptions options)

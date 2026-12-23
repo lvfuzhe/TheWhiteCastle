@@ -42,14 +42,68 @@ namespace WhiteCastle
                 discovery: discover, validateTurn: validate);
         }
 
-        // Follow the selected decisions to their least-supported suffix.
-        // At a fresh decision, actually try a move before starting a rollout.
-        Node VerifyPrincipalLine(Node node, TreeOptions options, int seed, List<Step> trail,
-            CancellationToken cancellation, long deadline)
+        // Challenge the current recommendation with one plausible refutation,
+        // then follow the best known defense. Do not compound several unrelated
+        // exploratory deviations in one sample.
+        Edge CounterMove(Node node, TreeOptions options)
         {
+            var leader = node.Reply.Next;
+            if (leader == null || node.Reply.IsExact) return null;
+            int minimum = MinimumFor(node, options);
+            if (leader.Visits < minimum && !leader.Target.Reply.IsExact) return null;
+            bool maximize = node.Seat == ownSeat;
+            double bound = ReplyBound(leader, minimum, upper: !maximize);
+            Edge threat = null;
+            double priority = double.NegativeInfinity;
+            foreach (var edge in ReviewCandidates(node, options))
+            {
+                if (edge == leader || !node.Allows(edge) || edge.Target?.Reply.IsExact == true ||
+                    IsBehind(edge, minimum, maximize, bound)) continue;
+                double support = edge.Visits == 0 ? 0 : ReplySamples(node, edge);
+                if (support >= options.ReplyReviewSamples && edge.Visits >= minimum) continue;
+                // Prefer a dangerous alternative with weak continuation evidence.
+                // Give fresh moves a first look even when the incumbent wins often.
+                double score = 2;
+                if (edge.Visits > 0)
+                {
+                    double rate = DecisionReply(node, edge).WinRate ?? .5;
+                    score = (maximize ? rate : 1 - rate) + .5 / Math.Sqrt(1 + support);
+                }
+                if (threat == null || score > priority || score == priority && LessVisited(edge, threat))
+                {
+                    threat = edge;
+                    priority = score;
+                }
+            }
+            return threat;
+        }
+
+        bool CanVerifyLine(Node node, TreeOptions options)
+        {
+            // A widening window should not suspend all verification each time
+            // a new placement opens. Leave the remaining warmup to exploration.
+            if (!node.Placement) return HasSettlementCoverage(node, options);
+            int ready = 0, needed = 0;
+            foreach (var edge in node.Edges)
+            {
+                if (!node.Allows(edge)) continue;
+                needed++;
+                if (edge.Visits >= options.MinimumSamples && ++ready == 3) return true;
+            }
+            return ready == needed;
+        }
+
+        Node VerifyPrincipalLine(Node node, TreeOptions options, int seed, List<Step> trail,
+            CancellationToken cancellation, long deadline, bool attack = false, bool deeper = false)
+        {
+            int actor = node.Seat;
+            bool answered = false;
             for (int i = 0; i < ReplyReviewDepth; i++)
             {
                 CheckSampleBudget(cancellation, deadline);
+                // The rollout handles forced moves and public events itself.
+                // Leave fresh placements deferred once the reply has been tried.
+                if (answered && node.Reply.Next == null) break;
                 node = FollowForced(node, trail, cancellation);
                 if (node.Kind == "terminal" || node.Reply.IsExact) break;
                 if (node.Kind == "chance")
@@ -62,15 +116,23 @@ namespace WhiteCastle
                 var edge = node.Reply.Next;
                 if (edge == null)
                 {
+                    // Build support at the weak end of a line instead of moving
+                    // the frontier every time a single new result arrives.
+                    if (answered) break;
                     var probe = Select(node, options);
                     trail.Add(new Step(node, probe));
                     return Follow(node, probe);
                 }
-                // Check an unexplored counter once the recommended move has
-                // local support. Deeper unsampled decisions still need a turn.
-                if (node.Seat != ownSeat && edge.Visits >= options.ReplyReviewSamples &&
-                    ReviewReply(node, options, competitive: true) is { } counter)
-                    edge = counter;
+                if (node.Seat != actor)
+                {
+                    answered = true;
+                    if (attack && !deeper && CounterMove(node, options) is { } counter)
+                    {
+                        edge = counter;
+                        attack = false;
+                    }
+                    deeper = false;
+                }
                 trail.Add(new Step(node, edge));
                 node = Follow(node, edge);
                 if (edge.Visits == 0) break;

@@ -184,14 +184,15 @@ namespace WhiteCastle
             public readonly Node Leaf;
             public readonly List<Step> Trail;
             public readonly Stats Result;
-            public readonly bool TrackTurns;
+            public readonly bool TrackTurns, Review;
 
-            public Sample(Node leaf, List<Step> trail, Stats result, bool trackTurns)
+            public Sample(Node leaf, List<Step> trail, Stats result, bool trackTurns, bool review = false)
             {
                 Leaf = leaf;
                 Trail = trail;
                 Result = result;
                 TrackTurns = trackTurns;
+                Review = review;
             }
         }
 
@@ -514,16 +515,25 @@ namespace WhiteCastle
             }
 
             // A special trial is still a single real sample, starting at the requested focus.
+            bool verify = false;
             bool discover = discovery >= 0;
             if ((discover || validateTurn) && node.Hand == 0)
                 node = RouteOpening(node, trail, discover, options, cancellation, deadline);
-            if (validateTurn && node.Hand > 0 && node.Reply.Next != null && !node.Reply.IsExact &&
-                (node.Reply.Samples < Math.Max(FinalTurnSamples, options.MinimumSamples) || !node.Reply.HasReply) &&
-                HasSettlementCoverage(node, options))
-                node = VerifyPrincipalLine(node, options, seed, trail, cancellation, deadline);
+            if ((validateTurn || seekReply && forced == null && UsesHierarchy(node, options)) &&
+                node.Hand > 0 && node.Kind == "decision" && node.Reply.Next != null && !node.Reply.IsExact &&
+                (seekReply || Grade(node, node.Reply.Next, options.MinimumSamples) < Confidence.Trusted) &&
+                CanVerifyLine(node, options))
+            {
+                verify = true;
+                node = VerifyPrincipalLine(node, options, seed, trail, cancellation, deadline,
+                    attack: seekReply, deeper: reviewChallenger);
+            }
             else if (discover && node == focus && (!node.Placement || !NeedsDiscovery(node)) &&
                 VerificationCandidate(focus, options, discovery) is { } candidate)
+            {
+                verify = true;
                 node = VerifyLine(focus, candidate, options, seed, discovery, trail, cancellation, deadline);
+            }
             else if (forced == null || seekReply)
             {
                 while (node.Kind != "terminal")
@@ -628,7 +638,7 @@ namespace WhiteCastle
             simulation.Evaluate(utilities);
             var result = new Stats();
             result.Add(own, rival, own > rival || own == rival && simulation.State.order[0] == ownSeat, utilities);
-            return new Sample(node, trail, result, reuse);
+            return new Sample(node, trail, result, reuse, verify);
 
             Node FinishExpansion(Node start, Phase phase, Node next, bool compareTurn = false, TurnLine line = null)
             {
@@ -654,19 +664,20 @@ namespace WhiteCastle
                 if (step.Natural) step.Edge.NaturalVisits++;
             }
             if (sample.TrackTurns) RecordTurnResults(sample);
-            RefreshAncestors(sample.Leaf, sample.Trail);
+            if (sample.TrackTurns && sample.Review) RecordReviews(sample.Trail);
+            RefreshAncestors(sample.Leaf, sample.Trail, sample.TrackTurns);
         }
 
         // Chance frequencies come only from natural draws. Manual conditional samples
         // improve an outcome's estimate without changing its probability at the parent.
-        void RefreshAncestors(Node leaf, List<Step> trail)
+        void RefreshAncestors(Node leaf, List<Step> trail, bool trackTurns)
         {
             var affected = new HashSet<Node> { leaf };
             foreach (var step in trail) affected.Add(step.Node);
-            RefreshAncestors(affected);
+            RefreshAncestors(affected, trackTurns);
         }
 
-        void RefreshAncestors(HashSet<Node> affected)
+        void RefreshAncestors(HashSet<Node> affected, bool trackTurns = true, bool restrictionsChanged = false)
         {
             var pending = new Queue<Node>(affected);
             while (pending.Count > 0)
@@ -678,7 +689,20 @@ namespace WhiteCastle
                     if (affected.Add(parent)) pending.Enqueue(parent);
             }
 
-            foreach (var node in affected.OrderByDescending(node => node.Depth)) RefreshEstimate(node);
+            foreach (var node in affected.OrderByDescending(node => node.Depth))
+            {
+                if (restrictionsChanged && node.Placement)
+                {
+                    turnTrials.Remove(node);
+                    if (replyBooks.TryGetValue(node, out var book))
+                    {
+                        book.LastReview = 0;
+                        book.Reviews = 0;
+                    }
+                }
+                RefreshEstimate(node);
+                if (trackTurns || node.Placement && replyBooks.ContainsKey(node)) UpdateBook(node);
+            }
         }
 
         void RefreshEstimate(Node node)

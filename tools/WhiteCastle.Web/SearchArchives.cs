@@ -14,7 +14,7 @@ sealed record SearchArchive(State State, int[] BridgeBeforePlacement, SetupReque
 sealed class SearchArchives(string directory, string presetSignature, ILogger<SearchArchives> logger)
 {
     // Bump when rules or search change the checkpoint format.
-    const int CurrentVersion = 13;
+    const int CurrentVersion = 14;
     const int FixedRewardVersion = 13;
     const int TwoFloorGateVersion = 11;
     const int CollapsedCourtierVersion = 7;

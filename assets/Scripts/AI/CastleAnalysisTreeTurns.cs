@@ -14,7 +14,11 @@ namespace WhiteCastle
             public string[] Commands;
             public double Gain, Bonus;
             public long Played, Won;
-            public double Priority => Gain + Bonus + 2 * (Won - .5 * Played) / (Played + 16);
+            public int Slot = -1;
+            public Confidence Confidence;
+            public bool TrustedHint => Slot >= 0 && Confidence >= Confidence.Trusted;
+            public double Priority => Slot < 0 ? Gain + Bonus + 2 * (Won - .5 * Played) / (Played + 16) :
+                4 * (int)Confidence + 3 - Slot;
         }
 
         const int TurnsPerPlacement = 4;
@@ -133,17 +137,37 @@ namespace WhiteCastle
         Edge TryTurnLine(Node node, List<Edge> candidates, out TurnLine selected, bool validate = false)
         {
             selected = null;
-            if (turnLines.Count == 0) return null;
+            if (turnLines.Count == 0 && replyHints.Count == 0) return null;
             int count = 0;
             foreach (var edge in candidates)
             {
-                if ((!validate && edge.Visits != 0) || !edge.Placement.HasValue || !node.Allows(edge) ||
-                    !turnLines.TryGetValue(TurnKey(node, edge), out var pool)) continue;
+                if ((!validate && edge.Visits != 0) || !edge.Placement.HasValue || !node.Allows(edge)) continue;
+                var key = TurnKey(node, edge);
+                if (replyHints.TryGetValue(key, out var hints)) Consider(edge, hints);
+                if (turnLines.TryGetValue(key, out var pool)) Consider(edge, pool);
+            }
+
+            void Consider(Edge edge, List<TurnLine> pool)
+            {
                 foreach (var line in pool)
                 {
                     if (line.Origin == node.Id || validate && AlreadyPlayed(edge, line)) continue;
+                    bool duplicate = false;
+                    for (int i = 0; i < count; i++)
+                        if (turnShortlist[i].Edge == edge &&
+                            turnShortlist[i].Line.Commands.AsSpan(1).SequenceEqual(line.Commands.AsSpan(1)))
+                        {
+                            duplicate = true;
+                            break;
+                        }
+                    if (duplicate) continue;
                     int at = count;
-                    while (at > 0 && turnShortlist[at - 1].Line.Priority < line.Priority) at--;
+                    while (at > 0)
+                    {
+                        var previous = turnShortlist[at - 1].Line;
+                        if (previous.TrustedHint != line.TrustedHint ? previous.TrustedHint : previous.Priority >= line.Priority) break;
+                        at--;
+                    }
                     if (at == turnShortlist.Length) continue;
                     count = Math.Min(turnShortlist.Length, count + 1);
                     for (int i = count - 1; i > at; i--) turnShortlist[i] = turnShortlist[i - 1];
@@ -159,6 +183,11 @@ namespace WhiteCastle
                 var (edge, line) = turnShortlist[i];
                 if (!EvaluateTurn(node, edge, line, before, out double gain)) continue;
                 legal++;
+                if (line.TrustedHint)
+                {
+                    selected = line;
+                    return edge;
+                }
                 if (gain <= best) continue;
                 best = gain;
                 result = edge;
